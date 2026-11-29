@@ -1,4 +1,141 @@
+//! Tauri shell: wiring, commands, events and tray. No business logic here (CLAUDE.md).
+mod commands;
+
+use engine::{Engine, EngineEvent, storage::Storage};
+use serde::Serialize;
+use std::sync::Arc;
+use tauri::{
+    AppHandle, Emitter, Manager, WindowEvent,
+    menu::{Menu, MenuItem},
+    tray::TrayIconBuilder,
+};
+
+pub struct AppState {
+    pub engine: Engine,
+    pub storage: Storage,
+}
+
+#[derive(Clone, Serialize)]
+struct MacroEvent {
+    id: String,
+    message: Option<String>,
+}
+
+const TRAY_ID: &str = "main";
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() -> tauri::Result<()> {
-    tauri::Builder::default().run(tauri::generate_context!())
+    tracing_subscriber::fmt().init();
+    tauri::Builder::default()
+        .setup(|app| {
+            setup(app.handle())?;
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            // Closing hides to the tray so armed hotkeys keep working; tray → Quit exits.
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::list_macros,
+            commands::running_ids,
+            commands::create_macro,
+            commands::save_macro,
+            commands::delete_macro,
+            commands::set_enabled,
+            commands::run_macro,
+            commands::stop_all,
+            commands::preview_code,
+        ])
+        .run(tauri::generate_context!())
+}
+
+fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
+    let storage = Storage::open(app.path().app_data_dir()?.join("macros"))?;
+
+    let handle = app.clone();
+    let engine = Engine::new(
+        Arc::new(input::EnigoInput::new()?),
+        Arc::new(input::ForegroundWindow),
+        move |event| on_engine_event(&handle, event),
+    );
+    for m in storage.load_all()? {
+        let name = m.name.clone();
+        if let Err(e) = engine.upsert(m) {
+            tracing::warn!("macro {name:?} not armed: {e}");
+        }
+    }
+
+    let keys = engine.clone();
+    let panic = engine.clone();
+    input::start_keyboard_hook(
+        move |vk, down| keys.key_event(vk, down),
+        move || {
+            panic.stop_all();
+            tracing::info!("panic key: stopped all macros");
+        },
+    )?;
+
+    app.manage(AppState { engine, storage });
+    build_tray(app)?;
+    Ok(())
+}
+
+fn on_engine_event(app: &AppHandle, event: EngineEvent) {
+    let (name, payload) = match event {
+        EngineEvent::Started { id } => ("macro-started", MacroEvent { id, message: None }),
+        EngineEvent::Stopped { id } => ("macro-stopped", MacroEvent { id, message: None }),
+        EngineEvent::Error { id, message } => {
+            tracing::warn!(%id, "macro error: {message}");
+            (
+                "macro-error",
+                MacroEvent {
+                    id,
+                    message: Some(message),
+                },
+            )
+        }
+    };
+    let _ = app.emit(name, payload);
+    update_tray(app);
+}
+
+fn build_tray(app: &AppHandle) -> tauri::Result<()> {
+    let stop = MenuItem::with_id(app, "stop", "Stop all macros", true, None::<&str>)?;
+    let show = MenuItem::with_id(app, "show", "Show", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&stop, &show, &quit])?;
+    let mut tray = TrayIconBuilder::with_id(TRAY_ID)
+        .tooltip("Macro tool · nothing running")
+        .menu(&menu)
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "stop" => app.state::<AppState>().engine.stop_all(),
+            "show" => {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.show();
+                    let _ = w.set_focus();
+                }
+            }
+            "quit" => app.exit(0),
+            _ => {}
+        });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?;
+    Ok(())
+}
+
+fn update_tray(app: &AppHandle) {
+    let (Some(tray), Some(state)) = (app.tray_by_id(TRAY_ID), app.try_state::<AppState>()) else {
+        return;
+    };
+    let text = match state.engine.running_ids().len() {
+        0 => "Macro tool · nothing running".to_owned(),
+        1 => "Macro tool · 1 running".to_owned(),
+        n => format!("Macro tool · {n} running"),
+    };
+    let _ = tray.set_tooltip(Some(text));
 }
