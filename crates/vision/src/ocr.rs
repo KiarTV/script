@@ -25,17 +25,27 @@ pub fn read_area(ocr: &dyn OcrBackend, frame: &RgbaImage, area: PxRect) -> Resul
     ocr.read(&big)
 }
 
-pub struct WindowsOcr {
-    engine: OcrEngine,
+/// Windows OCR with the user's languages. On AtlasOS only de-DE may exist; it reads
+/// English game text fine (ADR 0002).
+///
+/// The engine is created on the thread that reads, never shared: one made on Tauri's main
+/// (STA) thread and used from a macro thread returned empty text in the app.
+pub struct WindowsOcr;
+
+thread_local! {
+    static ENGINE: std::cell::OnceCell<OcrEngine> = const { std::cell::OnceCell::new() };
+}
+
+fn create_engine() -> Result<OcrEngine> {
+    OcrEngine::TryCreateFromUserProfileLanguages()
+        .map_err(|e| Error::Ocr(format!("no OCR language installed: {e}")))
 }
 
 impl WindowsOcr {
-    /// Uses the user's OCR languages. On AtlasOS only de-DE may exist; it reads English
-    /// game text fine (ADR 0002).
+    /// Checks once that an OCR language exists, so a missing one shows up at startup.
     pub fn new() -> Result<Self> {
-        let engine = OcrEngine::TryCreateFromUserProfileLanguages()
-            .map_err(|e| Error::Ocr(format!("no OCR language installed: {e}")))?;
-        Ok(Self { engine })
+        create_engine()?;
+        Ok(Self)
     }
 }
 
@@ -54,8 +64,14 @@ impl OcrBackend for WindowsOcr {
             img.height() as i32,
         )
         .map_err(ocr)?;
-        let result = self
-            .engine
+        let engine = ENGINE.with(|cell| match cell.get() {
+            Some(e) => Ok(e.clone()),
+            None => {
+                let e = create_engine()?;
+                Ok::<_, Error>(cell.get_or_init(|| e).clone())
+            }
+        })?;
+        let result = engine
             .RecognizeAsync(&bitmap)
             .map_err(ocr)?
             .join()
