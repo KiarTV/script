@@ -1,0 +1,46 @@
+@import "tailwindcss";
+
+/* PLAN.md §7 tokens. Don't add colours or fonts here without updating the plan. */
+@theme {
+  --color-ground: #f4f6f9;
+  --color-surface: #ffffff;
+  --color-ink: #0f1520;
+  --color-muted: #3f4859;
+  --color-border: #dde2ea;
+  --color-lens: #2b59ff;
+  --color-lens-soft: #eef2ff;
+  --color-lens-ink: #1b3fd6;
+  --color-highlight: #ffe14d;
+  --color-off: #c9d0db;
+  --color-chip: #f0f2f6;
+
+  --color-step-watch: #e9edf3;
+  --color-step-find: #2b59ff;
+  --color-step-read: #ffe14d;
+  --color-step-do: #0f1520;
+
+  --font-heading: "Schibsted Grotesk", sans-serif;
+  --font-ui: "Atkinson Hyperlegible", system-ui, sans-serif;
+  --font-mono: "Fragment Mono", monospace;
+}
+
+body {
+  margin: 0;
+  background: var(--color-ground);
+  color: var(--color-ink);
+  font-family: var(--font-ui);
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-lens);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
