@@ -2,6 +2,20 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { Macro } from "./types";
 
+export interface Frozen {
+  data_url: string;
+  width: number;
+  height: number;
+}
+
+/** A box in frozen-frame pixels. */
+export interface PxBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
 export const api = {
   listMacros: () => invoke<Macro[]>("list_macros"),
   runningIds: () => invoke<string[]>("running_ids"),
@@ -12,9 +26,16 @@ export const api = {
   runMacro: (id: string) => invoke<null>("run_macro", { id }),
   stopAll: () => invoke<null>("stop_all"),
   previewCode: (m: Macro) => invoke<string>("preview_code", { m }),
+  captureWindow: (id: string, delayMs: number) => invoke<Frozen>("capture_window", { id, delayMs }),
+  saveTemplate: (id: string, name: string, rect: PxBox, round: boolean) =>
+    invoke<Macro>("save_template", { id, name, rect, round }),
+  uploadTemplate: (id: string, name: string, bytes: number[]) =>
+    invoke<Macro>("upload_template", { id, name, bytes }),
+  templateUrl: (id: string, name: string) => invoke<string>("template_url", { id, name }),
 };
 
 export interface MacroEvent {
   id: string;
   message: string | null;
+  line: number | null;
 }
