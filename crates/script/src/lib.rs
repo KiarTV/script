@@ -14,6 +14,8 @@ use vision::Area;
 /// Interrupt calls allowed between two `wait`s before a script counts as stuck.
 const BUDGET: u32 = 2_000_000;
 const MEMORY_LIMIT: usize = 64 * 1024 * 1024;
+/// Longest single `wait` (and jitter): 10 minutes.
+const MAX_WAIT_MS: f64 = 600_000.0;
 /// Marker error that unwinds a script when it was stopped; not shown as an error.
 const STOPPED: &str = "__macro_stopped__";
 
@@ -61,8 +63,6 @@ pub trait Host: Send + Sync {
     fn in_window(&self) -> bool;
     fn run_macro(&self, name: &str) -> Result<(), String>;
     fn notify(&self, text: &str);
-    /// Test-run trace lines ("found x.png 94%").
-    fn trace(&self, _line: &str) {}
     fn light(&self, _key: &str, _color: &str) {}
 }
 
@@ -114,6 +114,7 @@ fn setup(lua: &Lua, host: Arc<dyn Host>, opts: Options) -> mlua::Result<()> {
     ] {
         g.raw_set(name, Value::Nil)?;
     }
+    plain_text_strings(lua, &g)?;
     register_api(lua, &g, host.clone(), opts)?;
     lua.sandbox(true)?;
 
@@ -135,6 +136,25 @@ fn setup(lua: &Lua, host: Arc<dyn Host>, opts: Options) -> mlua::Result<()> {
         Ok(VmState::Continue)
     });
     Ok(())
+}
+
+/// Lua patterns run in C, where the stop check can't reach them: a crafted pattern could
+/// backtrack for minutes and keep the panic key from working. So pattern functions are
+/// removed and `string.find` only does plain-text search. `s:find()` uses the same table.
+fn plain_text_strings(lua: &Lua, g: &Table) -> mlua::Result<()> {
+    let string: Table = g.get("string")?;
+    for name in ["match", "gmatch", "gsub"] {
+        string.raw_set(name, Value::Nil)?;
+    }
+    let find: Function = string.get("find")?;
+    string.raw_set(
+        "find",
+        lua.create_function(
+            move |_, (s, needle, init): (mlua::LuaString, mlua::LuaString, Option<i64>)| {
+                find.call::<mlua::MultiValue>((s, needle, init.unwrap_or(1), true))
+            },
+        )?,
+    )
 }
 
 /// Interrupt counter, reset whenever the script waits.
@@ -238,10 +258,6 @@ fn register_api(lua: &Lua, g: &Table, host: Arc<dyn Host>, opts: Options) -> mlu
             };
             match h.find_image(&template, area, sim).map_err(host_err)? {
                 Some(hit) => {
-                    h.trace(&format!(
-                        "found {template} ({:.0}% similar)",
-                        hit.score * 100.0
-                    ));
                     let t = area_table(
                         lua,
                         Area::Rect {
@@ -254,10 +270,7 @@ fn register_api(lua: &Lua, g: &Table, host: Arc<dyn Host>, opts: Options) -> mlu
                     t.set("score", hit.score)?;
                     Ok(Some(t))
                 }
-                None => {
-                    h.trace(&format!("{template} not found"));
-                    Ok(None)
-                }
+                None => Ok(None),
             }
         })?,
     )?;
@@ -267,7 +280,6 @@ fn register_api(lua: &Lua, g: &Table, host: Arc<dyn Host>, opts: Options) -> mlu
         "read_text",
         lua.create_function(move |_, v: Value| {
             let text = h.read_text(area_from(v)?).map_err(host_err)?;
-            h.trace(&format!("read “{text}”"));
             Ok(Text(text))
         })?,
     )?;
@@ -359,13 +371,16 @@ fn register_api(lua: &Lua, g: &Table, host: Arc<dyn Host>, opts: Options) -> mlu
                 .transpose()?
                 .flatten()
                 .unwrap_or(0.0);
-            let extra = if jitter > 0.0 {
-                (next_rand(&seed) % (jitter as u64 + 1)) as f64
+            // Clamped so a huge or NaN value can't overflow (NaN.clamp(..) stays NaN -> 0 as u64).
+            let jitter = jitter.clamp(0.0, MAX_WAIT_MS) as u64;
+            let extra = if jitter > 0 {
+                next_rand(&seed) % (jitter + 1)
             } else {
-                0.0
+                0
             };
+            let ms = ms.clamp(0.0, MAX_WAIT_MS) as u64;
             reset_budget(lua);
-            if h.wait((ms.max(0.0) + extra) as u64) {
+            if h.wait(ms + extra) {
                 Err(stopped())
             } else {
                 Ok(())
@@ -394,6 +409,12 @@ fn register_api(lua: &Lua, g: &Table, host: Arc<dyn Host>, opts: Options) -> mlu
             })?,
         )?;
     }
+
+    // Ends the macro like the Stop button (not an error).
+    g.set(
+        "stop",
+        lua.create_function(|_, ()| -> mlua::Result<()> { Err(stopped()) })?,
+    )?;
 
     // The engine already handled the hotkey; the keys are only documentation here.
     g.set(

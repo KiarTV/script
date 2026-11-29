@@ -260,3 +260,40 @@ fn errors_carry_line_numbers() {
     assert!(e.message.contains("Banana"), "{e:?}");
     assert_eq!(e.line, Some(2), "{e:?}");
 }
+
+#[test]
+fn stop_ends_the_script_without_an_error() {
+    let (r, log) = go(
+        "mouse.left_click() stop() mouse.right_click()",
+        Fake::default(),
+    );
+    r.unwrap();
+    assert_eq!(log, ["mouse Left Tap"]);
+}
+
+#[test]
+fn string_patterns_are_plain_text_only() {
+    let (r, _) = go(
+        r#"assert(string.match == nil and string.gmatch == nil and string.gsub == nil)
+           assert(("a.c"):find("a.c") == 1)
+           assert(("abc"):find("a.c") == nil, "dot must not be a wildcard")
+           assert(string.find("xxab", "ab", 2) == 3)"#,
+        Fake::default(),
+    );
+    r.unwrap();
+}
+
+#[test]
+fn absurd_waits_are_clamped_not_crashing() {
+    let (r, log) = go(
+        "wait(1e300, { jitter = 1e300 }) wait(0/0, { jitter = 0/0 })",
+        Fake::default(),
+    );
+    r.unwrap();
+    let waits: Vec<u64> = log
+        .iter()
+        .filter_map(|l| l.strip_prefix("wait ")?.parse().ok())
+        .collect();
+    assert!(waits[0] <= 1_200_000, "{waits:?}");
+    assert_eq!(waits[1], 0);
+}
