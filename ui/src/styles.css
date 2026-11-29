@@ -36,6 +36,33 @@ body {
   outline-offset: 2px;
 }
 
+/* From the mockup: the pulsing dot on a running macro, and the flowing step arrows. */
+@keyframes ping {
+  0% {
+    box-shadow: 0 0 0 0 rgba(43, 89, 255, 0.45);
+  }
+  100% {
+    box-shadow: 0 0 0 10px rgba(43, 89, 255, 0);
+  }
+}
+.live-dot {
+  animation: ping 1.6s ease-out infinite;
+}
+@keyframes flow {
+  from {
+    background-position: 0 0;
+  }
+  to {
+    background-position: 20px 0;
+  }
+}
+.flow {
+  background-image: repeating-linear-gradient(90deg, var(--color-lens) 0 7px, transparent 7px 10px);
+  background-size: 20px 2px;
+  background-repeat: repeat-x;
+  animation: flow 0.6s linear infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
