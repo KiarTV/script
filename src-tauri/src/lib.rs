@@ -1,9 +1,9 @@
 //! Tauri shell: wiring, commands, events and tray. No business logic here (CLAUDE.md).
 mod commands;
 
-use engine::{Engine, EngineEvent, storage::Storage};
+use engine::{Backends, Engine, EngineEvent, storage::Storage};
 use serde::Serialize;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use tauri::{
     AppHandle, Emitter, Manager, WindowEvent,
     menu::{Menu, MenuItem},
@@ -13,12 +13,25 @@ use tauri::{
 pub struct AppState {
     pub engine: Engine,
     pub storage: Storage,
+    /// The last "Capture from screen" frame, cropped from when a template is saved.
+    pub frozen: Mutex<Option<image::RgbaImage>>,
 }
 
 #[derive(Clone, Serialize)]
 struct MacroEvent {
     id: String,
     message: Option<String>,
+    line: Option<u32>,
+}
+
+/// Stands in when Windows has no OCR language, so the app still starts; reading text then
+/// fails with a clear message instead.
+struct NoOcr(String);
+
+impl vision::OcrBackend for NoOcr {
+    fn read(&self, _: &image::RgbaImage) -> vision::Result<String> {
+        Err(vision::Error::Ocr(self.0.clone()))
+    }
 }
 
 const TRAY_ID: &str = "main";
@@ -48,6 +61,10 @@ pub fn run() -> tauri::Result<()> {
             commands::run_macro,
             commands::stop_all,
             commands::preview_code,
+            commands::capture_window,
+            commands::save_template,
+            commands::upload_template,
+            commands::template_url,
         ])
         .run(tauri::generate_context!())
 }
@@ -55,10 +72,22 @@ pub fn run() -> tauri::Result<()> {
 fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let storage = Storage::open(app.path().app_data_dir()?.join("macros"))?;
 
+    let ocr: Arc<dyn vision::OcrBackend> = match vision::WindowsOcr::new() {
+        Ok(o) => Arc::new(o),
+        Err(e) => {
+            tracing::warn!("OCR unavailable: {e}");
+            Arc::new(NoOcr(e.to_string()))
+        }
+    };
     let handle = app.clone();
     let engine = Engine::new(
-        Arc::new(input::EnigoInput::new()?),
-        Arc::new(input::ForegroundWindow),
+        Backends {
+            input: Arc::new(input::EnigoInput::new()?),
+            foreground: Arc::new(input::ForegroundWindow),
+            capture: Arc::new(vision::WgcCapture::default()),
+            ocr,
+            assets: storage.assets_dir(),
+        },
         move |event| on_engine_event(&handle, event),
     );
     for m in storage.load_all()? {
@@ -78,25 +107,27 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         },
     )?;
 
-    app.manage(AppState { engine, storage });
+    app.manage(AppState {
+        engine,
+        storage,
+        frozen: Mutex::default(),
+    });
     build_tray(app)?;
     Ok(())
 }
 
 fn on_engine_event(app: &AppHandle, event: EngineEvent) {
+    let ev =
+        |id: String, message: Option<String>, line: Option<u32>| MacroEvent { id, message, line };
     let (name, payload) = match event {
-        EngineEvent::Started { id } => ("macro-started", MacroEvent { id, message: None }),
-        EngineEvent::Stopped { id } => ("macro-stopped", MacroEvent { id, message: None }),
-        EngineEvent::Error { id, message } => {
-            tracing::warn!(%id, "macro error: {message}");
-            (
-                "macro-error",
-                MacroEvent {
-                    id,
-                    message: Some(message),
-                },
-            )
+        EngineEvent::Started { id } => ("macro-started", ev(id, None, None)),
+        EngineEvent::Stopped { id } => ("macro-stopped", ev(id, None, None)),
+        EngineEvent::Error { id, message, line } => {
+            tracing::warn!(%id, ?line, "macro error: {message}");
+            ("macro-error", ev(id, Some(message), line))
         }
+        EngineEvent::Trace { id, line } => ("macro-trace", ev(id, Some(line), None)),
+        EngineEvent::Notify { id, text } => ("macro-notify", ev(id, Some(text), None)),
     };
     let _ = app.emit(name, payload);
     update_tray(app);

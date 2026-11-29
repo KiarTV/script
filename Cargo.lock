@@ -767,11 +767,14 @@ checksum = "4ef6b89e5b37196644d8796de5268852ff179b44e96276cf4290264843743bb7"
 name = "engine"
 version = "0.1.0"
 dependencies = [
+ "image",
+ "script",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
  "tracing",
  "uuid",
+ "vision",
 ]
 
 [[package]]
@@ -2020,13 +2023,16 @@ dependencies = [
 name = "macro-tool"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "engine",
+ "image",
  "input",
  "serde",
  "tauri",
  "tauri-build",
  "tracing",
  "tracing-subscriber",
+ "vision",
 ]
 
 [[package]]
