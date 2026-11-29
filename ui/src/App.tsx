@@ -1,8 +1,11 @@
 import { useEffect } from "react";
 import { MacroList } from "./features/macros/MacroList";
+import { MacroEditor } from "./features/macros/editor/MacroEditor";
 import { useMacros } from "./features/macros/store";
 
 export function App() {
+  const open = useMacros((s) => s.macros.find((m) => m.id === s.openId));
+
   useEffect(() => {
     const { load, listen } = useMacros.getState();
     void load();
@@ -24,7 +27,7 @@ export function App() {
           Macros
         </span>
       </nav>
-      <MacroList />
+      {open ? <MacroEditor key={open.id} saved={open} /> : <MacroList />}
     </div>
   );
 }
