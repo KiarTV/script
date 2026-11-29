@@ -15,4 +15,5 @@ export const autoClick: Macro = {
   assets: [],
   asset_info: {},
   permissions: ["input"],
+  light: null,
 };

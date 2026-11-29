@@ -4,12 +4,16 @@
 pub mod codegen;
 mod host;
 pub mod hotkey;
+pub mod light;
 pub mod model;
 pub mod runner;
 pub mod storage;
 
 pub use model::Macro;
-pub use runner::{Backends, Button, Engine, EngineEvent, Foreground, InputBackend, Press, code_of};
+pub use runner::{
+    Backends, Button, Engine, EngineEvent, Foreground, InputBackend, LightingBackend, Press,
+    code_of,
+};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

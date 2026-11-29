@@ -67,4 +67,6 @@ export interface Macro {
   assets: string[];
   asset_info: Record<string, { window_w: number; window_h: number }>;
   permissions: string[];
+  /** Keyboard key lit while running, colour `#RRGGBB`. */
+  light: { key: string; color: string } | null;
 }

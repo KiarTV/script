@@ -61,6 +61,17 @@ impl vision::CaptureBackend for FakeCapture {
     }
 }
 
+#[derive(Default)]
+struct FakeLighting(Mutex<Vec<String>>);
+impl LightingBackend for FakeLighting {
+    fn set(&self, key: &str, (r, g, b): (u8, u8, u8)) {
+        lock(&self.0).push(format!("set {key} {r},{g},{b}"));
+    }
+    fn clear(&self, key: &str) {
+        lock(&self.0).push(format!("clear {key}"));
+    }
+}
+
 struct FakeOcr(Mutex<String>);
 impl vision::OcrBackend for FakeOcr {
     fn read(&self, _: &RgbaImage) -> vision::Result<String> {
@@ -83,6 +94,7 @@ struct Rig {
     input: Arc<FakeInput>,
     fg: Arc<FakeForeground>,
     ocr: Arc<FakeOcr>,
+    lights: Arc<FakeLighting>,
     events: Arc<Mutex<Vec<EngineEvent>>>,
     assets: PathBuf,
 }
@@ -91,6 +103,7 @@ fn rig(name: &str) -> Rig {
     let input = Arc::new(FakeInput::default());
     let fg = Arc::new(FakeForeground::default());
     let ocr = Arc::new(FakeOcr(Mutex::new(String::new())));
+    let lights = Arc::new(FakeLighting::default());
     let events = Arc::new(Mutex::new(Vec::new()));
     let assets =
         std::env::temp_dir().join(format!("macro-tool-assets-{name}-{}", std::process::id()));
@@ -101,6 +114,7 @@ fn rig(name: &str) -> Rig {
             foreground: fg.clone(),
             capture: Arc::new(FakeCapture(fixture("chat_no_background.png"))),
             ocr: ocr.clone(),
+            lighting: lights.clone(),
             assets: assets.clone(),
         },
         move |e| lock(&ev).push(e),
@@ -110,6 +124,7 @@ fn rig(name: &str) -> Rig {
         input,
         fg,
         ocr,
+        lights,
         events,
         assets,
     }
@@ -429,4 +444,66 @@ fn upsert_stops_the_running_copy() {
     r.engine.start(&id, false).unwrap();
     r.engine.upsert(m).unwrap();
     assert!(!r.engine.is_running(&id));
+}
+
+#[test]
+fn macro_light_is_on_while_running_and_script_lights_are_given_back() {
+    let r = rig("light");
+    let mut m = macro_with(HotkeyMode::Toggle, None);
+    m.light = Some(crate::model::Light {
+        key: "g1".into(),
+        color: "#2B59FF".into(),
+    });
+    m.code_manual = true;
+    m.code = Some(
+        "light('F8', '#FF0000')
+light('F8', 'off')
+light('A', '#00FF00')
+wait(60000)"
+            .into(),
+    );
+    let id = m.id.clone();
+    r.engine.upsert(m).unwrap();
+    r.engine.start(&id, false).unwrap();
+    wait_until("lights", || lock(&r.lights.0).len() == 4);
+    r.engine.stop_all(); // the panic key turns lights off too
+    wait_until("finish", || stopped(&r, &id));
+    assert_eq!(
+        lock(&r.lights.0).as_slice(),
+        [
+            "set G1 43,89,255",
+            "set F8 255,0,0",
+            "clear F8",
+            "set A 0,255,0",
+            "clear A",
+            "clear G1",
+        ]
+    );
+    assert!(errors(&r).is_empty(), "{:?}", errors(&r));
+}
+
+#[test]
+fn bad_lights_are_refused() {
+    let r = rig("bad-light");
+    let mut m = macro_with(HotkeyMode::Once, None);
+    m.light = Some(crate::model::Light {
+        key: "G1".into(),
+        color: "blue".into(),
+    });
+    assert!(r.engine.upsert(m.clone()).is_err());
+    m.light = None;
+    m.code_manual = true;
+    m.code = Some(
+        "
+light('G1', 'blue')"
+            .into(),
+    );
+    let id = m.id.clone();
+    r.engine.upsert(m).unwrap();
+    r.engine.start(&id, true).unwrap();
+    wait_until("finish", || stopped(&r, &id));
+    assert_eq!(
+        errors(&r),
+        ["Some(2): \"blue\" is not a colour like \"#2B59FF\" or \"off\""]
+    );
 }

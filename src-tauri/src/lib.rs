@@ -86,6 +86,7 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
             foreground: Arc::new(input::ForegroundWindow),
             capture: Arc::new(vision::WgcCapture::default()),
             ocr,
+            lighting: Arc::new(lighting::Logitech::default()),
             assets: storage.assets_dir(),
         },
         move |event| on_engine_event(&handle, event),

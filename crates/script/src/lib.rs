@@ -63,7 +63,10 @@ pub trait Host: Send + Sync {
     fn in_window(&self) -> bool;
     fn run_macro(&self, name: &str) -> Result<(), String>;
     fn notify(&self, text: &str);
-    fn light(&self, _key: &str, _color: &str) {}
+    /// `color` is `#RRGGBB` or `off`. Does nothing without a lighting device.
+    fn light(&self, _key: &str, _color: &str) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -438,10 +441,7 @@ fn register_api(lua: &Lua, g: &Table, host: Arc<dyn Host>, opts: Options) -> mlu
     let h = host.clone();
     g.set(
         "light",
-        lua.create_function(move |_, (k, c): (String, String)| {
-            h.light(&k, &c);
-            Ok(())
-        })?,
+        lua.create_function(move |_, (k, c): (String, String)| h.light(&k, &c).map_err(host_err))?,
     )?;
     let h = host;
     g.set(

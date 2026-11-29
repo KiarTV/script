@@ -117,6 +117,27 @@ export function TriggerSettings({ draft, update }: { draft: Macro; update: (p: P
             }}
           />
         </Field>
+        <Field label="Light a key while running (G1–G9 or any key, empty = no light)">
+          <div className="flex gap-2">
+            <TextInput
+              label="Light key"
+              value={draft.light?.key ?? ""}
+              placeholder="G1"
+              onChange={(v) =>
+                update({ light: v.trim() ? { key: v.trim(), color: draft.light?.color ?? "#2B59FF" } : null })
+              }
+            />
+            {draft.light && (
+              <input
+                type="color"
+                aria-label="Light colour"
+                value={draft.light.color}
+                onChange={(e) => update({ light: { key: draft.light?.key ?? "", color: e.target.value } })}
+                className="box-border min-h-11 w-14 cursor-pointer rounded-[10px] border-2 border-off bg-surface p-1"
+              />
+            )}
+          </div>
+        </Field>
       </Grid>
     </>
   );

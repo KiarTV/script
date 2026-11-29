@@ -30,12 +30,22 @@ pub trait Foreground: Send + Sync + 'static {
     fn process_name(&self) -> Option<String>;
 }
 
+/// Lights keyboard keys. Logitech implementation: `lighting::Logitech`. Without a
+/// device or SDK every call does nothing.
+pub trait LightingBackend: Send + Sync + 'static {
+    /// `key` already passed [`crate::light::is_light_key`].
+    fn set(&self, key: &str, rgb: (u8, u8, u8));
+    /// Gives the key back to its normal lighting.
+    fn clear(&self, key: &str);
+}
+
 /// Everything platform-specific the engine needs.
 pub struct Backends {
     pub input: Arc<dyn InputBackend>,
     pub foreground: Arc<dyn Foreground>,
     pub capture: Arc<dyn vision::CaptureBackend>,
     pub ocr: Arc<dyn vision::OcrBackend>,
+    pub lighting: Arc<dyn LightingBackend>,
     /// Where templates live: `<assets>/<macro id>/<name>.png`.
     pub assets: PathBuf,
 }
@@ -135,6 +145,15 @@ impl Engine {
             Trigger::Hotkey { keys, .. } => Some(Hotkey::parse(keys)?),
             _ => None,
         };
+        if let Some(l) = &m.light
+            && (!crate::light::is_light_key(&l.key)
+                || crate::light::parse_color(&l.color).is_none())
+        {
+            return Err(Error::Step(format!(
+                "light needs a key like G1 and a colour like #2B59FF, not {:?} {:?}",
+                l.key, l.color
+            )));
+        }
         self.stop(&m.id);
         lock(&self.inner.macros).insert(m.id.clone(), Armed { m, hotkey });
         Ok(())
@@ -294,13 +313,19 @@ fn work(inner: &Arc<Inner>, m: &Macro, flag: &Arc<StopFlag>, one_pass: bool) {
         one_pass,
         0,
     ));
-    if let Err(e) = script::run(&code_of(m), host, script::Options { one_pass }) {
+    if let Some(l) = &m.light
+        && let Err(e) = script::Host::light(host.as_ref(), &l.key, &l.color)
+    {
+        tracing::warn!("macro {:?} light: {e}", m.name);
+    }
+    if let Err(e) = script::run(&code_of(m), host.clone(), script::Options { one_pass }) {
         (inner.sink)(EngineEvent::Error {
             id: m.id.clone(),
             message: e.message,
             line: e.line,
         });
     }
+    host.clear_lights();
     {
         // Only remove our own entry: a newer run of the same macro may already be there.
         let mut running = lock(&inner.running);

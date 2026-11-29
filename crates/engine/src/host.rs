@@ -1,13 +1,14 @@
 //! What a running macro's script can do (`script::Host`), built on the engine's backends.
 use crate::{
     hotkey::vk_from_name,
+    light::{is_light_key, parse_color},
     model::Macro,
     runner::{EngineEvent, Inner, StopFlag, code_of, lock},
 };
 use image::RgbaImage;
 use script::{Button, Hit, Press};
 use std::{
-    collections::HashMap,
+    collections::{BTreeSet, HashMap},
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -33,6 +34,8 @@ pub(crate) struct MacroHost {
     templates: Mutex<HashMap<String, Arc<Template>>>,
     /// Size and screen origin of the last captured client area, for clicks.
     geometry: Mutex<Option<(u32, u32, i32, i32)>>,
+    /// Keys this run lit; given back when it ends.
+    lit: Mutex<BTreeSet<String>>,
 }
 
 impl MacroHost {
@@ -51,6 +54,16 @@ impl MacroHost {
             depth,
             templates: Mutex::default(),
             geometry: Mutex::default(),
+            lit: Mutex::default(),
+        }
+    }
+
+    // shortcut: two macros lighting the same key share it; whichever stops first clears
+    // it. Refcount per key if that ever matters.
+    pub(crate) fn clear_lights(&self) {
+        let keys = std::mem::take(&mut *lock(&self.lit));
+        for key in keys {
+            self.inner.backends.lighting.clear(&key);
         }
     }
 
@@ -222,20 +235,39 @@ impl script::Host for MacroHost {
             .inner
             .find_by_name(name)
             .ok_or_else(|| format!("no macro named {name:?}"))?;
-        let host = MacroHost::new(
+        let host = Arc::new(MacroHost::new(
             self.inner.clone(),
             other.clone(),
             self.flag.clone(),
             self.tracing,
             self.depth + 1,
-        );
+        ));
         // The called macro runs once, inside this one's thread and stop flag.
-        script::run(
+        let result = script::run(
             &code_of(&other),
-            Arc::new(host),
+            host.clone(),
             script::Options { one_pass: true },
-        )
-        .map_err(|e| format!("in {name:?}: {e}"))
+        );
+        host.clear_lights();
+        result.map_err(|e| format!("in {name:?}: {e}"))
+    }
+
+    fn light(&self, key: &str, color: &str) -> Result<(), String> {
+        if !is_light_key(key) {
+            return Err(format!("{key:?} is not a key that can light up"));
+        }
+        let key = key.trim().to_ascii_uppercase();
+        let lighting = &self.inner.backends.lighting;
+        if color.trim().eq_ignore_ascii_case("off") {
+            lock(&self.lit).remove(&key);
+            lighting.clear(&key);
+            return Ok(());
+        }
+        let rgb = parse_color(color)
+            .ok_or_else(|| format!("{color:?} is not a colour like \"#2B59FF\" or \"off\""))?;
+        lighting.set(&key, rgb);
+        lock(&self.lit).insert(key);
+        Ok(())
     }
 
     fn notify(&self, text: &str) {

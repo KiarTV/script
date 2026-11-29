@@ -1959,6 +1959,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "lighting"
+version = "0.1.0"
+dependencies = [
+ "engine",
+ "tracing",
+ "windows 0.62.2",
+]
+
+[[package]]
 name = "link-section"
 version = "0.19.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2027,6 +2036,7 @@ dependencies = [
  "engine",
  "image",
  "input",
+ "lighting",
  "serde",
  "tauri",
  "tauri-build",

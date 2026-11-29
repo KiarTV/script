@@ -30,6 +30,16 @@ pub struct Macro {
     pub asset_info: BTreeMap<String, AssetInfo>,
     #[serde(default)]
     pub permissions: Vec<String>,
+    /// Keyboard key lit while the macro runs (Phase 3). None = no light.
+    #[serde(default)]
+    pub light: Option<Light>,
+}
+
+/// A key on an RGB keyboard and its colour, e.g. `G1` and `#2B59FF`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Light {
+    pub key: String,
+    pub color: String,
 }
 
 fn one() -> u32 {
@@ -208,6 +218,7 @@ impl Macro {
             assets: Vec::new(),
             asset_info: BTreeMap::new(),
             permissions: Vec::new(),
+            light: None,
         };
         m.derive_permissions();
         m
@@ -229,6 +240,9 @@ impl Macro {
             })
         {
             p.push("screen");
+        }
+        if self.light.is_some() || self.code_manual || any(|s| matches!(s, Step::Luau { .. })) {
+            p.push("lighting");
         }
         self.permissions = p.into_iter().map(str::to_owned).collect();
     }
@@ -306,5 +320,11 @@ mod tests {
         });
         m.derive_permissions();
         assert_eq!(m.permissions, vec!["input", "screen"]);
+        m.light = Some(Light {
+            key: "G1".into(),
+            color: "#2B59FF".into(),
+        });
+        m.derive_permissions();
+        assert_eq!(m.permissions, vec!["input", "screen", "lighting"]);
     }
 }
