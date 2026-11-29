@@ -1,4 +1,8 @@
 [workspace]
-members = ["src-tauri", "crates/engine", "crates/input"]
+members = ["src-tauri", "crates/engine", "crates/input", "crates/vision", "crates/script"]
 exclude = ["spikes"]
 resolver = "3"
+
+# Pixel work is ~10x slower unoptimized; keep dev builds and tests usable.
+[profile.dev.package.image]
+opt-level = 3

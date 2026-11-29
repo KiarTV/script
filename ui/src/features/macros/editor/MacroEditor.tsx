@@ -1,31 +1,36 @@
 // Full-screen editor from docs/design/macros-studio-mockup.html (open view).
-// Phase 1: a HOTKEY card (the trigger) and DO cards; the Code tab is read-only.
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { useMacros } from "../store";
-import { sentence, triggerLabel } from "../sentence";
+import { placeName, sentence, triggerLabel } from "../sentence";
 import { Sentence, Switch } from "../parts";
-import type { Action, ActionName, HotkeyMode, Macro, Step } from "../types";
-import { ACTIONS, StepSettings, TriggerSettings } from "./Settings";
+import type { HotkeyMode, Macro, Step } from "../types";
+import { ACTIONS, NEW_STEPS, STEP_LOOK, StepSettings, TriggerSettings } from "./Settings";
+import { CodeEditor, editCode, resetToSteps } from "./CodeEditor";
 
 type Selected = "trigger" | number;
 
 export function MacroEditor({ saved }: { saved: Macro }) {
   const macros = useMacros((s) => s.macros);
   const isRunning = useMacros((s) => s.running.includes(saved.id));
-  const { open, save, remove, setEnabled, testRun } = useMacros.getState();
+  const lastError = useMacros((s) => (s.lastError?.id === saved.id ? s.lastError : null));
+  const traces = useMacros((s) => s.traces[saved.id]);
+  const notice = useMacros((s) => (s.notice?.id === saved.id ? s.notice.text : null));
+  const { open, save, remove, setEnabled, testRun, replace } = useMacros.getState();
 
   const [draft, setDraft] = useState<Macro>(saved);
   const [sel, setSel] = useState<Selected>("trigger");
   const [tab, setTab] = useState<"steps" | "code">("steps");
-  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [code, setCode] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [generated, setGenerated] = useState("");
+  const [tested, setTested] = useState(false);
 
   useEffect(() => {
-    if (tab !== "code") return;
+    if (tab !== "code" || draft.code_manual) return;
     let live = true;
-    void api.previewCode(draft).then((c) => live && setCode(c.trimEnd()));
+    void api.previewCode(draft).then((c) => live && setGenerated(c.trimEnd()));
     return () => {
       live = false;
     };
@@ -33,33 +38,41 @@ export function MacroEditor({ saved }: { saved: Macro }) {
 
   const update = (patch: Partial<Macro>) => {
     setDraft((d) => ({ ...d, ...patch }));
-    setNotice(null);
+    setStatus(null);
   };
   const setStep = (i: number, step: Step) => update({ steps: draft.steps.map((s, j) => (j === i ? step : s)) });
+  const onMacro = (m: Macro) => {
+    replace(m);
+    setDraft((d) => ({ ...d, assets: m.assets, asset_info: m.asset_info }));
+  };
 
   const doSave = async (): Promise<boolean> => {
     try {
       const m = await save(draft);
       setDraft(m);
-      setNotice({ ok: true, text: "Changes saved." });
+      setStatus({ ok: true, text: "Changes saved." });
       return true;
     } catch (e) {
-      setNotice({ ok: false, text: String(e) });
+      setStatus({ ok: false, text: String(e) });
       return false;
     }
   };
 
   const doTestRun = async () => {
     if (await doSave()) {
+      setTested(true);
       await testRun(draft.id);
-      setNotice({ ok: true, text: "Test run started: the steps run once." });
+      setStatus(null);
     }
   };
 
-  const addStep = () => {
-    update({ steps: [...draft.steps, { kind: "do", action: "left_click" }] });
+  const addStep = (step: Step) => {
+    update({ steps: [...draft.steps, step] });
     setSel(draft.steps.length);
+    setAdding(false);
   };
+
+  const repeats = draft.loop && !(draft.trigger.kind === "hotkey" && draft.trigger.mode === "once");
 
   return (
     <div className="sheet flex flex-1 flex-wrap items-stretch bg-surface">
@@ -110,12 +123,7 @@ export function MacroEditor({ saved }: { saved: Macro }) {
           />
           <span className="rounded-full bg-chip px-2.5 py-1 text-[13px] text-muted">{triggerLabel(draft)}</span>
           <div className="ml-auto flex flex-wrap items-center gap-2.5">
-            <Switch
-              small
-              on={saved.enabled}
-              label={saved.name}
-              onToggle={() => void setEnabled(saved.id, !saved.enabled)}
-            />
+            <Switch small on={saved.enabled} label={saved.name} onToggle={() => void setEnabled(saved.id, !saved.enabled)} />
             <button type="button" onClick={() => void doTestRun()} className={outlineBtn}>
               Test run
             </button>
@@ -155,13 +163,22 @@ export function MacroEditor({ saved }: { saved: Macro }) {
           ))}
         </div>
 
-        {tab === "steps" ? (
+        {tab === "steps" && draft.code_manual && (
+          <div className="flex flex-col gap-3">
+            <ManualBanner onReset={() => update(resetToSteps(draft))} />
+            <div className="flex">
+              <StepCard num={1} kind="luau" title="Edited by hand" detail="Open the Code tab to change it." selected onPick={() => setTab("code")} />
+            </div>
+          </div>
+        )}
+
+        {tab === "steps" && !draft.code_manual && (
           <div className="flex flex-col gap-5">
             <div className="flex flex-col">
               <div className="flex flex-wrap items-stretch gap-y-4">
                 <StepCard
                   num={1}
-                  type="HOTKEY"
+                  kind="hotkey"
                   title="Hotkey"
                   detail={draft.trigger.kind === "hotkey" ? `${modeWord(draft.trigger.mode)} · ${draft.trigger.keys}` : "Always on"}
                   selected={sel === "trigger"}
@@ -172,29 +189,49 @@ export function MacroEditor({ saved }: { saved: Macro }) {
                     <Arrow running={isRunning} />
                     <StepCard
                       num={i + 2}
-                      type="DO"
-                      title={s.kind === "do" ? actionTitle(s.action) : "Not supported yet"}
-                      detail={s.kind === "do" ? actionDetail(s) : ""}
+                      kind={s.kind}
+                      title={cardTitle(s)}
+                      detail={cardDetail(s)}
                       selected={sel === i}
                       onPick={() => setSel(i)}
                     />
                   </div>
                 ))}
                 <div aria-hidden="true" className="w-6" />
-                <button
-                  type="button"
-                  onClick={addStep}
-                  className="min-h-[120px] flex-[0_0_96px] cursor-pointer rounded-xl border-2 border-dashed border-[#A6B0C0] bg-transparent font-ui text-sm font-bold text-muted"
-                >
-                  Add step
-                </button>
+                <div className="relative flex">
+                  <button
+                    type="button"
+                    onClick={() => setAdding((a) => !a)}
+                    aria-expanded={adding}
+                    className="min-h-[120px] w-24 cursor-pointer rounded-xl border-2 border-dashed border-[#A6B0C0] bg-transparent font-ui text-sm font-bold text-muted"
+                  >
+                    Add step
+                  </button>
+                  {adding && (
+                    <div
+                      role="menu"
+                      className="absolute top-full left-0 z-10 mt-2 flex w-52 flex-col gap-1 rounded-xl border border-border bg-surface p-2 shadow-[0_8px_24px_rgba(15,21,32,0.15)]"
+                    >
+                      {NEW_STEPS.map((n) => (
+                        <button
+                          key={n.kind}
+                          type="button"
+                          role="menuitem"
+                          onClick={() => addStep(n.make())}
+                          className="flex min-h-10 cursor-pointer items-center gap-2 rounded-lg border-none bg-transparent px-2 text-left font-ui text-sm text-ink hover:bg-chip"
+                        >
+                          <span className="size-3 rounded-sm border" style={{ background: STEP_LOOK[n.kind].head, borderColor: STEP_LOOK[n.kind].line }} />
+                          {n.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
-              {draft.loop && !(draft.trigger.kind === "hotkey" && draft.trigger.mode === "once") && (
+              {repeats && (
                 <div className="mx-[70px] flex flex-col">
                   <div aria-hidden="true" className="h-[22px] rounded-b-[14px] border-2 border-t-0 border-dashed border-[#6B7487]" />
-                  <span className="-mt-[11px] self-center bg-surface px-2.5 font-mono text-xs">
-                    repeats every {draft.loop.every_ms} ms
-                  </span>
+                  <span className="-mt-[11px] self-center bg-surface px-2.5 font-mono text-xs">repeats every {draft.loop?.every_ms} ms</span>
                 </div>
               )}
             </div>
@@ -206,6 +243,8 @@ export function MacroEditor({ saved }: { saved: Macro }) {
                 <StepSettings
                   num={sel + 2}
                   step={draft.steps[sel]}
+                  draft={draft}
+                  onMacro={onMacro}
                   onChange={(s) => setStep(sel, s)}
                   onRemove={() => {
                     update({ steps: draft.steps.filter((_, j) => j !== sel) });
@@ -215,34 +254,56 @@ export function MacroEditor({ saved }: { saved: Macro }) {
               ) : null}
             </div>
           </div>
-        ) : (
+        )}
+
+        {tab === "code" && (
           <div className="flex flex-col gap-3">
-            <p className="m-0 text-sm text-muted">
-              Built from the steps. Editing the code by hand comes in a later version.
-            </p>
-            <div className="flex overflow-hidden rounded-[14px] bg-ink">
-              <pre aria-hidden="true" className="m-0 py-4 pr-3 pl-[18px] text-right font-mono text-sm leading-[22px] text-[#6B7487] select-none">
-                {code.split("\n").map((_, i) => i + 1).join("\n")}
-              </pre>
-              <pre
-                aria-label={`Lua code for ${draft.name}`}
-                className="m-0 min-h-[420px] min-w-0 flex-1 overflow-auto py-4 pr-[18px] pl-2 font-mono text-sm leading-[22px] whitespace-pre text-[#E7ECF5]"
-              >
-                {code}
-              </pre>
-            </div>
+            {draft.code_manual ? (
+              <ManualBanner onReset={() => update(resetToSteps(draft))} />
+            ) : (
+              <p className="m-0 text-sm text-muted">
+                Built from the steps. Edit it to take full control; your steps then stay as they are.
+              </p>
+            )}
+            {lastError?.line && (
+              <p role="alert" className="m-0 rounded-xl bg-highlight px-4 py-2 font-mono text-sm text-ink">
+                Line {lastError.line}: {lastError.message}
+              </p>
+            )}
+            <CodeEditor
+              label={`Lua code for ${draft.name}`}
+              value={draft.code_manual ? (draft.code ?? "") : generated}
+              errorLine={lastError?.line ?? null}
+              onChange={(text) => setDraft((d) => editCode(d, text))}
+            />
             <span className="text-[13px] text-muted">
               Lua · sandboxed: input, screen, pictures, text and lighting only. No files, network or other programs.
             </span>
           </div>
         )}
 
+        {tested && (traces?.length || lastError) && !isRunning ? (
+          <div role="status" className="flex flex-col gap-1 rounded-xl bg-lens-soft px-4 py-3 text-sm text-lens-ink">
+            <span className="font-bold">{lastError ? "Test run stopped" : "Test run finished"}</span>
+            {(traces ?? []).map((t, i) => (
+              <span key={i}>{t}</span>
+            ))}
+            {lastError && (
+              <span className="font-bold">
+                {lastError.line ? `Line ${lastError.line}: ` : ""}
+                {lastError.message}
+              </span>
+            )}
+          </div>
+        ) : null}
+        {status && (
+          <div role={status.ok ? "status" : "alert"} className="rounded-xl bg-lens-soft px-4 py-3 text-sm font-bold text-lens-ink">
+            {status.text}
+          </div>
+        )}
         {notice && (
-          <div
-            role={notice.ok ? "status" : "alert"}
-            className="flex items-center gap-2.5 rounded-xl bg-lens-soft px-4 py-3 text-sm font-bold text-lens-ink"
-          >
-            {notice.text}
+          <div role="status" className="rounded-xl bg-highlight px-4 py-3 text-sm font-bold text-ink">
+            {notice}
           </div>
         )}
       </section>
@@ -250,19 +311,80 @@ export function MacroEditor({ saved }: { saved: Macro }) {
   );
 }
 
-const outlineBtn =
-  "min-h-11 cursor-pointer rounded-[10px] border-2 border-ink bg-surface px-4 font-ui text-sm font-bold text-ink";
+function ManualBanner({ onReset }: { onReset: () => void }) {
+  return (
+    <div className="flex flex-wrap items-center gap-3 text-sm text-muted">
+      <span>You edited this code by hand, so changes to the steps won't overwrite it.</span>
+      <button
+        type="button"
+        onClick={onReset}
+        className="min-h-10 cursor-pointer rounded-[10px] border border-off bg-surface px-3.5 font-ui text-[13px] font-bold text-ink"
+      >
+        Reset to steps
+      </button>
+    </div>
+  );
+}
+
+const outlineBtn = "min-h-11 cursor-pointer rounded-[10px] border-2 border-ink bg-surface px-4 font-ui text-sm font-bold text-ink";
 
 const modeWord = (m: HotkeyMode) => ({ toggle: "Toggle", hold: "Hold", once: "Once" })[m];
 
+function cardTitle(s: Step): string {
+  switch (s.kind) {
+    case "watch_area":
+      return "Watch an area";
+    case "find_image":
+      return s.wait_ms > 0 ? "Wait for a picture" : "Find a picture";
+    case "read_text":
+      return s.wait_ms > 0 ? "Wait for text" : "Read text";
+    case "wait":
+      return "Wait";
+    case "do":
+      return ACTIONS.find((a) => a.name === s.action)?.label ?? s.action;
+    case "luau":
+      return "Code";
+    default:
+      return "Not supported yet";
+  }
+}
 
-const actionTitle = (name: ActionName) => ACTIONS.find((a) => a.name === name)?.label ?? name;
+function doDetail(s: Extract<Step, { kind: "do" }>): string {
+  switch (s.action) {
+    case "press_key":
+      return s.key;
+    case "type_text":
+      return `“${s.text}”`;
+    case "run_macro":
+      return s.name;
+    case "hold_click":
+      return `${s.ms} ms`;
+    case "click_match":
+      return "the found picture";
+    case "click_at":
+      return "a set spot";
+    default:
+      return "wherever the mouse is";
+  }
+}
 
-function actionDetail(a: Action): string {
-  if (a.action === "press_key") return a.key;
-  if (a.action === "type_text") return `“${a.text}”`;
-  if (a.action === "run_macro") return a.name;
-  return "wherever the mouse is";
+function cardDetail(s: Step): string {
+  switch (s.kind) {
+    case "watch_area":
+      return placeName(s.area);
+    case "find_image":
+      return `${s.template || "no picture yet"} · ${Math.round(s.similarity * 100)}%`;
+    case "read_text":
+      return `“${s.look_for}” · ${s.match}`;
+    case "wait":
+      return `${s.ms} ms`;
+    case "do":
+      return s.times > 1 ? `${doDetail(s)} · ${s.times}×` : doDetail(s);
+    case "luau":
+      return `${s.code.split("\n").length} lines`;
+    default:
+      return "";
+  }
 }
 
 function Arrow({ running }: { running: boolean }) {
@@ -275,12 +397,13 @@ function Arrow({ running }: { running: boolean }) {
 
 function StepCard(props: {
   num: number;
-  type: string;
+  kind: keyof typeof STEP_LOOK;
   title: string;
   detail: string;
   selected: boolean;
   onPick: () => void;
 }) {
+  const look = STEP_LOOK[props.kind];
   return (
     <button
       type="button"
@@ -289,12 +412,15 @@ function StepCard(props: {
       aria-label={`Step ${props.num}: ${props.title}`}
       className={`flex flex-[0_0_142px] cursor-pointer flex-col overflow-hidden rounded-xl border-2 bg-surface p-0 text-left font-ui text-ink ${props.selected ? "border-lens shadow-[0_0_0_4px_#C7D4FF]" : "border-ink shadow-[0_4px_0_rgba(15,21,32,0.08)]"}`}
     >
-      <span className="box-border w-full border-b border-ink bg-step-do px-2.5 py-1.5 font-mono text-[11px] tracking-[0.03em] text-surface">
-        {props.type}
+      <span
+        className="box-border w-full border-b px-2.5 py-1.5 font-mono text-[11px] tracking-[0.03em]"
+        style={{ background: look.head, color: look.ink, borderColor: look.line }}
+      >
+        {look.label}
       </span>
       <span className="box-border flex w-full flex-col gap-2 p-2.5">
         <span className="text-sm leading-tight font-bold">{props.title}</span>
-        <span className="text-xs leading-snug text-muted">{props.detail}</span>
+        <span className="text-xs leading-snug break-words text-muted">{props.detail}</span>
       </span>
     </button>
   );

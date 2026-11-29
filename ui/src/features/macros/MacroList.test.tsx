@@ -2,27 +2,14 @@ import { afterEach, expect, test } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import { MacroList } from "./MacroList";
 import { useMacros } from "./store";
-import type { Macro } from "./types";
+import { autoClick } from "./testMacro";
 
 afterEach(() => {
   cleanup();
   useMacros.setState({ macros: [], running: [], lastError: null });
 });
 
-const autoClick: Macro = {
-  id: "1",
-  name: "Auto-click",
-  version: 1,
-  enabled: true,
-  trigger: { kind: "hotkey", keys: "Ctrl+Alt+C", mode: "toggle" },
-  window: null,
-  loop: { every_ms: 80 },
-  steps: [{ kind: "do", action: "left_click" }],
-  code: null,
-  code_manual: false,
-  assets: [],
-  permissions: ["input"],
-};
+
 
 test("empty list shows the empty state, the legend and the ban warning", () => {
   render(<MacroList />);

@@ -68,3 +68,159 @@ pub fn stop_all(state: State<AppState>) {
 pub fn preview_code(m: Macro) -> String {
     codegen::generate(&m)
 }
+
+#[derive(serde::Serialize)]
+pub struct Frozen {
+    data_url: String,
+    width: u32,
+    height: u32,
+}
+
+#[derive(serde::Deserialize)]
+pub struct PxBox {
+    x: u32,
+    y: u32,
+    w: u32,
+    h: u32,
+}
+
+fn png_data_url(img: &image::RgbaImage) -> CmdResult<String> {
+    use base64::Engine as _;
+    use image::{
+        ImageEncoder,
+        codecs::png::{CompressionType, FilterType, PngEncoder},
+    };
+    let mut bytes = Vec::new();
+    PngEncoder::new_with_quality(&mut bytes, CompressionType::Fast, FilterType::Adaptive)
+        .write_image(
+            img.as_raw(),
+            img.width(),
+            img.height(),
+            image::ExtendedColorType::Rgba8,
+        )
+        .map_err(msg)?;
+    Ok(format!(
+        "data:image/png;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    ))
+}
+
+fn macro_of(state: &AppState, id: &str) -> CmdResult<Macro> {
+    state
+        .engine
+        .get(id)
+        .ok_or_else(|| format!("no macro with id {id:?}"))
+}
+
+fn png_name(name: &str) -> String {
+    let n = name.trim();
+    if n.ends_with(".png") {
+        n.to_owned()
+    } else {
+        format!("{n}.png")
+    }
+}
+
+/// Saves a picture for a macro, records the window size it came from, and re-arms it.
+fn store_template(
+    state: &AppState,
+    id: &str,
+    name: &str,
+    img: &image::RgbaImage,
+    window: (u32, u32),
+) -> CmdResult<Macro> {
+    let mut m = macro_of(state, id)?;
+    let name = png_name(name);
+    state.storage.save_template(id, &name, img).map_err(msg)?;
+    if !m.assets.contains(&name) {
+        m.assets.push(name.clone());
+    }
+    m.asset_info.insert(
+        name,
+        engine::model::AssetInfo {
+            window_w: window.0,
+            window_h: window.1,
+        },
+    );
+    state.storage.save(&m).map_err(msg)?;
+    state.engine.upsert(m.clone()).map_err(msg)?;
+    Ok(m)
+}
+
+/// Freezes one frame of the macro's window. Without a window filter it captures whatever
+/// is in front after `delay_ms`, so the user can switch to the game first.
+#[tauri::command]
+pub async fn capture_window(
+    state: State<'_, AppState>,
+    id: String,
+    delay_ms: u64,
+) -> CmdResult<Frozen> {
+    let m = macro_of(&state, &id)?;
+    std::thread::sleep(std::time::Duration::from_millis(delay_ms.min(10_000)));
+    let shot = state.engine.capture_for(&m).map_err(msg)?;
+    let frozen = Frozen {
+        data_url: png_data_url(&shot.image)?,
+        width: shot.image.width(),
+        height: shot.image.height(),
+    };
+    *state
+        .frozen
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(shot.image);
+    Ok(frozen)
+}
+
+/// Cuts `rect` (frozen-frame pixels) out of the last capture as a template. `round` keeps
+/// only the inscribed ellipse, for round icons on see-through backgrounds (ADR 0002).
+#[tauri::command]
+pub fn save_template(
+    state: State<AppState>,
+    id: String,
+    name: String,
+    rect: PxBox,
+    round: bool,
+) -> CmdResult<Macro> {
+    let frame = state
+        .frozen
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+        .ok_or("capture the screen first")?;
+    let x = rect.x.min(frame.width().saturating_sub(1));
+    let y = rect.y.min(frame.height().saturating_sub(1));
+    let w = rect.w.clamp(4, frame.width() - x);
+    let h = rect.h.clamp(4, frame.height() - y);
+    let mut img = image::imageops::crop_imm(&frame, x, y, w, h).to_image();
+    if round {
+        let (cx, cy) = (w as f32 / 2.0, h as f32 / 2.0);
+        for (px, py, p) in img.enumerate_pixels_mut() {
+            let (dx, dy) = ((px as f32 + 0.5 - cx) / cx, (py as f32 + 0.5 - cy) / cy);
+            if dx * dx + dy * dy > 1.0 {
+                p.0[3] = 0;
+            }
+        }
+    }
+    store_template(&state, &id, &name, &img, frame.dimensions())
+}
+
+/// A picture from disk. Its source window size is unknown, so it's matched unscaled.
+#[tauri::command]
+pub fn upload_template(
+    state: State<AppState>,
+    id: String,
+    name: String,
+    bytes: Vec<u8>,
+) -> CmdResult<Macro> {
+    let img = image::load_from_memory(&bytes)
+        .map_err(|e| format!("only PNG pictures work: {e}"))?
+        .to_rgba8();
+    store_template(&state, &id, &name, &img, (0, 0))
+}
+
+#[tauri::command]
+pub fn template_url(state: State<AppState>, id: String, name: String) -> CmdResult<String> {
+    let path = engine::storage::template_path(&state.storage.assets_dir(), &id, &png_name(&name))
+        .map_err(msg)?;
+    let img = image::open(path).map_err(msg)?.to_rgba8();
+    png_data_url(&img)
+}

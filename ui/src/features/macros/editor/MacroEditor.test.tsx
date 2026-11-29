@@ -1,13 +1,17 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MacroEditor } from "./MacroEditor";
+import { toFractions, toFramePx } from "./CaptureModal";
+import { editCode, resetToSteps } from "./CodeEditor";
 import { useMacros } from "../store";
+import { autoClick } from "../testMacro";
 import type { Macro } from "../types";
 
 vi.mock("../api", () => ({
   api: {
     saveMacro: vi.fn(async (m: Macro) => m),
     previewCode: vi.fn(async () => "-- code"),
+    templateUrl: vi.fn(async () => "data:,"),
   },
 }));
 const { api } = await import("../api");
@@ -17,41 +21,41 @@ afterEach(() => {
   useMacros.setState({ macros: [], running: [], openId: null });
 });
 
-const autoClick: Macro = {
-  id: "1",
-  name: "Auto-click",
-  version: 1,
-  enabled: false,
-  trigger: { kind: "hotkey", keys: "Ctrl+Alt+C", mode: "toggle" },
-  window: null,
-  loop: { every_ms: 80 },
-  steps: [{ kind: "do", action: "left_click" }],
-  code: null,
-  code_manual: false,
-  assets: [],
-  permissions: ["input"],
+const show = () => {
+  useMacros.setState({ macros: [autoClick], openId: "1" });
+  render(<MacroEditor saved={autoClick} />);
 };
 
 test("editing the hotkey and saving sends the new trigger", async () => {
-  useMacros.setState({ macros: [autoClick], openId: "1" });
-  render(<MacroEditor saved={autoClick} />);
-
+  show();
   fireEvent.change(screen.getByRole("textbox", { name: "Hotkey" }), { target: { value: "F8" } });
   fireEvent.click(screen.getByRole("button", { name: "Hold" }));
   expect(screen.getByText(/While you hold/)).toBeTruthy();
 
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   expect(await screen.findByText("Changes saved.")).toBeTruthy();
-  expect(api.saveMacro).toHaveBeenCalledWith(
-    expect.objectContaining({ trigger: { kind: "hotkey", keys: "F8", mode: "hold" } }),
-  );
+  expect(api.saveMacro).toHaveBeenCalledWith(expect.objectContaining({ trigger: { kind: "hotkey", keys: "F8", mode: "hold" } }));
 });
 
-test("adding a step selects it and shows its settings", () => {
-  useMacros.setState({ macros: [autoClick], openId: "1" });
-  render(<MacroEditor saved={autoClick} />);
+test("adding a step from the menu selects it and shows its settings", () => {
+  show();
   fireEvent.click(screen.getByRole("button", { name: "Add step" }));
-  fireEvent.click(screen.getAllByRole("button", { name: "Press a key" })[0]);
-  expect(screen.getByRole("textbox", { name: "Key" })).toBeTruthy();
-  expect(document.body.textContent).toContain("left-click, then press E every 80 ms");
+  fireEvent.click(screen.getByRole("menuitem", { name: "Read text" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "Look for" }), { target: { value: "Caught!" } });
+  fireEvent.click(screen.getByRole("button", { name: "Stop the macro" }));
+  expect(document.body.textContent).toContain("then check that the window reads Caught!");
+  expect(screen.getByRole("button", { name: "Stop the macro" }).getAttribute("aria-pressed")).toBe("true");
+});
+
+test("hand-editing code sets the manual flag and reset clears it", () => {
+  const edited = editCode(autoClick, "mouse.right_click()");
+  expect(edited).toMatchObject({ code: "mouse.right_click()", code_manual: true });
+  expect(resetToSteps(edited)).toMatchObject({ code: null, code_manual: false, steps: autoClick.steps });
+});
+
+test("a drag on the shown screenshot becomes frame pixels and window fractions", () => {
+  // Screenshot 1920x1080 shown at half size; drag from bottom-right to top-left, past the edge.
+  const box = toFramePx({ x: 500, y: 300 }, { x: 100, y: -20 }, { w: 960, h: 540 }, { w: 1920, h: 1080 });
+  expect(box).toEqual({ x: 200, y: 0, w: 800, h: 600 });
+  expect(toFractions(box, { w: 1920, h: 1080 })).toEqual({ x: 0.104, y: 0, w: 0.417, h: 0.556 });
 });

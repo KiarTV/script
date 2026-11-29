@@ -1,5 +1,8 @@
-//! The macro model from PLAN.md §4. A macro is data; this is its file format.
+//! The macro model from PLAN.md §4, with the Phase 2 step changes from ADR 0004.
+//! A macro is data; this is its file format.
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+pub use vision::Area;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Macro {
@@ -22,12 +25,21 @@ pub struct Macro {
     pub code_manual: bool,
     #[serde(default)]
     pub assets: Vec<String>,
+    /// Window size each template was captured at, so it can be scaled (ADR 0004).
+    #[serde(default)]
+    pub asset_info: BTreeMap<String, AssetInfo>,
     #[serde(default)]
     pub permissions: Vec<String>,
 }
 
 fn one() -> u32 {
     1
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AssetInfo {
+    pub window_w: u32,
+    pub window_h: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -64,16 +76,79 @@ pub struct Repeat {
     pub every_ms: u64,
 }
 
+/// What a find/read step does when it doesn't see its picture or text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum IfMissing {
+    /// Skip the rest of the steps and start over on the next loop.
+    #[default]
+    Restart,
+    /// Stop the macro.
+    Stop,
+    /// Carry on with the next step anyway.
+    Continue,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TextMatch {
+    #[default]
+    Contains,
+    Exactly,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Step {
+    /// Sets the area the following find/read steps look in.
+    WatchArea {
+        area: Area,
+    },
+    FindImage {
+        template: String,
+        #[serde(default = "default_similarity")]
+        similarity: f32,
+        /// `None` = the last watched area.
+        #[serde(default)]
+        area: Option<Area>,
+        /// Keep looking up to this long (0 = look once).
+        #[serde(default)]
+        wait_ms: u64,
+        #[serde(default)]
+        if_missing: IfMissing,
+    },
+    ReadText {
+        #[serde(default)]
+        area: Option<Area>,
+        look_for: String,
+        #[serde(default, rename = "match")]
+        matching: TextMatch,
+        #[serde(default)]
+        wait_ms: u64,
+        #[serde(default)]
+        if_missing: IfMissing,
+    },
+    Wait {
+        ms: u64,
+    },
     Do {
         #[serde(flatten)]
         action: Action,
+        #[serde(default = "one")]
+        times: u32,
+        #[serde(default)]
+        gap_ms: u64,
     },
-    /// Step kinds that arrive in later phases (vision, Luau). Not runnable yet.
+    Luau {
+        code: String,
+    },
+    /// Step kinds from a newer version. Not runnable.
     #[serde(other)]
     Unsupported,
+}
+
+fn default_similarity() -> f32 {
+    0.85
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -81,9 +156,36 @@ pub enum Step {
 pub enum Action {
     LeftClick,
     RightClick,
-    PressKey { key: String },
-    TypeText { text: String },
-    RunMacro { name: String },
+    /// Click the centre of the last found picture.
+    ClickMatch,
+    /// Click a point given in window fractions.
+    ClickAt {
+        x: f32,
+        y: f32,
+    },
+    /// Hold the left button this long (a fishing cast).
+    HoldClick {
+        ms: u64,
+    },
+    PressKey {
+        key: String,
+    },
+    TypeText {
+        text: String,
+    },
+    RunMacro {
+        name: String,
+    },
+}
+
+impl Step {
+    pub fn act(action: Action) -> Self {
+        Step::Do {
+            action,
+            times: 1,
+            gap_ms: 0,
+        }
+    }
 }
 
 impl Macro {
@@ -100,12 +202,11 @@ impl Macro {
             },
             window: None,
             repeat: Some(Repeat { every_ms: 80 }),
-            steps: vec![Step::Do {
-                action: Action::LeftClick,
-            }],
+            steps: vec![Step::act(Action::LeftClick)],
             code: None,
             code_manual: false,
             assets: Vec::new(),
+            asset_info: BTreeMap::new(),
             permissions: Vec::new(),
         };
         m.derive_permissions();
@@ -114,48 +215,96 @@ impl Macro {
 
     /// Permissions are derived from the steps, never set by hand (shown before install).
     pub fn derive_permissions(&mut self) {
-        let uses_input = self.steps.iter().any(|s| matches!(s, Step::Do { .. }));
-        self.permissions = if uses_input {
-            vec!["input".to_owned()]
-        } else {
-            Vec::new()
-        };
+        let mut p = Vec::new();
+        let any = |f: fn(&Step) -> bool| self.steps.iter().any(f);
+        if self.code_manual || any(|s| matches!(s, Step::Do { .. } | Step::Luau { .. })) {
+            p.push("input");
+        }
+        if self.code_manual
+            || any(|s| {
+                matches!(
+                    s,
+                    Step::FindImage { .. } | Step::ReadText { .. } | Step::Luau { .. }
+                )
+            })
+        {
+            p.push("screen");
+        }
+        self.permissions = p.into_iter().map(str::to_owned).collect();
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vision::area::Preset;
 
     #[test]
-    fn plan_example_shape_round_trips() {
+    fn phase1_file_still_loads() {
         let json = r#"{
           "id": "a1", "name": "Auto-click", "version": 3, "enabled": true,
           "trigger": { "kind": "hotkey", "keys": "Ctrl+Alt+C", "mode": "toggle" },
           "window": { "match": "process", "value": "RobloxPlayerBeta.exe" },
           "loop": { "every_ms": 80 },
-          "steps": [
-            { "kind": "do", "action": "left_click" },
-            { "kind": "do", "action": "press_key", "key": "F" },
-            { "kind": "find_image", "template": "bobber.png" }
-          ],
+          "steps": [ { "kind": "do", "action": "left_click" }, { "kind": "check", "if_yes": "x" } ],
           "code": null, "code_manual": false, "assets": [], "permissions": ["input"]
         }"#;
         let m: Macro = serde_json::from_str(json).unwrap();
-        assert_eq!(m.repeat, Some(Repeat { every_ms: 80 }));
-        assert_eq!(
-            m.steps[1],
-            Step::Do {
-                action: Action::PressKey { key: "F".into() }
-            }
-        );
-        assert_eq!(m.steps[2], Step::Unsupported);
-        let back: Macro = serde_json::from_str(&serde_json::to_string(&m).unwrap()).unwrap();
-        assert_eq!(back, m);
+        assert_eq!(m.steps[0], Step::act(Action::LeftClick));
+        assert_eq!(m.steps[1], Step::Unsupported);
     }
 
     #[test]
-    fn new_macro_needs_input_permission() {
-        assert_eq!(Macro::new("x").permissions, vec!["input"]);
+    fn phase2_steps_round_trip() {
+        let json = r#"[
+          { "kind": "watch_area", "area": "middle" },
+          { "kind": "find_image", "template": "bobber.png", "similarity": 0.8, "wait_ms": 2000 },
+          { "kind": "read_text", "area": {"x":0.3,"y":0.76,"w":0.32,"h":0.1}, "look_for": "fast",
+            "match": "contains", "wait_ms": 25000, "if_missing": "restart" },
+          { "kind": "do", "action": "left_click", "times": 14, "gap_ms": 20 },
+          { "kind": "do", "action": "click_at", "x": 0.5, "y": 0.9 },
+          { "kind": "wait", "ms": 3500 },
+          { "kind": "luau", "code": "notify('hi')" }
+        ]"#;
+        let steps: Vec<Step> = serde_json::from_str(json).unwrap();
+        assert_eq!(
+            steps[0],
+            Step::WatchArea {
+                area: Area::Preset(Preset::Middle)
+            }
+        );
+        assert!(matches!(
+            steps[1],
+            Step::FindImage {
+                if_missing: IfMissing::Restart,
+                ..
+            }
+        ));
+        assert_eq!(
+            steps[3],
+            Step::Do {
+                action: Action::LeftClick,
+                times: 14,
+                gap_ms: 20
+            }
+        );
+        let back: Vec<Step> =
+            serde_json::from_str(&serde_json::to_string(&steps).unwrap()).unwrap();
+        assert_eq!(back, steps);
+    }
+
+    #[test]
+    fn permissions_follow_the_steps() {
+        let mut m = Macro::new("x");
+        assert_eq!(m.permissions, vec!["input"]);
+        m.steps.push(Step::ReadText {
+            area: None,
+            look_for: "Caught".into(),
+            matching: TextMatch::Contains,
+            wait_ms: 0,
+            if_missing: IfMissing::Restart,
+        });
+        m.derive_permissions();
+        assert_eq!(m.permissions, vec!["input", "screen"]);
     }
 }

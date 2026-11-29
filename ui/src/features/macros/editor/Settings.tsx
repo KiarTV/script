@@ -1,21 +1,89 @@
-// The settings panel under the step cards: one for the trigger, one for a DO step.
-import type { Action, ActionName, HotkeyMode, Macro, Step } from "../types";
+// The settings panel under the step cards: the trigger, or the selected step.
+import { useEffect, useState } from "react";
+import { api } from "../api";
+import { placeName } from "../sentence";
+import type { Action, ActionName, Area, DoStep, HotkeyMode, IfMissing, Macro, Preset, Step, StepKind } from "../types";
+import { CaptureModal } from "./CaptureModal";
+
+export const STEP_LOOK: Record<StepKind | "hotkey", { label: string; head: string; ink: string; line: string }> = {
+  hotkey: { label: "HOTKEY", head: "#0F1520", ink: "#FFFFFF", line: "#0F1520" },
+  watch_area: { label: "WATCH AREA", head: "#E9EDF3", ink: "#0F1520", line: "#C9D0DB" },
+  find_image: { label: "FIND PICTURE", head: "#2B59FF", ink: "#FFFFFF", line: "#2B59FF" },
+  read_text: { label: "READ TEXT", head: "#FFE14D", ink: "#0F1520", line: "#E8C93A" },
+  do: { label: "DO", head: "#0F1520", ink: "#FFFFFF", line: "#0F1520" },
+  wait: { label: "WAIT", head: "#FFFFFF", ink: "#0F1520", line: "#DDE2EA" },
+  luau: { label: "CODE", head: "#0F1520", ink: "#FFFFFF", line: "#0F1520" },
+  unsupported: { label: "UNKNOWN", head: "#FFFFFF", ink: "#0F1520", line: "#DDE2EA" },
+};
+
+export const NEW_STEPS: { kind: StepKind; label: string; make: () => Step }[] = [
+  { kind: "watch_area", label: "Watch an area", make: () => ({ kind: "watch_area", area: "whole_screen" }) },
+  {
+    kind: "find_image",
+    label: "Find a picture",
+    make: () => ({ kind: "find_image", template: "", similarity: 0.85, area: null, wait_ms: 0, if_missing: "restart" }),
+  },
+  {
+    kind: "read_text",
+    label: "Read text",
+    make: () => ({ kind: "read_text", area: null, look_for: "", match: "contains", wait_ms: 0, if_missing: "restart" }),
+  },
+  { kind: "do", label: "Do something", make: () => ({ kind: "do", action: "left_click", times: 1, gap_ms: 0 }) },
+  { kind: "wait", label: "Wait", make: () => ({ kind: "wait", ms: 500 }) },
+  { kind: "luau", label: "Code", make: () => ({ kind: "luau", code: "-- your Lua here\n" }) },
+];
+
+export const ACTIONS: { name: ActionName; label: string }[] = [
+  { name: "left_click", label: "Left click" },
+  { name: "right_click", label: "Right click" },
+  { name: "click_match", label: "Click the picture" },
+  { name: "click_at", label: "Click a spot" },
+  { name: "hold_click", label: "Hold the mouse" },
+  { name: "press_key", label: "Press a key" },
+  { name: "type_text", label: "Type text" },
+  { name: "run_macro", label: "Run a macro" },
+];
+
+const DEFAULTS: Record<ActionName, Action> = {
+  left_click: { action: "left_click" },
+  right_click: { action: "right_click" },
+  click_match: { action: "click_match" },
+  click_at: { action: "click_at", x: 0.5, y: 0.5 },
+  hold_click: { action: "hold_click", ms: 1000 },
+  press_key: { action: "press_key", key: "E" },
+  type_text: { action: "type_text", text: "" },
+  run_macro: { action: "run_macro", name: "" },
+};
+
+const PRESETS: { value: Preset; label: string }[] = [
+  { value: "middle", label: "Middle" },
+  { value: "top_left", label: "Top left" },
+  { value: "top_right", label: "Top right" },
+  { value: "bottom_right", label: "Bottom right" },
+  { value: "whole_screen", label: "Whole window" },
+];
+
+const IF_MISSING: { value: IfMissing; label: string }[] = [
+  { value: "restart", label: "Start over" },
+  { value: "stop", label: "Stop the macro" },
+  { value: "continue", label: "Carry on" },
+];
+
+const num = (v: string, fallback = 0) => {
+  const n = Number.parseInt(v, 10);
+  return Number.isFinite(n) && n >= 0 ? n : fallback;
+};
 
 export function TriggerSettings({ draft, update }: { draft: Macro; update: (p: Partial<Macro>) => void }) {
   const t = draft.trigger;
   return (
     <>
-      <Heading type="HOTKEY" title="Step 1 · Hotkey" />
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(280px,100%),1fr))] gap-x-7 gap-y-[18px]">
+      <Heading kind="hotkey" title="Step 1 · Hotkey" />
+      <Grid>
         {t.kind === "hotkey" && (
           <>
             <Field label="Hotkey">
-              <TextInput
-                label="Hotkey"
-                value={t.keys}
-                placeholder="Ctrl+Alt+C"
-                onChange={(keys) => update({ trigger: { ...t, keys } })}
-              />
+              <TextInput label="Hotkey" value={t.keys} placeholder="Ctrl+Alt+C" onChange={(keys) => update({ trigger: { ...t, keys } })} />
             </Field>
             <Field label="Mode">
               <Pills<HotkeyMode>
@@ -44,65 +112,81 @@ export function TriggerSettings({ draft, update }: { draft: Macro; update: (p: P
             value={draft.loop ? String(draft.loop.every_ms) : ""}
             placeholder="80"
             onChange={(v) => {
-              const n = Number.parseInt(v, 10);
-              update({ loop: Number.isFinite(n) && n > 0 ? { every_ms: n } : null });
+              const n = num(v);
+              update({ loop: n > 0 ? { every_ms: n } : null });
             }}
           />
         </Field>
-      </div>
+      </Grid>
     </>
   );
 }
 
-export const ACTIONS: { name: ActionName; label: string }[] = [
-  { name: "left_click", label: "Left click" },
-  { name: "right_click", label: "Right click" },
-  { name: "press_key", label: "Press a key" },
-  { name: "type_text", label: "Type text" },
-  { name: "run_macro", label: "Run a macro" },
-];
+interface StepProps {
+  num: number;
+  step: Step;
+  draft: Macro;
+  onChange: (s: Step) => void;
+  onRemove: () => void;
+  /** The backend changed the macro (a picture was saved). */
+  onMacro: (m: Macro) => void;
+}
 
-const DEFAULTS: Record<ActionName, Action> = {
-  left_click: { action: "left_click" },
-  right_click: { action: "right_click" },
-  press_key: { action: "press_key", key: "E" },
-  type_text: { action: "type_text", text: "" },
-  run_macro: { action: "run_macro", name: "" },
-};
-
-export function StepSettings(props: { num: number; step: Step; onChange: (s: Step) => void; onRemove: () => void }) {
+export function StepSettings(props: StepProps) {
   const { step } = props;
+  const title = NEW_STEPS.find((n) => n.kind === step.kind)?.label ?? "Step";
   return (
     <>
-      <Heading type="DO" title={`Step ${props.num} · Do`} />
-      {step.kind === "do" ? (
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(280px,100%),1fr))] gap-x-7 gap-y-[18px]">
-          <Field label="Action">
-            <Pills<ActionName>
-              value={step.action}
-              options={ACTIONS.map((a) => ({ value: a.name, label: a.label }))}
-              onPick={(name) => props.onChange({ kind: "do", ...DEFAULTS[name] })}
+      <Heading kind={step.kind} title={`Step ${props.num} · ${title}`} />
+      {step.kind === "watch_area" && (
+        <Grid>
+          <Field label="Area">
+            <AreaPicker area={step.area} draft={props.draft} onPick={(area) => props.onChange({ ...step, area: area ?? "whole_screen" })} />
+          </Field>
+        </Grid>
+      )}
+      {step.kind === "find_image" && <FindImageSettings {...props} step={step} />}
+      {step.kind === "read_text" && (
+        <Grid>
+          <Field label="Area (empty = the watched area)">
+            <AreaPicker area={step.area} draft={props.draft} allowWatched onPick={(area) => props.onChange({ ...step, area })} />
+          </Field>
+          <Field label="Look for">
+            <TextInput label="Look for" value={step.look_for} placeholder="Caught!" onChange={(look_for) => props.onChange({ ...step, look_for })} />
+          </Field>
+          <Field label="Match">
+            <Pills
+              value={step.match}
+              options={[
+                { value: "contains", label: "Contains" },
+                { value: "exactly", label: "Exactly" },
+              ]}
+              onPick={(match) => props.onChange({ ...step, match })}
             />
           </Field>
-          {step.action === "press_key" && (
-            <Field label="Key">
-              <TextInput label="Key" value={step.key} placeholder="E" onChange={(key) => props.onChange({ ...step, key })} />
-            </Field>
-          )}
-          {step.action === "type_text" && (
-            <Field label="Text">
-              <TextInput label="Text" value={step.text} onChange={(text) => props.onChange({ ...step, text })} />
-            </Field>
-          )}
-          {step.action === "run_macro" && (
-            <Field label="Macro to run (its name)">
-              <TextInput label="Macro to run" value={step.name} onChange={(name) => props.onChange({ ...step, name })} />
-            </Field>
-          )}
-        </div>
-      ) : (
-        <p className="m-0 text-sm text-muted">This step needs a newer version of Macro tool.</p>
+          <MissingFields step={step} onChange={(p) => props.onChange({ ...step, ...p })} />
+        </Grid>
       )}
+      {step.kind === "wait" && (
+        <Grid>
+          <Field label="Wait (ms)">
+            <TextInput label="Wait" value={String(step.ms)} onChange={(v) => props.onChange({ ...step, ms: num(v) })} />
+          </Field>
+        </Grid>
+      )}
+      {step.kind === "do" && <DoSettings {...props} step={step} />}
+      {step.kind === "luau" && (
+        <Field label="Lua code (runs in the sandbox, like the Code tab)">
+          <textarea
+            aria-label="Lua code"
+            value={step.code}
+            onChange={(e) => props.onChange({ ...step, code: e.target.value })}
+            rows={8}
+            className="rounded-[10px] border-2 border-off bg-surface p-3 font-mono text-sm text-ink"
+          />
+        </Field>
+      )}
+      {step.kind === "unsupported" && <p className="m-0 text-sm text-muted">This step needs a newer version of Macro tool.</p>}
       <button
         type="button"
         onClick={props.onRemove}
@@ -114,13 +198,234 @@ export function StepSettings(props: { num: number; step: Step; onChange: (s: Ste
   );
 }
 
-function Heading({ type, title }: { type: string; title: string }) {
+function FindImageSettings(props: StepProps & { step: Extract<Step, { kind: "find_image" }> }) {
+  const { step, draft } = props;
+  const [capturing, setCapturing] = useState(false);
+  const [thumb, setThumb] = useState<{ name: string; url: string } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const hasPicture = step.template !== "" && draft.assets.includes(step.template);
+
+  useEffect(() => {
+    if (!hasPicture) return;
+    let live = true;
+    api
+      .templateUrl(draft.id, step.template)
+      .then((url) => live && setThumb({ name: step.template, url }))
+      .catch(() => live && setThumb(null));
+    return () => {
+      live = false;
+    };
+  }, [draft.id, step.template, hasPicture, draft.asset_info]);
+  const thumbUrl = hasPicture && thumb?.name === step.template ? thumb.url : null;
+
+  const upload = async (file: File) => {
+    try {
+      const bytes = Array.from(new Uint8Array(await file.arrayBuffer()));
+      const m = await api.uploadTemplate(draft.id, file.name, bytes);
+      props.onMacro(m);
+      props.onChange({ ...step, template: file.name.endsWith(".png") ? file.name : `${file.name}.png` });
+    } catch (e) {
+      setError(String(e));
+    }
+  };
+
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-3.5">
+        {thumbUrl ? (
+          <img src={thumbUrl} alt={step.template} className="max-h-16 max-w-40 rounded-[10px] border border-border bg-ground object-contain" />
+        ) : (
+          <span className="flex size-16 items-center justify-center rounded-[10px] bg-chip text-xs text-muted">No picture</span>
+        )}
+        <span className="font-mono text-sm">{step.template || "—"}</span>
+        <button
+          type="button"
+          onClick={() => setCapturing(true)}
+          className="min-h-11 cursor-pointer rounded-[10px] border-2 border-lens bg-surface px-3.5 font-ui text-sm font-bold text-lens-ink"
+        >
+          Capture from screen
+        </button>
+        <label className="flex min-h-11 cursor-pointer items-center rounded-[10px] border border-off bg-surface px-3.5 font-ui text-sm text-ink focus-within:outline-3 focus-within:outline-lens">
+          Upload picture
+          <input
+            type="file"
+            accept="image/png"
+            className="sr-only"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) void upload(f);
+            }}
+          />
+        </label>
+      </div>
+      {error && (
+        <p role="alert" className="m-0 text-sm font-bold text-lens-ink">
+          {error}
+        </p>
+      )}
+      <Grid>
+        <Field label="How similar it has to be">
+          <div className="flex items-center gap-3">
+            <input
+              type="range"
+              min={50}
+              max={100}
+              aria-label="How similar it has to be"
+              value={Math.round(step.similarity * 100)}
+              onChange={(e) => props.onChange({ ...step, similarity: Number(e.target.value) / 100 })}
+              className="flex-1 accent-lens"
+            />
+            <span className="min-w-11 font-mono text-sm">{Math.round(step.similarity * 100)}%</span>
+          </div>
+        </Field>
+        <Field label="Area (empty = the watched area)">
+          <AreaPicker area={step.area} draft={draft} allowWatched onPick={(area) => props.onChange({ ...step, area })} />
+        </Field>
+        <MissingFields step={step} onChange={(p) => props.onChange({ ...step, ...p })} />
+      </Grid>
+      {capturing && (
+        <CaptureModal
+          mode="picture"
+          macroId={draft.id}
+          hasWindow={draft.window !== null}
+          onSaved={(name, m) => {
+            props.onMacro(m);
+            props.onChange({ ...step, template: name });
+          }}
+          onClose={() => setCapturing(false)}
+        />
+      )}
+    </>
+  );
+}
+
+function DoSettings(props: StepProps & { step: DoStep }) {
+  const { step } = props;
+  const [picking, setPicking] = useState(false);
+  const set = (a: Action) => props.onChange({ kind: "do", times: step.times, gap_ms: step.gap_ms, ...a } as DoStep);
+  return (
+    <Grid>
+      <Field label="Action">
+        <Pills<ActionName>
+          value={step.action}
+          options={ACTIONS.map((a) => ({ value: a.name, label: a.label }))}
+          onPick={(name) => set(DEFAULTS[name])}
+        />
+      </Field>
+      {step.action === "press_key" && (
+        <Field label="Key">
+          <TextInput label="Key" value={step.key} placeholder="E" onChange={(key) => set({ action: "press_key", key })} />
+        </Field>
+      )}
+      {step.action === "type_text" && (
+        <Field label="Text">
+          <TextInput label="Text" value={step.text} onChange={(text) => set({ action: "type_text", text })} />
+        </Field>
+      )}
+      {step.action === "run_macro" && (
+        <Field label="Macro to run (its name)">
+          <TextInput label="Macro to run" value={step.name} onChange={(name) => set({ action: "run_macro", name })} />
+        </Field>
+      )}
+      {step.action === "hold_click" && (
+        <Field label="Hold for (ms)">
+          <TextInput label="Hold for" value={String(step.ms)} onChange={(v) => set({ action: "hold_click", ms: num(v, 1000) })} />
+        </Field>
+      )}
+      {step.action === "click_at" && (
+        <Field label="Spot">
+          <div className="flex items-center gap-3">
+            <span className="font-mono text-sm">
+              {Math.round(step.x * 100)}% across, {Math.round(step.y * 100)}% down
+            </span>
+            <button type="button" onClick={() => setPicking(true)} className={smallBtn}>
+              Pick on screen
+            </button>
+          </div>
+          {picking && (
+            <CaptureModal
+              mode="area"
+              macroId={props.draft.id}
+              hasWindow={props.draft.window !== null}
+              onArea={(r) => set({ action: "click_at", x: r.x + r.w / 2, y: r.y + r.h / 2 })}
+              onClose={() => setPicking(false)}
+            />
+          )}
+        </Field>
+      )}
+      <Field label="Times">
+        <TextInput label="Times" value={String(step.times)} onChange={(v) => props.onChange({ ...step, times: Math.max(1, num(v, 1)) })} />
+      </Field>
+      {step.times > 1 && (
+        <Field label="Pause between (ms)">
+          <TextInput label="Pause between" value={String(step.gap_ms)} onChange={(v) => props.onChange({ ...step, gap_ms: num(v) })} />
+        </Field>
+      )}
+    </Grid>
+  );
+}
+
+function MissingFields(props: {
+  step: { wait_ms: number; if_missing: IfMissing };
+  onChange: (p: { wait_ms?: number; if_missing?: IfMissing }) => void;
+}) {
+  return (
+    <>
+      <Field label="Keep looking for (ms, 0 = look once)">
+        <TextInput label="Keep looking for" value={String(props.step.wait_ms)} onChange={(v) => props.onChange({ wait_ms: num(v) })} />
+      </Field>
+      <Field label="If it's not there">
+        <Pills<IfMissing> value={props.step.if_missing} options={IF_MISSING} onPick={(if_missing) => props.onChange({ if_missing })} />
+      </Field>
+    </>
+  );
+}
+
+function AreaPicker(props: { area: Area | null; draft: Macro; allowWatched?: boolean; onPick: (a: Area | null) => void }) {
+  const [drawing, setDrawing] = useState(false);
+  const custom = props.area !== null && typeof props.area !== "string";
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap gap-1.5">
+        {props.allowWatched && <Pill on={props.area === null} label="Watched area" onPick={() => props.onPick(null)} />}
+        {PRESETS.map((p) => (
+          <Pill key={p.value} on={props.area === p.value} label={p.label} onPick={() => props.onPick(p.value)} />
+        ))}
+        <Pill on={custom} label={custom ? "Marked area ✓" : "Mark on screen"} onPick={() => setDrawing(true)} />
+      </div>
+      <span className="text-xs text-muted">Looks in {placeName(props.area)}.</span>
+      {drawing && (
+        <CaptureModal
+          mode="area"
+          macroId={props.draft.id}
+          hasWindow={props.draft.window !== null}
+          onArea={(r) => props.onPick(r)}
+          onClose={() => setDrawing(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+const smallBtn = "min-h-10 cursor-pointer rounded-[10px] border border-off bg-surface px-3.5 font-ui text-[13px] font-bold text-ink";
+
+export function Heading({ kind, title }: { kind: StepKind | "hotkey"; title: string }) {
+  const look = STEP_LOOK[kind];
   return (
     <div className="flex items-center gap-2.5">
-      <span className="rounded border border-ink bg-step-do px-2 py-[3px] font-mono text-[11px] text-surface">{type}</span>
+      <span
+        className="rounded border px-2 py-[3px] font-mono text-[11px]"
+        style={{ background: look.head, color: look.ink, borderColor: look.line }}
+      >
+        {look.label}
+      </span>
       <h3 className="m-0 font-heading text-xl font-bold">{title}</h3>
     </div>
   );
+}
+
+function Grid({ children }: { children: React.ReactNode }) {
+  return <div className="grid grid-cols-[repeat(auto-fit,minmax(min(280px,100%),1fr))] gap-x-7 gap-y-[18px]">{children}</div>;
 }
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
@@ -145,23 +450,25 @@ function TextInput(props: { label: string; value: string; placeholder?: string; 
   );
 }
 
+function Pill({ on, label, onPick }: { on: boolean; label: string; onPick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onPick}
+      aria-pressed={on}
+      className={`min-h-10 cursor-pointer rounded-full border-2 px-3 font-ui text-[13px] font-bold ${on ? "border-ink bg-ink text-surface" : "border-off bg-surface text-ink"}`}
+    >
+      {label}
+    </button>
+  );
+}
+
 function Pills<V extends string>(props: { value: V; options: { value: V; label: string }[]; onPick: (v: V) => void }) {
   return (
     <div className="flex flex-wrap gap-1.5">
-      {props.options.map((o) => {
-        const on = o.value === props.value;
-        return (
-          <button
-            key={o.value}
-            type="button"
-            onClick={() => props.onPick(o.value)}
-            aria-pressed={on}
-            className={`min-h-10 cursor-pointer rounded-full border-2 px-3 font-ui text-[13px] font-bold ${on ? "border-ink bg-ink text-surface" : "border-off bg-surface text-ink"}`}
-          >
-            {o.label}
-          </button>
-        );
-      })}
+      {props.options.map((o) => (
+        <Pill key={o.value} on={o.value === props.value} label={o.label} onPick={() => props.onPick(o.value)} />
+      ))}
     </div>
   );
 }

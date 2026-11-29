@@ -1,0 +1,496 @@
+//! The Luau sandbox and the macro API from PLAN.md §5 (+ ADR 0004 additions).
+//!
+//! Scripts only see the functions registered here. Everything that touches the system
+//! goes through [`Host`], which the engine implements. All positions are fractions of the
+//! target window's client area (0..1), never pixels.
+use mlua::{Function, Lua, Table, UserData, UserDataMethods, Value, VmState};
+use std::{
+    cell::Cell,
+    sync::{Arc, Mutex},
+    time::{SystemTime, UNIX_EPOCH},
+};
+use vision::Area;
+
+/// Interrupt calls allowed between two `wait`s before a script counts as stuck.
+const BUDGET: u32 = 2_000_000;
+const MEMORY_LIMIT: usize = 64 * 1024 * 1024;
+/// Longest single `wait` (and jitter): 10 minutes.
+const MAX_WAIT_MS: f64 = 600_000.0;
+/// Marker error that unwinds a script when it was stopped; not shown as an error.
+const STOPPED: &str = "__macro_stopped__";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Button {
+    Left,
+    Right,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Press {
+    Down,
+    Up,
+    Tap,
+}
+
+/// A found picture, in window fractions.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Hit {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    pub score: f32,
+}
+
+/// What a script can do to the outside world. Implemented by the engine.
+pub trait Host: Send + Sync {
+    fn find_image(
+        &self,
+        template: &str,
+        area: Area,
+        similarity: f32,
+    ) -> Result<Option<Hit>, String>;
+    fn read_text(&self, area: Area) -> Result<String, String>;
+    fn pixel(&self, x: f32, y: f32) -> Result<(u8, u8, u8), String>;
+    fn mouse_move(&self, x: f32, y: f32) -> Result<(), String>;
+    fn mouse_button(&self, button: Button, press: Press) -> Result<(), String>;
+    fn key(&self, name: &str, press: Press) -> Result<(), String>;
+    fn type_text(&self, text: &str) -> Result<(), String>;
+    /// Sleeps up to `ms`. Returns true if the macro was stopped meanwhile.
+    fn wait(&self, ms: u64) -> bool;
+    fn running(&self) -> bool;
+    /// Whether the macro's window filter matches the window in front.
+    fn in_window(&self) -> bool;
+    fn run_macro(&self, name: &str) -> Result<(), String>;
+    fn notify(&self, text: &str);
+    fn light(&self, _key: &str, _color: &str) {}
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScriptError {
+    pub line: Option<u32>,
+    pub message: String,
+}
+
+impl std::fmt::Display for ScriptError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.line {
+            Some(l) => write!(f, "line {l}: {}", self.message),
+            None => f.write_str(&self.message),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Options {
+    /// `every`/`every_ms` run their body once (Test run, "once" hotkeys).
+    pub one_pass: bool,
+}
+
+/// Runs `code` until it ends, errors or the host says stop.
+pub fn run(code: &str, host: Arc<dyn Host>, opts: Options) -> Result<(), ScriptError> {
+    let lua = Lua::new();
+    let result = setup(&lua, host, opts).and_then(|()| lua.load(code).set_name("=macro").exec());
+    match result {
+        Ok(()) => Ok(()),
+        Err(e) if e.to_string().contains(STOPPED) => Ok(()),
+        Err(e) => Err(to_script_error(&e)),
+    }
+}
+
+fn setup(lua: &Lua, host: Arc<dyn Host>, opts: Options) -> mlua::Result<()> {
+    lua.set_memory_limit(MEMORY_LIMIT)?;
+    let g = lua.globals();
+    // Not in the §5 API: code loading, environments, OS access, debug hooks.
+    for name in [
+        "loadstring",
+        "require",
+        "getfenv",
+        "setfenv",
+        "os",
+        "debug",
+        "print",
+        "collectgarbage",
+    ] {
+        g.raw_set(name, Value::Nil)?;
+    }
+    plain_text_strings(lua, &g)?;
+    register_api(lua, &g, host.clone(), opts)?;
+    lua.sandbox(true)?;
+
+    let ticks = Arc::new(Mutex::new(0u32));
+    lua.set_app_data(Budget(ticks.clone()));
+    lua.set_interrupt(move |_| {
+        if !host.running() {
+            return Err(mlua::Error::runtime(STOPPED));
+        }
+        let mut t = ticks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *t += 1;
+        if *t > BUDGET {
+            return Err(mlua::Error::runtime(
+                "the script ran too long without waiting (add a wait)",
+            ));
+        }
+        Ok(VmState::Continue)
+    });
+    Ok(())
+}
+
+/// Lua patterns run in C, where the stop check can't reach them: a crafted pattern could
+/// backtrack for minutes and keep the panic key from working. So pattern functions are
+/// removed and `string.find` only does plain-text search. `s:find()` uses the same table.
+fn plain_text_strings(lua: &Lua, g: &Table) -> mlua::Result<()> {
+    let string: Table = g.get("string")?;
+    for name in ["match", "gmatch", "gsub"] {
+        string.raw_set(name, Value::Nil)?;
+    }
+    let find: Function = string.get("find")?;
+    string.raw_set(
+        "find",
+        lua.create_function(
+            move |_, (s, needle, init): (mlua::LuaString, mlua::LuaString, Option<i64>)| {
+                find.call::<mlua::MultiValue>((s, needle, init.unwrap_or(1), true))
+            },
+        )?,
+    )
+}
+
+/// Interrupt counter, reset whenever the script waits.
+struct Budget(Arc<Mutex<u32>>);
+
+fn reset_budget(lua: &Lua) {
+    if let Some(b) = lua.app_data_ref::<Budget>() {
+        *b.0.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = 0;
+    }
+}
+
+fn host_err(e: String) -> mlua::Error {
+    mlua::Error::runtime(e)
+}
+
+fn stopped() -> mlua::Error {
+    mlua::Error::runtime(STOPPED)
+}
+
+/// Text from `read_text`: `text:contains(s)`, `text:equals(s)`, `tostring(text)`.
+struct Text(String);
+
+impl UserData for Text {
+    fn add_methods<M: UserDataMethods<Self>>(m: &mut M) {
+        m.add_method("contains", |_, t, s: String| {
+            Ok(t.0.to_lowercase().contains(&s.to_lowercase()))
+        });
+        m.add_method("equals", |_, t, s: String| {
+            Ok(t.0.trim().eq_ignore_ascii_case(s.trim()))
+        });
+        m.add_meta_method("__tostring", |_, t, ()| Ok(t.0.clone()));
+    }
+}
+
+fn area_from(v: Value) -> mlua::Result<Area> {
+    match v {
+        Value::Nil => Ok(Area::default()),
+        Value::String(s) => {
+            let name = s.to_str()?.to_string();
+            vision::area::Preset::from_name(&name)
+                .map(Area::Preset)
+                .ok_or_else(|| mlua::Error::runtime(format!("unknown area {name:?}")))
+        }
+        Value::Table(t) => Ok(Area::Rect {
+            x: t.get("x")?,
+            y: t.get("y")?,
+            w: t.get("w")?,
+            h: t.get("h")?,
+        }),
+        other => Err(mlua::Error::runtime(format!(
+            "area must be a name or {{x,y,w,h}}, got {}",
+            other.type_name()
+        ))),
+    }
+}
+
+fn area_table(lua: &Lua, a: Area) -> mlua::Result<Table> {
+    let (x, y, w, h) = a.fractions();
+    let t = lua.create_table()?;
+    t.set("x", x)?;
+    t.set("y", y)?;
+    t.set("w", w)?;
+    t.set("h", h)?;
+    Ok(t)
+}
+
+fn button_from(v: Option<String>) -> mlua::Result<Button> {
+    match v.as_deref().map(str::to_ascii_lowercase).as_deref() {
+        None | Some("left") => Ok(Button::Left),
+        Some("right") => Ok(Button::Right),
+        Some(other) => Err(mlua::Error::runtime(format!(
+            "unknown mouse button {other:?}"
+        ))),
+    }
+}
+
+/// A point from a match/area table (its centre if it has w/h) or `{x=, y=}`.
+fn point_from(t: &Table) -> mlua::Result<(f32, f32)> {
+    let (x, y): (f32, f32) = (t.get("x")?, t.get("y")?);
+    let (w, h): (Option<f32>, Option<f32>) = (t.get("w")?, t.get("h")?);
+    Ok((x + w.unwrap_or(0.0) / 2.0, y + h.unwrap_or(0.0) / 2.0))
+}
+
+fn register_api(lua: &Lua, g: &Table, host: Arc<dyn Host>, opts: Options) -> mlua::Result<()> {
+    let h = host.clone();
+    g.set(
+        "area",
+        lua.create_function(move |lua, v: Value| area_table(lua, area_from(v)?))?,
+    )?;
+
+    g.set(
+        "find_image",
+        lua.create_function(move |lua, (template, o): (String, Option<Table>)| {
+            let (area, sim) = match &o {
+                Some(t) => (
+                    area_from(t.get("area")?)?,
+                    t.get::<Option<f32>>("similarity")?.unwrap_or(0.85),
+                ),
+                None => (Area::default(), 0.85),
+            };
+            match h.find_image(&template, area, sim).map_err(host_err)? {
+                Some(hit) => {
+                    let t = area_table(
+                        lua,
+                        Area::Rect {
+                            x: hit.x,
+                            y: hit.y,
+                            w: hit.w,
+                            h: hit.h,
+                        },
+                    )?;
+                    t.set("score", hit.score)?;
+                    Ok(Some(t))
+                }
+                None => Ok(None),
+            }
+        })?,
+    )?;
+
+    let h = host.clone();
+    g.set(
+        "read_text",
+        lua.create_function(move |_, v: Value| {
+            let text = h.read_text(area_from(v)?).map_err(host_err)?;
+            Ok(Text(text))
+        })?,
+    )?;
+
+    let h = host.clone();
+    g.set(
+        "pixel",
+        lua.create_function(move |lua, (x, y): (f32, f32)| {
+            let (r, gr, b) = h.pixel(x, y).map_err(host_err)?;
+            let t = lua.create_table()?;
+            t.set("r", r)?;
+            t.set("g", gr)?;
+            t.set("b", b)?;
+            Ok(t)
+        })?,
+    )?;
+
+    let h = host.clone();
+    g.set(
+        "click",
+        lua.create_function(move |_, (at, button): (Option<Table>, Option<String>)| {
+            let b = button_from(button)?;
+            if let Some(t) = at {
+                let (x, y) = point_from(&t)?;
+                h.mouse_move(x, y).map_err(host_err)?;
+            }
+            h.mouse_button(b, Press::Tap).map_err(host_err)
+        })?,
+    )?;
+
+    let mouse = lua.create_table()?;
+    let h = host.clone();
+    mouse.set(
+        "move",
+        lua.create_function(move |_, (x, y): (f32, f32)| h.mouse_move(x, y).map_err(host_err))?,
+    )?;
+    for (name, button, press) in [
+        ("left_click", Some(Button::Left), Press::Tap),
+        ("right_click", Some(Button::Right), Press::Tap),
+        ("down", None, Press::Down),
+        ("up", None, Press::Up),
+    ] {
+        let h = host.clone();
+        mouse.set(
+            name,
+            lua.create_function(move |_, b: Option<String>| {
+                let b = match button {
+                    Some(fixed) => fixed,
+                    None => button_from(b)?,
+                };
+                h.mouse_button(b, press).map_err(host_err)
+            })?,
+        )?;
+    }
+    g.set("mouse", mouse)?;
+
+    let key = lua.create_table()?;
+    for (name, press) in [
+        ("press", Press::Tap),
+        ("down", Press::Down),
+        ("up", Press::Up),
+    ] {
+        let h = host.clone();
+        key.set(
+            name,
+            lua.create_function(move |_, k: String| h.key(&k, press).map_err(host_err))?,
+        )?;
+    }
+    g.set("key", key)?;
+
+    let h = host.clone();
+    g.set(
+        "type_text",
+        lua.create_function(move |_, s: String| h.type_text(&s).map_err(host_err))?,
+    )?;
+
+    let h = host.clone();
+    let seed = Cell::new(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(1, |d| d.as_nanos() as u64)
+            | 1,
+    );
+    g.set(
+        "wait",
+        lua.create_function(move |lua, (ms, o): (f64, Option<Table>)| {
+            let jitter: f64 = o
+                .map(|t| t.get::<Option<f64>>("jitter"))
+                .transpose()?
+                .flatten()
+                .unwrap_or(0.0);
+            // Clamped so a huge or NaN value can't overflow (NaN.clamp(..) stays NaN -> 0 as u64).
+            let jitter = jitter.clamp(0.0, MAX_WAIT_MS) as u64;
+            let extra = if jitter > 0 {
+                next_rand(&seed) % (jitter + 1)
+            } else {
+                0
+            };
+            let ms = ms.clamp(0.0, MAX_WAIT_MS) as u64;
+            reset_budget(lua);
+            if h.wait(ms + extra) {
+                Err(stopped())
+            } else {
+                Ok(())
+            }
+        })?,
+    )?;
+
+    for (name, unit_ms) in [("every", 1000.0), ("every_ms", 1.0)] {
+        let h = host.clone();
+        g.set(
+            name,
+            lua.create_function(move |lua, (n, f): (f64, Function)| {
+                let ms = (n * unit_ms).max(10.0) as u64;
+                loop {
+                    if h.in_window() {
+                        f.call::<()>(())?;
+                    }
+                    reset_budget(lua);
+                    if opts.one_pass {
+                        return Ok(());
+                    }
+                    if h.wait(ms) {
+                        return Err(stopped());
+                    }
+                }
+            })?,
+        )?;
+    }
+
+    // Ends the macro like the Stop button (not an error).
+    g.set(
+        "stop",
+        lua.create_function(|_, ()| -> mlua::Result<()> { Err(stopped()) })?,
+    )?;
+
+    // The engine already handled the hotkey; the keys are only documentation here.
+    g.set(
+        "toggle_with",
+        lua.create_function(|_, (_keys, f): (String, Function)| f.call::<()>(()))?,
+    )?;
+
+    let h = host.clone();
+    g.set(
+        "run_macro",
+        lua.create_function(move |_, name: String| h.run_macro(&name).map_err(host_err))?,
+    )?;
+    let h = host.clone();
+    g.set(
+        "notify",
+        lua.create_function(move |_, s: String| {
+            h.notify(&s);
+            Ok(())
+        })?,
+    )?;
+    let h = host.clone();
+    g.set(
+        "light",
+        lua.create_function(move |_, (k, c): (String, String)| {
+            h.light(&k, &c);
+            Ok(())
+        })?,
+    )?;
+    let h = host;
+    g.set(
+        "running",
+        lua.create_function(move |_, ()| Ok(h.running()))?,
+    )?;
+    Ok(())
+}
+
+/// xorshift64: enough randomness for wait jitter, no extra crate.
+fn next_rand(state: &Cell<u64>) -> u64 {
+    let mut x = state.get();
+    x ^= x << 13;
+    x ^= x >> 7;
+    x ^= x << 17;
+    state.set(x);
+    x
+}
+
+/// Pulls "macro:12: message" apart into a line and a clean message.
+fn to_script_error(e: &mlua::Error) -> ScriptError {
+    let (full, trace) = match e {
+        mlua::Error::CallbackError { cause, traceback } => (cause.to_string(), traceback.clone()),
+        mlua::Error::SyntaxError { message, .. } => (message.clone(), String::new()),
+        other => (other.to_string(), String::new()),
+    };
+    let first = full.lines().next().unwrap_or_default().trim();
+    let first = first.strip_prefix("runtime error: ").unwrap_or(first);
+    if let Some(rest) = first.split_once("macro:").map(|(_, r)| r)
+        && let Some((num, msg)) = rest.split_once(':')
+        && let Ok(line) = num.trim().parse()
+    {
+        return ScriptError {
+            line: Some(line),
+            message: msg.trim().to_owned(),
+        };
+    }
+    ScriptError {
+        line: line_from_trace(&trace).or_else(|| line_from_trace(&full)),
+        message: first.to_owned(),
+    }
+}
+
+/// For errors raised inside API functions, the line is in the traceback.
+fn line_from_trace(full: &str) -> Option<u32> {
+    full.lines()
+        .filter_map(|l| l.trim().strip_prefix("macro:"))
+        .find_map(|r| r.split(':').next()?.trim().parse().ok())
+}
+
+#[cfg(test)]
+mod tests;

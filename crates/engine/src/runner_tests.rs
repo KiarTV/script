@@ -1,0 +1,432 @@
+use super::*;
+use crate::model::{
+    Action, AssetInfo, IfMissing, Repeat, Step, TextMatch, WindowFilter, WindowMatch,
+};
+use image::RgbaImage;
+use std::{
+    path::Path,
+    sync::atomic::{AtomicUsize, Ordering},
+    time::Instant,
+};
+use vision::{Area, Captured, Target};
+
+const CTRL: u16 = 0xA2;
+const ALT: u16 = 0xA4;
+const SHIFT: u16 = 0xA0;
+const C: u16 = 0x43;
+
+#[derive(Default)]
+struct FakeInput {
+    clicks: AtomicUsize,
+    log: Mutex<Vec<String>>,
+}
+impl InputBackend for FakeInput {
+    fn move_to(&self, x: i32, y: i32) -> Result<()> {
+        lock(&self.log).push(format!("move {x} {y}"));
+        Ok(())
+    }
+    fn button(&self, b: Button, p: Press) -> Result<()> {
+        if p == Press::Tap {
+            self.clicks.fetch_add(1, Ordering::SeqCst);
+        }
+        lock(&self.log).push(format!("{b:?} {p:?}"));
+        Ok(())
+    }
+    fn key(&self, vk: u16, p: Press) -> Result<()> {
+        lock(&self.log).push(format!("key {vk:#x} {p:?}"));
+        Ok(())
+    }
+    fn type_text(&self, t: &str) -> Result<()> {
+        lock(&self.log).push(format!("type {t}"));
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+struct FakeForeground(Mutex<Option<String>>);
+impl Foreground for FakeForeground {
+    fn process_name(&self) -> Option<String> {
+        lock(&self.0).clone()
+    }
+}
+
+/// Serves a real Roblox screenshot as the client area, placed at (100, 200) on screen.
+struct FakeCapture(RgbaImage);
+impl vision::CaptureBackend for FakeCapture {
+    fn grab(&self, _: &Target) -> vision::Result<Captured> {
+        Ok(Captured {
+            image: self.0.clone(),
+            origin: (100, 200),
+        })
+    }
+}
+
+struct FakeOcr(Mutex<String>);
+impl vision::OcrBackend for FakeOcr {
+    fn read(&self, _: &RgbaImage) -> vision::Result<String> {
+        Ok(lock(&self.0).clone())
+    }
+}
+
+fn fixture(name: &str) -> RgbaImage {
+    image::open(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../fixtures")
+            .join(name),
+    )
+    .unwrap()
+    .to_rgba8()
+}
+
+struct Rig {
+    engine: Engine,
+    input: Arc<FakeInput>,
+    fg: Arc<FakeForeground>,
+    ocr: Arc<FakeOcr>,
+    events: Arc<Mutex<Vec<EngineEvent>>>,
+    assets: PathBuf,
+}
+
+fn rig(name: &str) -> Rig {
+    let input = Arc::new(FakeInput::default());
+    let fg = Arc::new(FakeForeground::default());
+    let ocr = Arc::new(FakeOcr(Mutex::new(String::new())));
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let assets =
+        std::env::temp_dir().join(format!("macro-tool-assets-{name}-{}", std::process::id()));
+    let ev = events.clone();
+    let engine = Engine::new(
+        Backends {
+            input: input.clone(),
+            foreground: fg.clone(),
+            capture: Arc::new(FakeCapture(fixture("chat_no_background.png"))),
+            ocr: ocr.clone(),
+            assets: assets.clone(),
+        },
+        move |e| lock(&ev).push(e),
+    );
+    Rig {
+        engine,
+        input,
+        fg,
+        ocr,
+        events,
+        assets,
+    }
+}
+
+fn macro_with(mode: HotkeyMode, every_ms: Option<u64>) -> Macro {
+    let mut m = Macro::new("Test");
+    m.enabled = true;
+    m.trigger = Trigger::Hotkey {
+        keys: "Ctrl+Alt+C".into(),
+        mode,
+    };
+    m.repeat = every_ms.map(|every_ms| Repeat { every_ms });
+    m
+}
+
+fn wait_until(what: &str, f: impl Fn() -> bool) {
+    let start = Instant::now();
+    while !f() {
+        assert!(
+            start.elapsed() < Duration::from_secs(5),
+            "timed out waiting for {what}"
+        );
+        thread::sleep(Duration::from_millis(1));
+    }
+}
+
+fn press_combo(e: &Engine) {
+    e.key_event(CTRL, true);
+    e.key_event(ALT, true);
+    e.key_event(C, true);
+}
+
+fn stopped(r: &Rig, id: &str) -> bool {
+    lock(&r.events).contains(&EngineEvent::Stopped { id: id.to_owned() })
+}
+
+fn errors(r: &Rig) -> Vec<String> {
+    lock(&r.events)
+        .iter()
+        .filter_map(|e| match e {
+            EngineEvent::Error { message, line, .. } => Some(format!("{line:?}: {message}")),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn toggle_starts_and_stops_and_ignores_key_repeat() {
+    let r = rig("toggle");
+    let m = macro_with(HotkeyMode::Toggle, Some(10));
+    let id = m.id.clone();
+    r.engine.upsert(m).unwrap();
+    press_combo(&r.engine);
+    assert!(r.engine.is_running(&id));
+    r.engine.key_event(C, true); // auto-repeat while held
+    assert!(r.engine.is_running(&id));
+    wait_until("a click", || r.input.clicks.load(Ordering::SeqCst) > 0);
+    r.engine.key_event(C, false);
+    r.engine.key_event(C, true);
+    assert!(!r.engine.is_running(&id));
+    wait_until("stopped event", || stopped(&r, &id));
+    assert!(errors(&r).is_empty(), "{:?}", errors(&r));
+}
+
+#[test]
+fn hold_runs_while_key_is_down() {
+    let r = rig("hold");
+    let m = macro_with(HotkeyMode::Hold, Some(10));
+    let id = m.id.clone();
+    r.engine.upsert(m).unwrap();
+    press_combo(&r.engine);
+    wait_until("a click", || r.input.clicks.load(Ordering::SeqCst) > 0);
+    r.engine.key_event(C, false);
+    assert!(!r.engine.is_running(&id));
+}
+
+#[test]
+fn once_runs_one_pass_even_with_a_loop() {
+    let r = rig("once");
+    let m = macro_with(HotkeyMode::Once, Some(10));
+    let id = m.id.clone();
+    r.engine.upsert(m).unwrap();
+    press_combo(&r.engine);
+    wait_until("finish", || stopped(&r, &id));
+    thread::sleep(Duration::from_millis(40));
+    assert_eq!(r.input.clicks.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn disabled_macro_and_extra_modifiers_do_not_fire() {
+    let r = rig("disabled");
+    let mut m = macro_with(HotkeyMode::Toggle, Some(10));
+    let id = m.id.clone();
+    m.enabled = false;
+    r.engine.upsert(m).unwrap();
+    press_combo(&r.engine);
+    assert!(!r.engine.is_running(&id));
+    r.engine.set_enabled(&id, true).unwrap();
+    r.engine.key_event(C, false);
+    r.engine.key_event(SHIFT, true);
+    r.engine.key_event(C, true);
+    assert!(!r.engine.is_running(&id));
+}
+
+#[test]
+fn loop_ticks_at_the_set_interval() {
+    let r = rig("loop");
+    let m = macro_with(HotkeyMode::Toggle, Some(10));
+    let id = m.id.clone();
+    r.engine.upsert(m).unwrap();
+    r.engine.start(&id, false).unwrap();
+    thread::sleep(Duration::from_millis(200));
+    r.engine.stop(&id);
+    let clicks = r.input.clicks.load(Ordering::SeqCst);
+    assert!(
+        (8..=25).contains(&clicks),
+        "{clicks} clicks in 200 ms at 10 ms"
+    );
+}
+
+#[test]
+fn stop_all_wakes_a_long_wait_at_once() {
+    let r = rig("panic");
+    let m = macro_with(HotkeyMode::Toggle, Some(60_000));
+    let id = m.id.clone();
+    r.engine.upsert(m).unwrap();
+    r.engine.start(&id, false).unwrap();
+    wait_until("first click", || r.input.clicks.load(Ordering::SeqCst) == 1);
+    let t = Instant::now();
+    r.engine.stop_all();
+    wait_until("stopped event", || stopped(&r, &id));
+    assert!(
+        t.elapsed() < Duration::from_millis(50),
+        "stop took {:?}",
+        t.elapsed()
+    );
+    assert!(errors(&r).is_empty(), "{:?}", errors(&r));
+}
+
+#[test]
+fn window_filter_skips_ticks_for_other_programs() {
+    let r = rig("window");
+    let mut m = macro_with(HotkeyMode::Toggle, Some(10));
+    m.window = Some(WindowFilter {
+        by: WindowMatch::Process,
+        value: "RobloxPlayerBeta.exe".into(),
+    });
+    let id = m.id.clone();
+    r.engine.upsert(m).unwrap();
+    *lock(&r.fg.0) = Some("notepad.exe".into());
+    r.engine.start(&id, false).unwrap();
+    thread::sleep(Duration::from_millis(50));
+    assert_eq!(r.input.clicks.load(Ordering::SeqCst), 0);
+    *lock(&r.fg.0) = Some("robloxplayerbeta.exe".into());
+    wait_until("click in the right window", || {
+        r.input.clicks.load(Ordering::SeqCst) > 0
+    });
+    r.engine.stop(&id);
+}
+
+#[test]
+fn find_image_then_click_match_hits_the_right_screen_spot() {
+    let r = rig("find");
+    let mut m = macro_with(HotkeyMode::Once, None);
+    let tpl = fixture("templates/shop_button.png");
+    std::fs::create_dir_all(r.assets.join(&m.id)).unwrap();
+    tpl.save(r.assets.join(&m.id).join("shop.png")).unwrap();
+    m.asset_info.insert(
+        "shop.png".into(),
+        AssetInfo {
+            window_w: 1919,
+            window_h: 1079,
+        },
+    );
+    m.steps = vec![
+        Step::WatchArea {
+            area: Area::Rect {
+                x: 0.0,
+                y: 0.25,
+                w: 0.33,
+                h: 0.5,
+            },
+        },
+        Step::FindImage {
+            template: "shop.png".into(),
+            similarity: 0.85,
+            area: None,
+            wait_ms: 0,
+            if_missing: IfMissing::Stop,
+        },
+        Step::act(Action::ClickMatch),
+    ];
+    let id = m.id.clone();
+    r.engine.upsert(m).unwrap();
+    r.engine.start(&id, true).unwrap();
+    wait_until("finish", || stopped(&r, &id));
+    assert!(errors(&r).is_empty(), "{:?}", errors(&r));
+    // Shop button at (18, 424) size 180x68 → centre (108, 458) + origin (100, 200).
+    let log = lock(&r.input.log).clone();
+    let (x, y) = log[0]
+        .strip_prefix("move ")
+        .and_then(|s| s.split_once(' '))
+        .unwrap();
+    let (x, y): (i32, i32) = (x.parse().unwrap(), y.parse().unwrap());
+    assert!((x - 208).abs() <= 3 && (y - 658).abs() <= 3, "{log:?}");
+    assert_eq!(log[1], "Left Tap");
+    assert!(lock(&r.events).iter().any(
+        |e| matches!(e, EngineEvent::Trace { line, .. } if line.starts_with("found shop.png"))
+    ));
+}
+
+#[test]
+fn read_text_restarts_until_the_text_shows() {
+    let r = rig("read");
+    let mut m = macro_with(HotkeyMode::Toggle, Some(10));
+    m.steps = vec![
+        Step::ReadText {
+            area: Some(Area::Rect {
+                x: 0.3,
+                y: 0.76,
+                w: 0.32,
+                h: 0.1,
+            }),
+            look_for: "fast".into(),
+            matching: TextMatch::Contains,
+            wait_ms: 0,
+            if_missing: IfMissing::Restart,
+        },
+        Step::act(Action::PressKey { key: "E".into() }),
+    ];
+    let id = m.id.clone();
+    r.engine.upsert(m).unwrap();
+    r.engine.start(&id, false).unwrap();
+    thread::sleep(Duration::from_millis(60));
+    assert!(
+        lock(&r.input.log).is_empty(),
+        "nothing before the text shows"
+    );
+    *lock(&r.ocr.0) = "Click Fast! (120)".into();
+    wait_until("E pressed", || {
+        lock(&r.input.log).contains(&"key 0x45 Tap".to_owned())
+    });
+    r.engine.stop(&id);
+    assert!(errors(&r).is_empty(), "{:?}", errors(&r));
+}
+
+#[test]
+fn run_macro_calls_another_and_reports_missing_ones() {
+    let r = rig("runmacro");
+    let mut helper = Macro::new("Press F");
+    helper.steps = vec![Step::act(Action::PressKey { key: "F".into() })];
+    let mut caller = Macro::new("Caller");
+    caller.repeat = None;
+    caller.steps = vec![Step::act(Action::RunMacro {
+        name: "Press F".into(),
+    })];
+    let mut broken = Macro::new("Broken");
+    broken.repeat = None;
+    broken.steps = vec![Step::act(Action::RunMacro {
+        name: "Nope".into(),
+    })];
+    let (caller_id, broken_id) = (caller.id.clone(), broken.id.clone());
+    for m in [helper, caller, broken] {
+        r.engine.upsert(m).unwrap();
+    }
+    r.engine.start(&caller_id, true).unwrap();
+    wait_until("F pressed", || {
+        lock(&r.input.log).contains(&"key 0x46 Tap".to_owned())
+    });
+    r.engine.start(&broken_id, true).unwrap();
+    wait_until("error event", || {
+        lock(&r.events).iter().any(|e| matches!(e, EngineEvent::Error { id, message, line: Some(_) } if *id == broken_id && message.contains("Nope")))
+    });
+}
+
+#[test]
+fn hand_edited_code_runs_and_errors_have_lines() {
+    let r = rig("manual");
+    let mut m = macro_with(HotkeyMode::Once, None);
+    m.code_manual = true;
+    m.code = Some("type_text(\"hi\")\n\nkey.press(\"Banana\")".into());
+    let id = m.id.clone();
+    r.engine.upsert(m).unwrap();
+    r.engine.start(&id, true).unwrap();
+    wait_until("finish", || stopped(&r, &id));
+    assert_eq!(lock(&r.input.log).as_slice(), ["type hi"]);
+    assert_eq!(errors(&r), ["Some(3): \"Banana\" is not a key"]);
+}
+
+#[test]
+fn generated_auto_fish_code_runs() {
+    let r = rig("fish");
+    let mut m = crate::codegen::tests::auto_fish();
+    m.trigger = Trigger::Hotkey {
+        keys: "F6".into(),
+        mode: HotkeyMode::Once,
+    };
+    let id = m.id.clone();
+    r.engine.upsert(m).unwrap();
+    r.engine.start(&id, true).unwrap();
+    wait_until("finish", || stopped(&r, &id));
+    // No hold_to_cast.png saved: the find step reports it, the macro doesn't crash silently.
+    assert!(
+        errors(&r).iter().any(|e| e.contains("hold_to_cast.png")),
+        "{:?}",
+        errors(&r)
+    );
+}
+
+#[test]
+fn upsert_stops_the_running_copy() {
+    let r = rig("upsert");
+    let m = macro_with(HotkeyMode::Toggle, Some(10));
+    let id = m.id.clone();
+    r.engine.upsert(m.clone()).unwrap();
+    r.engine.start(&id, false).unwrap();
+    r.engine.upsert(m).unwrap();
+    assert!(!r.engine.is_running(&id));
+}

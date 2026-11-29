@@ -1,0 +1,26 @@
+{
+  "id": "a1f15000-0000-4000-8000-000000005e11",
+  "name": "Sell when bag is full",
+  "version": 1,
+  "enabled": false,
+  "trigger": { "kind": "hotkey", "keys": "F7", "mode": "toggle" },
+  "window": { "match": "process", "value": "RobloxPlayerBeta.exe" },
+  "loop": { "every_ms": 2000 },
+  "steps": [
+    { "kind": "watch_area", "area": "top_left" },
+    {
+      "kind": "read_text",
+      "area": null,
+      "look_for": "40/40",
+      "match": "contains",
+      "wait_ms": 0,
+      "if_missing": "restart"
+    },
+    { "kind": "do", "action": "run_macro", "name": "Open shop and sell all", "times": 1, "gap_ms": 0 }
+  ],
+  "code": null,
+  "code_manual": false,
+  "assets": [],
+  "asset_info": {},
+  "permissions": ["input", "screen"]
+}

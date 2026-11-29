@@ -1,10 +1,27 @@
-// Turns a macro into the readable sentence the list and editor show (PLAN.md §7).
-import type { Action, Macro } from "./types";
+// Turns a macro into the readable sentence the list and editor show (PLAN.md §7):
+// pictures as lens-blue chips, read text highlighted, places underlined, keys as keycaps.
+import type { Action, Area, Macro, Step } from "./types";
 
-export type Part = { kind: "text" | "key"; t: string };
+export type Part = { kind: "text" | "key" | "image" | "read" | "place"; t: string };
 
 const T = (t: string): Part => ({ kind: "text", t });
 const K = (t: string): Part => ({ kind: "key", t });
+const I = (t: string): Part => ({ kind: "image", t: t.replace(/\.png$/, "") });
+const R = (t: string): Part => ({ kind: "read", t });
+const P = (t: string): Part => ({ kind: "place", t });
+
+const PLACES: Record<string, string> = {
+  middle: "the middle of the window",
+  top_left: "the top left",
+  top_right: "the top right",
+  bottom_right: "the bottom right",
+  whole_screen: "the window",
+};
+
+export function placeName(a: Area | null | undefined): string {
+  if (!a) return "the window";
+  return typeof a === "string" ? (PLACES[a] ?? a) : "a marked area";
+}
 
 function actionParts(a: Action): Part[] {
   switch (a.action) {
@@ -12,12 +29,37 @@ function actionParts(a: Action): Part[] {
       return [T("left-click")];
     case "right_click":
       return [T("right-click")];
+    case "click_match":
+      return [T("click it")];
+    case "click_at":
+      return [T("click a set spot")];
+    case "hold_click":
+      return [T(`hold the mouse ${a.ms} ms`)];
     case "press_key":
       return [T("press "), K(a.key || "?")];
     case "type_text":
       return [T(`type “${a.text}”`)];
     case "run_macro":
       return [T(`run “${a.name}”`)];
+  }
+}
+
+function stepParts(s: Step, watch: Area | null): Part[] {
+  switch (s.kind) {
+    case "find_image":
+      return [T(s.wait_ms > 0 ? "wait for " : "look for "), I(s.template), T(" in "), P(placeName(s.area ?? watch))];
+    case "read_text":
+      return [T(s.wait_ms > 0 ? "wait until " : "check that "), P(placeName(s.area ?? watch)), T(" reads "), R(s.look_for)];
+    case "wait":
+      return [T(`wait ${s.ms >= 1000 ? `${s.ms / 1000} s` : `${s.ms} ms`}`)];
+    case "do": {
+      const parts = actionParts(s);
+      return s.times > 1 ? [...parts, T(` ${s.times} times`)] : parts;
+    }
+    case "luau":
+      return [T("run some code")];
+    default:
+      return [];
   }
 }
 
@@ -32,13 +74,24 @@ export function sentence(m: Macro): Part[] {
           ? [T("While you hold "), K(t.keys), T(", ")]
           : [T("When you press "), K(t.keys), T(", ")];
 
-  const actions = m.steps.flatMap((s) => (s.kind === "do" ? [s as Action] : []));
-  if (actions.length === 0) return [...lead, T("do nothing yet.")];
+  if (m.code_manual) return [...lead, T("run code edited by hand.")];
 
-  const body = actions.flatMap((a, i) => (i === 0 ? actionParts(a) : [T(", then "), ...actionParts(a)]));
+  let watch: Area | null = null;
+  const phrases: Part[][] = [];
+  for (const s of m.steps) {
+    if (s.kind === "watch_area") {
+      watch = s.area;
+      continue;
+    }
+    const p = stepParts(s, watch);
+    if (p.length) phrases.push(p);
+  }
+  if (phrases.length === 0) return [...lead, T("do nothing yet.")];
+
+  const body = phrases.flatMap((p, i) => (i === 0 ? p : [T(", then "), ...p]));
   const repeats = m.loop !== null && !(t.kind === "hotkey" && t.mode === "once");
-  const clicks = actions.some((a) => a.action === "left_click" || a.action === "right_click");
-  const tail = `${repeats ? ` every ${m.loop?.every_ms} ms` : ""}${clicks ? " wherever the mouse is" : ""}.`;
+  const onlyClicks = m.steps.every((s) => s.kind === "do" && (s.action === "left_click" || s.action === "right_click"));
+  const tail = `${repeats ? (phrases.length > 1 ? `, and repeat every ${m.loop?.every_ms} ms` : ` every ${m.loop?.every_ms} ms`) : ""}${onlyClicks ? " wherever the mouse is" : ""}.`;
   return [...lead, ...body, T(tail)];
 }
 

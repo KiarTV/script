@@ -43,23 +43,67 @@ impl Storage {
         Ok(())
     }
 
+    /// Deletes the macro file and its pictures.
     pub fn delete(&self, id: &str) -> Result<()> {
         match std::fs::remove_file(self.path(id)?) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            other => other?,
+        }
+        match std::fs::remove_dir_all(self.assets_dir().join(id)) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
             other => Ok(other?),
         }
     }
 
-    /// Ids come from the UI, so they're checked before they become file names.
-    fn path(&self, id: &str) -> Result<PathBuf> {
-        let ok = !id.is_empty()
-            && id.len() <= 64
-            && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
-        if !ok {
-            return Err(Error::InvalidId(id.to_owned()));
+    /// Folder with every macro's pictures: `<assets>/<macro id>/<name>.png`.
+    pub fn assets_dir(&self) -> PathBuf {
+        self.dir.join("assets")
+    }
+
+    /// Saves a template picture for a macro and returns its file path.
+    pub fn save_template(&self, id: &str, name: &str, img: &image::RgbaImage) -> Result<PathBuf> {
+        let path = template_path(&self.assets_dir(), id, name)?;
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
         }
+        img.save(&path)?;
+        Ok(path)
+    }
+
+    fn path(&self, id: &str) -> Result<PathBuf> {
+        check_id(id)?;
         Ok(Path::new(&self.dir).join(format!("{id}.json")))
     }
+}
+
+/// Ids come from the UI, so they're checked before they become file names.
+fn check_id(id: &str) -> Result<()> {
+    let ok = !id.is_empty()
+        && id.len() <= 64
+        && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+    if ok {
+        Ok(())
+    } else {
+        Err(Error::InvalidId(id.to_owned()))
+    }
+}
+
+/// Template names are file names inside the macro's folder: letters, digits, `-_.`,
+/// ending in `.png`, no path parts.
+pub fn template_path(assets: &Path, id: &str, name: &str) -> Result<PathBuf> {
+    check_id(id)?;
+    let ok = name.len() <= 64
+        && name.ends_with(".png")
+        && !name.starts_with('.')
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c));
+    if !ok {
+        return Err(Error::Step(format!(
+            "{name:?} is not a valid picture name (use letters, digits and .png)"
+        )));
+    }
+    Ok(assets.join(id).join(name))
 }
 
 #[cfg(test)]
@@ -105,6 +149,36 @@ mod tests {
         let store = Storage::open(temp_dir("ids")).unwrap();
         for id in ["", "../x", "a/b", "a.json", "C:\\x"] {
             assert!(store.delete(id).is_err(), "{id:?} should be rejected");
+        }
+    }
+
+    #[test]
+    fn template_names_stay_inside_the_macro_folder() {
+        let assets = Path::new("assets");
+        assert!(template_path(assets, "abc", "bobber.png").is_ok());
+        for bad in [
+            "../x.png", "a/b.png", r"a\b.png", ".png", "x.exe", "C:x.png",
+        ] {
+            assert!(
+                template_path(assets, "abc", bad).is_err(),
+                "{bad:?} should be rejected"
+            );
+        }
+        assert!(template_path(assets, "../abc", "x.png").is_err());
+    }
+}
+
+#[cfg(test)]
+mod example_tests {
+    use super::*;
+
+    #[test]
+    fn example_macros_load_and_generate_code() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/examples");
+        let all = Storage { dir }.load_all().unwrap();
+        assert_eq!(all.len(), 3, "every example file should parse");
+        for m in &all {
+            assert!(!crate::codegen::generate(m).is_empty());
         }
     }
 }

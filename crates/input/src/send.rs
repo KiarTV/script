@@ -1,6 +1,6 @@
 //! Input simulation through `enigo` (SendInput on Windows).
-use engine::{Error, InputBackend, MouseButton, Result};
-use enigo::{Button, Direction, Enigo, Key, Keyboard, Mouse, Settings};
+use engine::{Button, Error, InputBackend, Press, Result};
+use enigo::{Coordinate, Direction, Enigo, Key, Keyboard, Mouse, Settings};
 use std::sync::Mutex;
 
 pub struct EnigoInput {
@@ -24,18 +24,30 @@ impl EnigoInput {
     }
 }
 
+fn direction(p: Press) -> Direction {
+    match p {
+        Press::Down => Direction::Press,
+        Press::Up => Direction::Release,
+        Press::Tap => Direction::Click,
+    }
+}
+
 impl InputBackend for EnigoInput {
-    fn click(&self, button: MouseButton) -> Result<()> {
-        let b = match button {
-            MouseButton::Left => Button::Left,
-            MouseButton::Right => Button::Right,
-        };
-        self.with(|e| e.button(b, Direction::Click))
+    fn move_to(&self, x: i32, y: i32) -> Result<()> {
+        self.with(|e| e.move_mouse(x, y, Coordinate::Abs))
     }
 
-    fn key_tap(&self, vk: u16) -> Result<()> {
+    fn button(&self, button: Button, press: Press) -> Result<()> {
+        let b = match button {
+            Button::Left => enigo::Button::Left,
+            Button::Right => enigo::Button::Right,
+        };
+        self.with(|e| e.button(b, direction(press)))
+    }
+
+    fn key(&self, vk: u16, press: Press) -> Result<()> {
         // On Windows, Key::Other takes a virtual-key code.
-        self.with(|e| e.key(Key::Other(u32::from(vk)), Direction::Click))
+        self.with(|e| e.key(Key::Other(u32::from(vk)), direction(press)))
     }
 
     fn type_text(&self, text: &str) -> Result<()> {

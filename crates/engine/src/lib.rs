@@ -2,13 +2,14 @@
 //! platform pieces come in through the traits in [`runner`].
 
 pub mod codegen;
+mod host;
 pub mod hotkey;
 pub mod model;
 pub mod runner;
 pub mod storage;
 
 pub use model::Macro;
-pub use runner::{Engine, EngineEvent, Foreground, InputBackend, MouseButton};
+pub use runner::{Backends, Button, Engine, EngineEvent, Foreground, InputBackend, Press, code_of};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -26,6 +27,10 @@ pub enum Error {
     Input(String),
     #[error("{0}")]
     Step(String),
+    #[error(transparent)]
+    Vision(#[from] vision::Error),
+    #[error("picture could not be saved: {0}")]
+    Image(#[from] image::ImageError),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
