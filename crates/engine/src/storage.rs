@@ -167,3 +167,18 @@ mod tests {
         assert!(template_path(assets, "../abc", "x.png").is_err());
     }
 }
+
+#[cfg(test)]
+mod example_tests {
+    use super::*;
+
+    #[test]
+    fn example_macros_load_and_generate_code() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/examples");
+        let all = Storage { dir }.load_all().unwrap();
+        assert_eq!(all.len(), 3, "every example file should parse");
+        for m in &all {
+            assert!(!crate::codegen::generate(m).is_empty());
+        }
+    }
+}
