@@ -1,0 +1,19 @@
+# Throwaway Phase 0 spikes. Separate workspace so these deps stay out of `pnpm check`.
+[workspace]
+
+[package]
+name = "spikes"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[profile.release]
+debug = false
+
+[dependencies]
+anyhow = "1.0.105"
+image = { version = "0.25.10", default-features = false, features = ["png"] }
+imageproc = { version = "0.27.0", default-features = false, features = ["rayon"] }
+mlua = { version = "0.12.3", features = ["luau", "vendored"] }
+windows = { version = "0.62.2", features = ["Graphics_Imaging", "Media_Ocr", "Storage", "Storage_Streams", "Foundation", "Foundation_Collections", "Globalization"] }
+windows-capture = "2.0.1"
