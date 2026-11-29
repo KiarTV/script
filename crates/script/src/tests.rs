@@ -1,0 +1,262 @@
+use super::*;
+use std::{
+    sync::atomic::{AtomicBool, Ordering},
+    time::{Duration, Instant},
+};
+
+/// Records every call; `stop_after_waits` makes `wait` report a stop after N waits.
+#[derive(Default)]
+struct Fake {
+    log: Mutex<Vec<String>>,
+    stopped: AtomicBool,
+    stop_after_waits: Option<usize>,
+    waits: Mutex<usize>,
+    hit: Option<Hit>,
+    text: String,
+    not_in_window: bool,
+}
+
+impl Fake {
+    fn log(&self) -> Vec<String> {
+        self.log.lock().unwrap().clone()
+    }
+    fn push(&self, s: String) {
+        self.log.lock().unwrap().push(s);
+    }
+}
+
+impl Host for Fake {
+    fn find_image(&self, t: &str, area: Area, sim: f32) -> Result<Option<Hit>, String> {
+        self.push(format!("find {t} {:?} {sim}", area.fractions()));
+        Ok(self.hit)
+    }
+    fn read_text(&self, _: Area) -> Result<String, String> {
+        Ok(self.text.clone())
+    }
+    fn pixel(&self, _: f32, _: f32) -> Result<(u8, u8, u8), String> {
+        Ok((1, 2, 3))
+    }
+    fn mouse_move(&self, x: f32, y: f32) -> Result<(), String> {
+        self.push(format!("move {x:.2} {y:.2}"));
+        Ok(())
+    }
+    fn mouse_button(&self, b: Button, p: Press) -> Result<(), String> {
+        self.push(format!("mouse {b:?} {p:?}"));
+        Ok(())
+    }
+    fn key(&self, name: &str, p: Press) -> Result<(), String> {
+        if name == "Banana" {
+            return Err(format!("{name:?} is not a key"));
+        }
+        self.push(format!("key {name} {p:?}"));
+        Ok(())
+    }
+    fn type_text(&self, t: &str) -> Result<(), String> {
+        self.push(format!("type {t}"));
+        Ok(())
+    }
+    fn wait(&self, ms: u64) -> bool {
+        self.push(format!("wait {ms}"));
+        let mut n = self.waits.lock().unwrap();
+        *n += 1;
+        if self.stop_after_waits.is_some_and(|limit| *n >= limit) {
+            self.stopped.store(true, Ordering::SeqCst);
+        }
+        self.stopped.load(Ordering::SeqCst)
+    }
+    fn running(&self) -> bool {
+        !self.stopped.load(Ordering::SeqCst)
+    }
+    fn in_window(&self) -> bool {
+        !self.not_in_window
+    }
+    fn run_macro(&self, name: &str) -> Result<(), String> {
+        self.push(format!("run {name}"));
+        Ok(())
+    }
+    fn notify(&self, t: &str) {
+        self.push(format!("notify {t}"));
+    }
+}
+
+fn go(code: &str, fake: Fake) -> (Result<(), ScriptError>, Vec<String>) {
+    let fake = Arc::new(fake);
+    let r = run(code, fake.clone(), Options::default());
+    (r, fake.log())
+}
+
+#[test]
+fn rust_side_api_is_reachable() {
+    let (r, log) = go(
+        r#"mouse.left_click(); key.press("E"); type_text("gg"); notify("hi"); run_macro("Sell")
+           mouse.down(); mouse.up("right"); key.down("W"); key.up("W")"#,
+        Fake::default(),
+    );
+    r.unwrap();
+    assert_eq!(
+        log,
+        [
+            "mouse Left Tap",
+            "key E Tap",
+            "type gg",
+            "notify hi",
+            "run Sell",
+            "mouse Left Down",
+            "mouse Right Up",
+            "key W Down",
+            "key W Up"
+        ]
+    );
+}
+
+#[test]
+fn dangerous_globals_are_gone() {
+    for name in [
+        "os",
+        "io",
+        "require",
+        "loadstring",
+        "getfenv",
+        "setfenv",
+        "debug",
+        "print",
+        "dofile",
+        "load",
+    ] {
+        let (r, _) = go(
+            &format!("assert({name} == nil, '{name} exists')"),
+            Fake::default(),
+        );
+        assert!(r.is_ok(), "{name}: {r:?}");
+    }
+    let (r, _) = go("os.execute('calc.exe')", Fake::default());
+    assert!(r.is_err());
+}
+
+#[test]
+fn globals_and_libraries_are_read_only() {
+    let (r, _) = go("string.len = nil", Fake::default());
+    assert!(r.is_err());
+    // In sandbox mode assigning nil to an API global has no effect.
+    let (r, _) = go("click = nil assert(click ~= nil)", Fake::default());
+    assert!(r.is_ok(), "{r:?}");
+}
+
+#[test]
+fn endless_loop_hits_the_budget() {
+    let t = Instant::now();
+    let (r, _) = go("while true do end", Fake::default());
+    let e = r.unwrap_err();
+    assert!(e.message.contains("without waiting"), "{e}");
+    assert!(t.elapsed() < Duration::from_secs(10));
+}
+
+#[test]
+fn memory_bomb_hits_the_limit() {
+    let (r, _) = go(
+        "local t = {} for i = 1, 200 do t[i] = string.rep('x', 1000000) .. i end",
+        Fake::default(),
+    );
+    let e = r.unwrap_err();
+    assert!(e.message.to_lowercase().contains("memory"), "{e}");
+}
+
+#[test]
+fn stop_ends_every_ms_and_counts_as_success() {
+    let fake = Fake {
+        stop_after_waits: Some(3),
+        ..Fake::default()
+    };
+    let (r, log) = go("every_ms(80, function() mouse.left_click() end)", fake);
+    r.unwrap();
+    assert_eq!(log.iter().filter(|l| l.starts_with("mouse")).count(), 3);
+    assert_eq!(log.iter().filter(|l| *l == "wait 80").count(), 3);
+}
+
+#[test]
+fn stop_ends_a_busy_loop_through_the_interrupt() {
+    let fake = Arc::new(Fake::default());
+    let f = fake.clone();
+    let stopper = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(30));
+        f.stopped.store(true, Ordering::SeqCst);
+    });
+    let t = Instant::now();
+    // Busy but under budget per wait: only the stop flag can end it in time.
+    let r = run("while true do local x = 1 end", fake, Options::default());
+    stopper.join().unwrap();
+    assert!(r.is_ok(), "{r:?}");
+    assert!(t.elapsed() < Duration::from_secs(2));
+}
+
+#[test]
+fn one_pass_runs_loops_once() {
+    let fake = Arc::new(Fake::default());
+    let r = run(
+        r#"toggle_with("Ctrl+Alt+C", function() every_ms(80, function() mouse.left_click() end) end)"#,
+        fake.clone(),
+        Options { one_pass: true },
+    );
+    r.unwrap();
+    assert_eq!(fake.log(), ["mouse Left Tap"]);
+}
+
+#[test]
+fn window_filter_skips_loop_bodies() {
+    let fake = Fake {
+        not_in_window: true,
+        stop_after_waits: Some(2),
+        ..Fake::default()
+    };
+    let (r, log) = go("every_ms(10, function() mouse.left_click() end)", fake);
+    r.unwrap();
+    assert!(log.iter().all(|l| l.starts_with("wait")), "{log:?}");
+}
+
+#[test]
+fn find_image_click_and_text() {
+    let fake = Fake {
+        hit: Some(Hit {
+            x: 0.5,
+            y: 0.5,
+            w: 0.1,
+            h: 0.2,
+            score: 0.93,
+        }),
+        text: "Click Fast! (120)".into(),
+        ..Fake::default()
+    };
+    let (r, log) = go(
+        r#"
+        local hit = find_image("bobber.png", { area = area("middle"), similarity = 0.9 })
+        assert(hit and hit.score > 0.9)
+        click(hit)
+        local t = read_text(area({ x = 0.3, y = 0.76, w = 0.32, h = 0.1 }))
+        assert(t:contains("click fast"), tostring(t))
+        assert(not t:equals("nope"))
+        local p = pixel(0.1, 0.1)
+        assert(p.r == 1 and p.g == 2 and p.b == 3)
+        "#,
+        fake,
+    );
+    r.unwrap();
+    assert_eq!(log[0], "find bobber.png (0.28, 0.26, 0.44, 0.48) 0.9");
+    assert_eq!(log[1], "move 0.55 0.60");
+    assert_eq!(log[2], "mouse Left Tap");
+}
+
+#[test]
+fn errors_carry_line_numbers() {
+    let (r, _) = go("local a = 1\n\nundefined_fn()", Fake::default());
+    let e = r.unwrap_err();
+    assert_eq!(e.line, Some(3), "{e:?}");
+
+    let (r, _) = go("local x = \nif then", Fake::default());
+    let e = r.unwrap_err();
+    assert_eq!(e.line, Some(2), "{e:?}");
+
+    let (r, _) = go("wait(1)\nkey.press(\"Banana\")", Fake::default());
+    let e = r.unwrap_err();
+    assert!(e.message.contains("Banana"), "{e:?}");
+    assert_eq!(e.line, Some(2), "{e:?}");
+}
