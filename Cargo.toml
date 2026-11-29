@@ -1,4 +1,4 @@
 [workspace]
-members = ["src-tauri"]
+members = ["src-tauri", "crates/engine"]
 exclude = ["spikes"]
 resolver = "3"
