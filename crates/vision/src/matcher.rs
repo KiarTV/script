@@ -1,12 +1,16 @@
 //! Template matching (ADR 0002/0004): zero-mean normalized cross-correlation on grayscale,
 //! limited to an area, with a mask from the template's transparent pixels, the template
-//! scaled to the current window size, and a downscale so small templates stay fast.
+//! scaled to the current window size, and a coarse-to-fine search so it stays fast: a pass
+//! on a downscaled copy picks candidates, each is then refined at full size.
 use crate::PxRect;
 use image::{GrayImage, Luma, RgbaImage, imageops};
 use rayon::prelude::*;
+use std::ops::Range;
 
-/// Downscale only while the template's short side stays at least this many pixels.
-const MIN_SIDE: u32 = 20;
+/// The coarse pass downscales while the template's short side stays at least this big.
+const COARSE_SIDE: u32 = 8;
+/// Coarse candidates refined at full size.
+const CANDIDATES: usize = 8;
 
 pub struct Template {
     gray: GrayImage,
@@ -74,38 +78,76 @@ pub fn best_match(frame: &RgbaImage, tpl: &Template, area: PxRect) -> Option<Mat
     if sw == 0 || sh == 0 || sw >= area.w || sh >= area.h {
         return None;
     }
-    let down = [4u32, 2]
+    let down = [8u32, 4, 2]
         .into_iter()
-        .find(|d| sw.min(sh) / d >= MIN_SIDE)
+        .find(|d| sw.min(sh) / d >= COARSE_SIDE)
         .unwrap_or(1);
 
-    let region =
+    let full =
         imageops::grayscale(&imageops::crop_imm(frame, area.x, area.y, area.w, area.h).to_image());
-    let region = resize(&region, area.w / down, area.h / down);
-    let (mw, mh) = ((sw / down).max(1), (sh / down).max(1));
-    if mw >= region.width() || mh >= region.height() {
-        return None;
-    }
-    let small = resize(&tpl.gray, mw, mh);
-    let mask = tpl.mask.as_ref().map(|m| resize(m, mw, mh));
-    let (bx, by, score) = ccoeff_normed(&region, &small, mask.as_ref())?;
+    let tpl_full = resize(&tpl.gray, sw, sh);
+    let mask_full = tpl.mask.as_ref().map(|m| resize(m, sw, sh));
+    let (cols, rows) = (area.w - sw + 1, area.h - sh + 1);
+
+    let starts = if down == 1 {
+        vec![(0..cols, 0..rows)]
+    } else {
+        let region = resize(&full, area.w / down, area.h / down);
+        let (mw, mh) = ((sw / down).max(1), (sh / down).max(1));
+        if mw >= region.width() || mh >= region.height() {
+            return None;
+        }
+        let small = resize(&tpl.gray, mw, mh);
+        let mask = tpl.mask.as_ref().map(|m| resize(m, mw, mh));
+        let (cw, ch) = (region.width() - mw + 1, region.height() - mh + 1);
+        let mut coarse = ccoeff_rows(&region, &small, mask.as_ref(), 0..cw, 0..ch)?;
+        coarse.sort_by(|a, b| b.2.total_cmp(&a.2));
+        // Keep the best few that aren't the same spot seen from a neighbouring row.
+        let mut picked: Vec<(u32, u32)> = Vec::new();
+        for (x, y, _) in coarse {
+            if picked.len() == CANDIDATES {
+                break;
+            }
+            if picked
+                .iter()
+                .all(|&(px, py)| px.abs_diff(x) > mw / 2 || py.abs_diff(y) > mh / 2)
+            {
+                picked.push((x, y));
+            }
+        }
+        let near =
+            |c: u32, max: u32| (c * down).saturating_sub(down)..(c * down + down + 1).min(max);
+        picked
+            .into_iter()
+            .map(|(x, y)| (near(x, cols), near(y, rows)))
+            .collect()
+    };
+
+    let (bx, by, score) = starts
+        .into_iter()
+        .filter_map(|(xs, ys)| ccoeff_rows(&full, &tpl_full, mask_full.as_ref(), xs, ys))
+        .flatten()
+        .max_by(|a, b| a.2.total_cmp(&b.2))?;
     Some(Match {
-        x: area.x + bx * down,
-        y: area.y + by * down,
+        x: area.x + bx,
+        y: area.y + by,
         w: sw,
         h: sh,
         score,
     })
 }
 
-/// Zero-mean normalized cross-correlation (OpenCV's TM_CCOEFF_NORMED), optionally masked.
-/// Unlike plain NCC it scores a missing picture low instead of ~0.9 on any bright patch.
-/// Returns the best top-left and its score in -1..1, or `None` for a flat template.
-fn ccoeff_normed(
+/// Zero-mean normalized cross-correlation (OpenCV's TM_CCOEFF_NORMED), optionally masked,
+/// for top-left positions `xs` x `ys`. Unlike plain NCC it scores a missing picture low
+/// instead of ~0.9 on any bright patch. Returns the best (x, y, score in -1..1) of each row,
+/// or `None` for a flat template.
+fn ccoeff_rows(
     img: &GrayImage,
     tpl: &GrayImage,
     mask: Option<&GrayImage>,
-) -> Option<(u32, u32, f32)> {
+    xs: Range<u32>,
+    ys: Range<u32>,
+) -> Option<Vec<(u32, u32, f32)>> {
     let (tw, th) = tpl.dimensions();
     let pts: Vec<(usize, f32)> = (0..th)
         .flat_map(|y| (0..tw).map(move |x| (x, y)))
@@ -127,34 +169,33 @@ fn ccoeff_normed(
 
     let raw = img.as_raw();
     let stride = img.width() as usize;
-    let (cols, rows) = (img.width() - tw + 1, img.height() - th + 1);
-    (0..rows)
-        .into_par_iter()
-        .map(|y| {
-            let mut best = (0, y, f32::MIN);
-            for x in 0..cols {
-                let base = y as usize * stride + x as usize;
-                let (mut s_it, mut s_i, mut s_ii) = (0.0f32, 0.0f32, 0.0f32);
-                for &(off, t) in &pts {
-                    let i = f32::from(raw[base + off]);
-                    s_it += i * t;
-                    s_i += i;
-                    s_ii += i * i;
+    Some(
+        ys.into_par_iter()
+            .map(|y| {
+                let mut best = (0, y, f32::MIN);
+                for x in xs.clone() {
+                    let base = y as usize * stride + x as usize;
+                    let (mut s_it, mut s_i, mut s_ii) = (0.0f32, 0.0f32, 0.0f32);
+                    for &(off, t) in &pts {
+                        let i = f32::from(raw[base + off]);
+                        s_it += i * t;
+                        s_i += i;
+                        s_ii += i * i;
+                    }
+                    let i_var = s_ii - s_i * s_i / n;
+                    let score = if i_var > 1e-3 {
+                        s_it / (t_var * i_var).sqrt()
+                    } else {
+                        0.0
+                    };
+                    if score > best.2 {
+                        best = (x, y, score);
+                    }
                 }
-                let i_var = s_ii - s_i * s_i / n;
-                let score = if i_var > 1e-3 {
-                    s_it / (t_var * i_var).sqrt()
-                } else {
-                    0.0
-                };
-                if score > best.2 {
-                    best = (x, y, score);
-                }
-            }
-            best
-        })
-        .reduce(|| (0, 0, f32::MIN), |a, b| if b.2 > a.2 { b } else { a })
-        .into()
+                best
+            })
+            .collect(),
+    )
 }
 
 fn resize(img: &GrayImage, w: u32, h: u32) -> GrayImage {
@@ -265,6 +306,24 @@ mod tests {
         overlay(&frame, &m, "shop-scaled.png");
         assert!(m.x.abs_diff(12) <= 4 && m.y.abs_diff(283) <= 4, "{m:?}");
         assert!(m.score > 0.9, "{m:?}");
+    }
+
+    #[test]
+    fn thin_text_template_found_on_whole_screen() {
+        // "Hold to Cast" is 192x36: the coarse pass shrinks it to a few pixels high.
+        let tpl_img = fixture("templates/hold_to_cast.png");
+        let mut frame = fixture("chat_no_background.png");
+        imageops::overlay(&mut frame, &tpl_img, 1131, 617);
+        let tpl = Template::from_rgba(&tpl_img, 0);
+        let m = best_match(
+            &frame,
+            &tpl,
+            Area::default().to_px(frame.width(), frame.height()),
+        )
+        .unwrap();
+        let path = overlay(&frame, &m, "hold-to-cast.png");
+        assert!((m.x, m.y) == (1131, 617), "{m:?}, see {}", path.display());
+        assert!(m.score > 0.99, "{m:?}");
     }
 
     #[test]

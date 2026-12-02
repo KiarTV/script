@@ -6,3 +6,5 @@ resolver = "3"
 # Pixel work is ~10x slower unoptimized; keep dev builds and tests usable.
 [profile.dev.package.image]
 opt-level = 3
+[profile.dev.package.vision]
+opt-level = 3
