@@ -2,7 +2,10 @@
 //!
 //! Windows removes LL hooks that answer slowly, so the callback only does two things: on
 //! `Pause` it calls the panic handler right away (safety rule: nothing can block it), and
-//! every other physical key event goes into a channel that a second thread drains.
+//! every other key event goes into a channel that a second thread drains.
+//!
+//! Keys other programs send count like physical ones (G HUB turns G-keys into F13+, ADR
+//! 0007); only our own input, marked with `OUR_MARKER`, is skipped.
 use engine::{Error, Result, hotkey::VK_PAUSE};
 use std::sync::{
     OnceLock,
@@ -11,8 +14,8 @@ use std::sync::{
 use windows::Win32::{
     Foundation::{LPARAM, LRESULT, WPARAM},
     UI::WindowsAndMessaging::{
-        CallNextHookEx, DispatchMessageW, GetMessageW, HC_ACTION, KBDLLHOOKSTRUCT, LLKHF_INJECTED,
-        LLKHF_UP, MSG, SetWindowsHookExW, TranslateMessage, WH_KEYBOARD_LL,
+        CallNextHookEx, DispatchMessageW, GetMessageW, HC_ACTION, KBDLLHOOKSTRUCT, LLKHF_UP, MSG,
+        SetWindowsHookExW, TranslateMessage, WH_KEYBOARD_LL,
     },
 };
 
@@ -23,8 +26,8 @@ struct Handlers {
 
 static HANDLERS: OnceLock<Handlers> = OnceLock::new();
 
-/// Starts the hook. `on_key(vk, down)` gets physical key events (never our own injected
-/// ones). `on_panic` runs on the hook thread the moment `Pause` goes down.
+/// Starts the hook. `on_key(vk, down)` gets key events, physical or from other programs,
+/// never our own. `on_panic` runs on the hook thread the moment `Pause` goes down.
 /// Can be called once per process.
 pub fn start_keyboard_hook(
     on_key: impl Fn(u16, bool) + Send + 'static,
@@ -66,12 +69,18 @@ pub fn start_keyboard_hook(
     Ok(())
 }
 
+/// Our own input (a macro pressing keys) must never trigger hotkeys.
+fn is_ours(info: &KBDLLHOOKSTRUCT) -> bool {
+    info.dwExtraInfo == crate::send::OUR_MARKER
+}
+
 unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code == HC_ACTION as i32 {
         // SAFETY: for WH_KEYBOARD_LL with HC_ACTION, lparam points to a KBDLLHOOKSTRUCT.
         let info = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
-        let injected = info.flags.0 & LLKHF_INJECTED.0 != 0;
-        if !injected && let Some(h) = HANDLERS.get() {
+        if !is_ours(info)
+            && let Some(h) = HANDLERS.get()
+        {
             let down = info.flags.0 & LLKHF_UP.0 == 0;
             let vk = info.vkCode as u16;
             if vk == VK_PAUSE {
@@ -85,4 +94,19 @@ unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -
     }
     // SAFETY: always pass the event on; hotkeys are never swallowed (ADR 0003).
     unsafe { CallNextHookEx(None, code, wparam, lparam) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_our_marked_input_is_skipped() {
+        let mut info = KBDLLHOOKSTRUCT::default();
+        assert!(!is_ours(&info), "physical keys count");
+        info.dwExtraInfo = 0x1234; // e.g. G HUB
+        assert!(!is_ours(&info), "other programs' keys count");
+        info.dwExtraInfo = crate::send::OUR_MARKER;
+        assert!(is_ours(&info));
+    }
 }

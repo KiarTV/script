@@ -3,13 +3,21 @@ use engine::{Button, Error, InputBackend, Press, Result};
 use enigo::{Coordinate, Direction, Enigo, Key, Keyboard, Mouse, Settings};
 use std::sync::Mutex;
 
+/// Stamped into `dwExtraInfo` of every event we send, so the keyboard hook can skip our
+/// own input but still see keys other programs send (G HUB turning G-keys into F13+).
+pub(crate) const OUR_MARKER: usize = 0x4D54_4F4F; // "MTOO"
+
 pub struct EnigoInput {
     enigo: Mutex<Enigo>,
 }
 
 impl EnigoInput {
     pub fn new() -> Result<Self> {
-        let enigo = Enigo::new(&Settings::default()).map_err(|e| Error::Input(e.to_string()))?;
+        let settings = Settings {
+            windows_dw_extra_info: Some(OUR_MARKER),
+            ..Settings::default()
+        };
+        let enigo = Enigo::new(&settings).map_err(|e| Error::Input(e.to_string()))?;
         Ok(Self {
             enigo: Mutex::new(enigo),
         })
