@@ -16,6 +16,15 @@ export interface PxBox {
   h: number;
 }
 
+/** What a G HUB import did (crates/engine/src/ghub.rs `Report`). */
+export interface GhubReport {
+  imported: Macro[];
+  /** [macro name, why it was left out] */
+  skipped: [string, string][];
+  /** [G-key like "G4 · M1", keystroke to set in G HUB like "F16"] */
+  g_hub_keys: [string, string][];
+}
+
 export const api = {
   listMacros: () => invoke<Macro[]>("list_macros"),
   runningIds: () => invoke<string[]>("running_ids"),
@@ -32,6 +41,7 @@ export const api = {
   uploadTemplate: (id: string, name: string, bytes: number[]) =>
     invoke<Macro>("upload_template", { id, name, bytes }),
   templateUrl: (id: string, name: string) => invoke<string>("template_url", { id, name }),
+  importGhub: () => invoke<GhubReport>("import_ghub"),
 };
 
 export interface MacroEvent {

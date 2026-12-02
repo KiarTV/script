@@ -4,6 +4,7 @@ import { api } from "../api";
 import { useMacros } from "../store";
 import { placeName, sentence, triggerLabel } from "../sentence";
 import { Sentence, Switch } from "../parts";
+import { keyLabel } from "../keyboard";
 import type { HotkeyMode, Macro, Step } from "../types";
 import { ACTIONS, NEW_STEPS, STEP_LOOK, StepSettings, TriggerSettings } from "./Settings";
 import { CodeEditor, editCode, resetToSteps } from "./CodeEditor";
@@ -123,7 +124,10 @@ export function MacroEditor({ saved }: { saved: Macro }) {
           />
           <span className="rounded-full bg-chip px-2.5 py-1 text-[13px] text-muted">{triggerLabel(draft)}</span>
           <div className="ml-auto flex flex-wrap items-center gap-2.5">
-            <Switch small on={saved.enabled} label={saved.name} onToggle={() => void setEnabled(saved.id, !saved.enabled)} />
+            {/* Hotkey macros are on while they sit on a key (ADR 0008); only the rest switch. */}
+            {saved.trigger.kind !== "hotkey" && (
+              <Switch small on={saved.enabled} label={saved.name} onToggle={() => void setEnabled(saved.id, !saved.enabled)} />
+            )}
             <button type="button" onClick={() => void doTestRun()} className={outlineBtn}>
               Test run
             </button>
@@ -180,7 +184,7 @@ export function MacroEditor({ saved }: { saved: Macro }) {
                   num={1}
                   kind="hotkey"
                   title="Hotkey"
-                  detail={draft.trigger.kind === "hotkey" ? `${modeWord(draft.trigger.mode)} · ${draft.trigger.keys}` : "Always on"}
+                  detail={draft.trigger.kind === "hotkey" ? `${modeWord(draft.trigger.mode)} · ${keyLabel(draft.trigger.keys)}` : "Always on"}
                   selected={sel === "trigger"}
                   onPick={() => setSel("trigger")}
                 />

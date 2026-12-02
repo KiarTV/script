@@ -1,14 +1,25 @@
-import { afterEach, expect, test } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, expect, test, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MacroList } from "./MacroList";
 import { useMacros } from "./store";
 import { autoClick } from "./testMacro";
+import type { Macro } from "./types";
+
+vi.mock("./api", () => ({
+  api: {
+    saveMacro: vi.fn(async (m: Macro) => m),
+    importGhub: vi.fn(),
+  },
+}));
+const { api } = await import("./api");
 
 afterEach(() => {
   cleanup();
+  vi.mocked(api.saveMacro).mockClear();
   useMacros.setState({ macros: [], running: [], lastError: null });
 });
 
+const fish: Macro = { ...autoClick, id: "2", name: "Auto-fish", trigger: { kind: "hotkey", keys: "F16", mode: "toggle" } };
 
 
 test("empty list shows the empty state and the ban warning", () => {
@@ -18,28 +29,76 @@ test("empty list shows the empty state and the ban warning", () => {
   expect(screen.getByText(/get accounts banned/)).toBeTruthy();
 });
 
-test("a running macro: row with keycap and tooltip, lit key with its callout, live state", () => {
+test("a running macro: row with its key and tooltip, lit key with its callout, live state", () => {
   useMacros.setState({ macros: [autoClick], running: ["1"] });
   render(<MacroList />);
   const [row, callout] = screen.getAllByRole("button", { name: "Edit Auto-click" });
   expect(row.textContent).toBe("Auto-click");
   expect(row.getAttribute("title")).toBe("While Ctrl+Alt+C is on, left-click every 80 ms wherever the mouse is.");
   expect(callout.textContent).toBe("Auto-click");
-  expect(screen.getAllByText("Ctrl+Alt+C")).toHaveLength(2); // list keycap + callout combo
+  expect(screen.getAllByText("Ctrl+Alt+C")).toHaveLength(2); // list + callout combo
   expect(screen.getByText("C").className).toContain("bg-lens");
-  expect(screen.getByRole("button", { name: "Auto-click is on" }).getAttribute("aria-pressed")).toBe("true");
+  expect(screen.queryByRole("button", { name: "Auto-click is on" })).toBeNull(); // on because it's on a key
   expect(screen.getByText("Auto-click is running.")).toBeTruthy();
 });
 
 test("search filters the list by name or hotkey, the keyboard keeps every macro", () => {
-  useMacros.setState({ macros: [autoClick, { ...autoClick, id: "2", name: "Auto-fish", trigger: { kind: "hotkey", keys: "F6", mode: "toggle" } }] });
+  useMacros.setState({ macros: [autoClick, fish] });
   render(<MacroList />);
   const search = screen.getByRole("searchbox", { name: "Search macros" });
-  fireEvent.change(search, { target: { value: "f6" } });
+  fireEvent.change(search, { target: { value: "g4" } });
   const list = screen.getByRole("list");
   expect(list.textContent).toContain("Auto-fish");
   expect(list.textContent).not.toContain("Auto-click");
   expect(screen.getAllByRole("button", { name: "Edit Auto-click" })).toHaveLength(1); // its callout
   fireEvent.change(search, { target: { value: "zzz" } });
   expect(screen.getByText("No macro matches “zzz”.")).toBeTruthy();
+});
+
+test("× takes a macro off its key, which turns it off", async () => {
+  useMacros.setState({ macros: [autoClick] });
+  render(<MacroList />);
+  fireEvent.click(screen.getByRole("button", { name: "Take Auto-click off its key" }));
+  await waitFor(() =>
+    expect(api.saveMacro).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "1", enabled: false, trigger: { kind: "hotkey", keys: "", mode: "toggle" } }),
+    ),
+  );
+});
+
+test("replacing frees the key first, then puts the new macro on it and turns it on", async () => {
+  const idle = { ...fish, enabled: false, trigger: { kind: "hotkey" as const, keys: "", mode: "hold" as const } };
+  useMacros.setState({ macros: [autoClick, idle] });
+  await useMacros.getState().assignKey("2", "Ctrl+Alt+C", true);
+  const saved = vi.mocked(api.saveMacro).mock.calls.map(([m]) => [m.id, m.enabled, m.trigger.kind === "hotkey" && m.trigger.keys]);
+  expect(saved).toEqual([
+    ["1", false, ""],
+    ["2", true, "Ctrl+Alt+C"],
+  ]);
+  const placed = useMacros.getState().macros.find((m) => m.id === "2");
+  expect(placed?.trigger).toEqual({ kind: "hotkey", keys: "Ctrl+Alt+C", mode: "hold" }); // keeps its mode
+});
+
+test("G-keys read as G4 · M1 and the board shows one bank at a time", () => {
+  useMacros.setState({ macros: [fish] });
+  render(<MacroList />);
+  expect(screen.getByRole("list").textContent).toContain("G4 · M1");
+  expect(screen.getAllByRole("button", { name: "Edit Auto-fish" })).toHaveLength(2); // row + callout
+  fireEvent.click(screen.getByRole("button", { name: "Show G-key macros of bank M2" }));
+  expect(screen.getAllByRole("button", { name: "Edit Auto-fish" })).toHaveLength(1);
+});
+
+test("import shows what came over and which keystrokes to set in G HUB", async () => {
+  vi.mocked(api.importGhub).mockResolvedValue({
+    imported: [{ ...fish, enabled: true }],
+    skipped: [["Password", "it looks like it types a password; it stays in G HUB"]],
+    g_hub_keys: [["G4 · M1", "F16"]],
+  });
+  render(<MacroList />);
+  fireEvent.click(screen.getByRole("button", { name: "Import from G HUB" }));
+  const dialog = await screen.findByRole("dialog", { name: "Import from G HUB" });
+  expect(dialog.textContent).toContain("1 macro imported, 1 of them already on their G-key.");
+  expect(dialog.textContent).toContain("G4 · M1 → F16");
+  expect(dialog.textContent).toContain("Password: it looks like it types a password");
+  expect(useMacros.getState().macros.map((m) => m.name)).toEqual(["Auto-fish"]);
 });

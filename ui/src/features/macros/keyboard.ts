@@ -1,7 +1,7 @@
 // The keyboard on the Macros page (ADR 0006): a German QWERTZ full-size board like Kiar's
-// G910, G-keys included, in key units (1 = one letter key). `id` is the hotkey name the
-// engine accepts (crates/engine/src/hotkey.rs); keys without one (like the G-keys, for
-// now) can't be bound and are only drawn.
+// G910, G-keys, M-keys and media keys included, in key units (1 = one letter key). `id` is
+// the hotkey name the engine accepts (crates/engine/src/hotkey.rs), or G1–G9 (bound through
+// G HUB, see `gkeyHotkey`); keys without one are only drawn.
 
 export interface Key {
   id: string | null;
@@ -83,10 +83,51 @@ const STANDARD: Key[] = [
 ];
 
 export const KEYS: Key[] = [
-  ...[1, 2, 3, 4, 5].map((n) => k(null, `G${n}`, 0, SHIFT_Y + 0.5 + n)),
-  ...[6, 7, 8, 9].map((n) => k(null, `G${n}`, SHIFT_X + n - 4, 0)),
+  ...[1, 2, 3, 4, 5].map((n) => k(`G${n}`, `G${n}`, 0, SHIFT_Y + 0.5 + n)),
+  ...[6, 7, 8, 9].map((n) => k(`G${n}`, `G${n}`, SHIFT_X + n - 4, 0)),
+  k(null, "MR", 2.25, 0, 0.75),
+  // Media keys, top right like the G910's (drawn only).
+  ...["◀◀", "▶", "■", "▶▶"].map((l, i) => k(null, l, SHIFT_X + 18.5 + i, 0)),
   ...STANDARD.map((key) => ({ ...key, x: key.x + SHIFT_X, y: key.y + SHIFT_Y })),
 ];
+
+/** M1–M3 sit left of MR; they pick which bank of G-key macros the board shows. */
+export const BANK_KEYS = [1, 2, 3].map((bank) => ({ bank, x: (bank - 1) * 0.75, y: 0, w: 0.75, h: 1 }));
+
+/*
+ * G-keys reach the engine as keystrokes G HUB sends (ADR 0007). Mirrors
+ * crates/engine/src/gkeys.rs: G1–G9 send F13–F21 in M1, with Ctrl in M2, with Shift in M3.
+ */
+const BANK_PREFIX = ["", "Ctrl+", "Shift+"];
+
+export function gkeyHotkey(g: number, bank: number): string {
+  return `${BANK_PREFIX[bank - 1]}F${12 + g}`;
+}
+
+export function gkeyOf(keys: string): { g: number; bank: number } | null {
+  for (let bank = 1; bank <= 3; bank++)
+    for (let g = 1; g <= 9; g++) if (gkeyHotkey(g, bank).toLowerCase() === keys.trim().toLowerCase()) return { g, bank };
+  return null;
+}
+
+/** How a hotkey reads to a person: "G4 · M1" for G-keys, "" means no key yet. */
+export function keyLabel(keys: string): string {
+  const gk = gkeyOf(keys);
+  if (gk) return `G${gk.g} · M${gk.bank}`;
+  return keys.trim() || "No key";
+}
+
+const MODIFIER_IDS = new Set(["Ctrl", "Alt", "Shift", "Win"]);
+
+/** Keys a macro can be dropped on: bindable, not a lone modifier, never the panic key. */
+export const droppable = (id: string | null): id is string => !!id && !MODIFIER_IDS.has(id) && id !== "Pause";
+
+/** The hotkey a drop makes: G-keys use the shown bank; others take the held modifiers. */
+export function hotkeyFor(id: string, bank: number, mods: { ctrl: boolean; alt: boolean; shift: boolean }): string {
+  const g = /^G(\d)$/.exec(id);
+  if (g) return gkeyHotkey(Number(g[1]), bank);
+  return [mods.ctrl && "Ctrl", mods.alt && "Alt", mods.shift && "Shift", id].filter(Boolean).join("+");
+}
 
 /**
  * Which side a key's callout goes, like Logitech's assignments view: keys in the left
@@ -94,7 +135,9 @@ export const KEYS: Key[] = [
  */
 export function sideOf(id: string): "left" | "top" {
   const key = KEYS.find((key) => key.id === id);
-  return key && key.y >= SHIFT_Y + 2.5 && key.x + key.w / 2 < SHIFT_X + 7 ? "left" : "top";
+  if (!key) return "top";
+  const gColumn = key.x < SHIFT_X; // G1–G5
+  return gColumn || (key.y >= SHIFT_Y + 2.5 && key.x + key.w / 2 < SHIFT_X + 7) ? "left" : "top";
 }
 
 /** Top edge of the first drawn key with this id: left callouts run along it. */
@@ -119,8 +162,13 @@ export function placeLeft(ys: number[], rowH: number): number[] {
 
 const MODS: Record<string, string> = { ctrl: "Ctrl", control: "Ctrl", alt: "Alt", shift: "Shift", win: "Win" };
 
-/** "Ctrl+Alt+C" → main key id "C" and modifier ids, or null if the main key isn't drawn. */
-export function parseHotkey(keys: string): { main: string; mods: string[] } | null {
+/**
+ * "Ctrl+Alt+C" → main key id "C" and modifier ids, or null if the main key isn't drawn.
+ * A G-key hotkey ("Ctrl+F16") → "G4" with its bank.
+ */
+export function parseHotkey(keys: string): { main: string; mods: string[]; bank?: number } | null {
+  const gk = gkeyOf(keys);
+  if (gk) return { main: `G${gk.g}`, mods: [], bank: gk.bank };
   const parts = keys.split("+").map((p) => p.trim()).filter(Boolean);
   const mods = parts.flatMap((p) => MODS[p.toLowerCase()] ?? []);
   const main = parts.find((p) => !MODS[p.toLowerCase()]);

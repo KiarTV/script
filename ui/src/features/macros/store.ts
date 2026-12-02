@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { listen } from "@tauri-apps/api/event";
-import { api, type MacroEvent } from "./api";
+import { api, type GhubReport, type MacroEvent } from "./api";
 import type { Macro } from "./types";
 
 export interface MacroError {
@@ -27,11 +27,26 @@ interface MacrosState {
   replace: (m: Macro) => void;
   remove: (id: string) => Promise<void>;
   setEnabled: (id: string, enabled: boolean) => Promise<void>;
+  /**
+   * Puts a macro on a key, which turns it on (ADR 0008). With `replace`, macros already on
+   * that key lose it (and turn off); without, they share it.
+   */
+  assignKey: (id: string, keys: string, replace: boolean) => Promise<void>;
+  /** Takes a macro off its key, which turns it off. */
+  unassign: (id: string) => Promise<void>;
+  importGhub: () => Promise<GhubReport>;
   testRun: (id: string) => Promise<void>;
   stopAll: () => Promise<void>;
 }
 
 const swap = (list: Macro[], m: Macro) => list.map((x) => (x.id === m.id ? m : x));
+
+/** Off its key: no hotkey (empty keys) and off. */
+const offKey = (m: Macro): Macro => ({
+  ...m,
+  enabled: false,
+  trigger: m.trigger.kind === "hotkey" ? { ...m.trigger, keys: "" } : m.trigger,
+});
 
 export const useMacros = create<MacrosState>()((set) => ({
   macros: [],
@@ -90,6 +105,33 @@ export const useMacros = create<MacrosState>()((set) => ({
   setEnabled: async (id, enabled) => {
     const m = await api.setEnabled(id, enabled);
     set((s) => ({ macros: swap(s.macros, m) }));
+  },
+
+  assignKey: async (id, keys, replace) => {
+    const { macros, save } = useMacros.getState();
+    const same = (m: Macro) => m.trigger.kind === "hotkey" && m.trigger.keys.toLowerCase() === keys.toLowerCase();
+    const changes = macros.flatMap((m): Macro[] => {
+      if (m.id === id) {
+        const mode = m.trigger.kind === "hotkey" ? m.trigger.mode : "toggle";
+        return [{ ...m, enabled: true, trigger: { kind: "hotkey", keys, mode } }];
+      }
+      return replace && same(m) ? [offKey(m)] : [];
+    });
+    // Free the key first, so it never runs two macros in between.
+    for (const m of changes.filter((m) => m.id !== id)) await save(m);
+    for (const m of changes.filter((m) => m.id === id)) await save(m);
+  },
+
+  unassign: async (id) => {
+    const { macros, save } = useMacros.getState();
+    const m = macros.find((x) => x.id === id);
+    if (m) await save(offKey(m));
+  },
+
+  importGhub: async () => {
+    const report = await api.importGhub();
+    set((s) => ({ macros: [...s.macros, ...report.imported] }));
+    return report;
   },
 
   testRun: async (id) => {

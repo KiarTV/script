@@ -1,11 +1,11 @@
 import { expect, test } from "vitest";
-import { KEYS, parseHotkey, placeLabels, placeLeft, sideOf } from "./keyboard";
+import { KEYS, droppable, gkeyOf, hotkeyFor, keyLabel, parseHotkey, placeLabels, placeLeft, sideOf } from "./keyboard";
 
 test("hotkeys find their key, modifiers apart, any case", () => {
   expect(parseHotkey("F6")).toEqual({ main: "F6", mods: [] });
   expect(parseHotkey("ctrl+alt+c")).toEqual({ main: "C", mods: ["Ctrl", "Alt"] });
   expect(parseHotkey("Shift+Num5")).toEqual({ main: "Num5", mods: ["Shift"] });
-  expect(parseHotkey("F13")).toBeNull(); // bindable, but not on the board
+  expect(parseHotkey("F22")).toBeNull(); // bindable, but not on the board
 });
 
 test("QWERTZ: Z sits where US boards have Y", () => {
@@ -35,13 +35,26 @@ test("a crowded board still finishes", () => {
 });
 
 test("letter-row keys on the left get left callouts, the rest go on top", () => {
-  expect(["Tab", "Q", "A", "C", "Ctrl", "Shift"].map(sideOf)).toEqual(Array(6).fill("left"));
-  expect(["F6", "1", "P", "M", "Num5", "Up"].map(sideOf)).toEqual(Array(6).fill("top"));
+  expect(["Tab", "Q", "A", "C", "Ctrl", "Shift", "G1", "G5"].map(sideOf)).toEqual(Array(8).fill("left"));
+  expect(["F6", "1", "P", "M", "Num5", "Up", "G6"].map(sideOf)).toEqual(Array(7).fill("top"));
 });
 
-test("G-keys are drawn but can't be bound", () => {
-  expect(KEYS.filter((k) => k.legend.match(/^G\d$/)).map((k) => k.id)).toEqual(Array(9).fill(null));
-  expect(parseHotkey("G1")).toBeNull();
+test("G-keys go through G HUB's keystrokes, one bank at a time", () => {
+  expect(parseHotkey("F16")).toEqual({ main: "G4", mods: [], bank: 1 });
+  expect(parseHotkey("ctrl+f13")).toEqual({ main: "G1", mods: [], bank: 2 });
+  expect(gkeyOf("Shift+F21")).toEqual({ g: 9, bank: 3 });
+  expect(keyLabel("Ctrl+F16")).toBe("G4 · M2");
+  expect(keyLabel("")).toBe("No key");
+  expect(keyLabel("Ctrl+Alt+C")).toBe("Ctrl+Alt+C");
+});
+
+test("a drop makes the right hotkey and skips keys that can't be one", () => {
+  const none = { ctrl: false, alt: false, shift: false };
+  expect(hotkeyFor("G4", 2, { ...none, ctrl: true })).toBe("Ctrl+F16"); // bank wins over held keys
+  expect(hotkeyFor("C", 1, { ctrl: true, alt: true, shift: false })).toBe("Ctrl+Alt+C");
+  expect(hotkeyFor("F6", 1, none)).toBe("F6");
+  expect(["Ctrl", "Shift", "Pause", null].map(droppable)).toEqual([false, false, false, false]);
+  expect(droppable("G1") && droppable("Space")).toBe(true);
 });
 
 test("left labels sit level with their key when there's room, never closer than a row", () => {

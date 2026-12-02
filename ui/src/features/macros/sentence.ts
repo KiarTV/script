@@ -1,5 +1,6 @@
 // Turns a macro into the readable sentence the list and editor show (PLAN.md §7):
 // pictures as lens-blue chips, read text highlighted, places underlined, keys as keycaps.
+import { keyLabel } from "./keyboard";
 import type { Action, Area, Macro, Step } from "./types";
 
 export type Part = { kind: "text" | "key" | "image" | "read" | "place"; t: string };
@@ -68,11 +69,13 @@ export function sentence(m: Macro): Part[] {
   const lead: Part[] =
     t.kind !== "hotkey"
       ? [T("Always, ")]
-      : t.mode === "toggle"
-        ? [T("While "), K(t.keys), T(" is on, ")]
-        : t.mode === "hold"
-          ? [T("While you hold "), K(t.keys), T(", ")]
-          : [T("When you press "), K(t.keys), T(", ")];
+      : !t.keys.trim()
+        ? [T("Once it's on a key, ")]
+        : t.mode === "toggle"
+          ? [T("While "), K(keyLabel(t.keys)), T(" is on, ")]
+          : t.mode === "hold"
+            ? [T("While you hold "), K(keyLabel(t.keys)), T(", ")]
+            : [T("When you press "), K(keyLabel(t.keys)), T(", ")];
 
   if (m.code_manual) return [...lead, T("run code edited by hand.")];
 
@@ -98,9 +101,11 @@ export function sentence(m: Macro): Part[] {
 export function triggerLabel(m: Macro): string {
   const t = m.trigger;
   if (t.kind !== "hotkey") return "Always on";
-  if (t.mode === "toggle") return `${t.keys} starts and stops it`;
-  if (t.mode === "hold") return `Hold ${t.keys} to run it`;
-  return `${t.keys} runs it once`;
+  if (!t.keys.trim()) return "Not on a key";
+  const key = keyLabel(t.keys);
+  if (t.mode === "toggle") return `${key} starts and stops it`;
+  if (t.mode === "hold") return `Hold ${key} to run it`;
+  return `${key} runs it once`;
 }
 
 export const windowLabel = (m: Macro) => m.window?.value || "Any window";

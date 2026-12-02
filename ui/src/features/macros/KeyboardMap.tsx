@@ -1,8 +1,21 @@
 // The keyboard on the Macros page (ADR 0006), after the assignments view of Logitech's
 // keyboard software: bound keys light up, and a line runs from each to a label with its
 // macro's name, left of the board for the left letter keys and above it for the rest.
-import type { CSSProperties } from "react";
-import { BOARD_H, BOARD_W, KEYS, keyCenter, keyTop, parseHotkey, placeLabels, placeLeft, sideOf } from "./keyboard";
+// Macros are dropped on keys to bind them (ADR 0008); M1–M3 pick the G-key bank shown.
+import type { CSSProperties, PointerEvent } from "react";
+import {
+  BANK_KEYS,
+  BOARD_H,
+  BOARD_W,
+  KEYS,
+  droppable,
+  keyCenter,
+  keyTop,
+  parseHotkey,
+  placeLabels,
+  placeLeft,
+  sideOf,
+} from "./keyboard";
 import type { Macro } from "./types";
 
 const PAD = 0.45; // case around the keys
@@ -17,16 +30,25 @@ interface Props {
   hot: string | null;
   setHot: (id: string | null) => void;
   onOpen: (id: string) => void;
+  /** G-key bank shown (1–3). */
+  bank: number;
+  setBank: (bank: number) => void;
+  /** Key id a dragged macro is over. */
+  dropTarget: string | null;
+  /** Pointer went down on a bound key or label: may become a drag off the key. */
+  onGrab: (e: PointerEvent, id: string) => void;
+  onRemove: (id: string) => void;
 }
 
 const hotkeyOf = (m: Macro) => (m.trigger.kind === "hotkey" ? parseHotkey(m.trigger.keys) : null);
 
-export function KeyboardMap({ macros, running, hot, setHot, onOpen }: Props) {
-  // One callout per key; macros on the same key share it.
+export function KeyboardMap(props: Props) {
+  const { macros, running, hot, setHot, onOpen, bank, setBank, dropTarget, onGrab, onRemove } = props;
+  // One callout per key; macros on the same key share it. G-keys show the chosen bank.
   const byKey = new Map<string, Macro[]>();
   for (const m of macros) {
     const hk = hotkeyOf(m);
-    if (hk) byKey.set(hk.main, [...(byKey.get(hk.main) ?? []), m]);
+    if (hk && (hk.bank ?? bank) === bank) byKey.set(hk.main, [...(byKey.get(hk.main) ?? []), m]);
   }
   const groups = [...byKey].flatMap(([id, ms]) => {
     const c = keyCenter(id);
@@ -83,28 +105,40 @@ export function KeyboardMap({ macros, running, hot, setHot, onOpen }: Props) {
         style={{ left: `${(x / W) * 100}%`, width: `${(LABEL_W / W) * 100}%`, bottom: `${((H - y) / H) * 100}%` }}
       >
         {g.ms.slice(0, 2).map((m) => (
-          <button
-            key={m.id}
-            type="button"
-            onClick={() => onOpen(m.id)}
-            onMouseEnter={() => setHot(m.id)}
-            onMouseLeave={() => setHot(null)}
-            onFocus={() => setHot(m.id)}
-            onBlur={() => setHot(null)}
-            aria-label={`Edit ${m.name}`}
-            className={`flex min-w-0 cursor-pointer items-center gap-[0.4em] border-none bg-transparent p-0 text-left font-heading leading-tight font-bold ${
-              m.enabled ? "text-ink" : "text-muted"
-            }`}
-            style={{ fontSize: u(0.36, 11) }}
-          >
-            <span
-              aria-hidden="true"
-              className={`size-[0.7em] flex-none rounded-[2px] ${m.enabled ? "bg-lens" : "bg-off"} ${
-                running.includes(m.id) ? "live-dot" : ""
+          <div key={m.id} className="group flex min-w-0 items-center gap-[0.3em]">
+            <button
+              type="button"
+              onClick={() => onOpen(m.id)}
+              onPointerDown={(e) => onGrab(e, m.id)}
+              onMouseEnter={() => setHot(m.id)}
+              onMouseLeave={() => setHot(null)}
+              onFocus={() => setHot(m.id)}
+              onBlur={() => setHot(null)}
+              aria-label={`Edit ${m.name}`}
+              className={`flex min-w-0 cursor-pointer items-center gap-[0.4em] border-none bg-transparent p-0 text-left font-heading leading-tight font-bold ${
+                m.enabled ? "text-ink" : "text-muted"
               }`}
-            />
-            <span className={`truncate ${hot === m.id ? "underline decoration-2 underline-offset-2" : ""}`}>{m.name}</span>
-          </button>
+              style={{ fontSize: u(0.36, 11) }}
+            >
+              <span
+                aria-hidden="true"
+                className={`size-[0.7em] flex-none rounded-[2px] ${m.enabled ? "bg-lens" : "bg-off"} ${
+                  running.includes(m.id) ? "live-dot" : ""
+                }`}
+              />
+              <span className={`truncate ${hot === m.id ? "underline decoration-2 underline-offset-2" : ""}`}>{m.name}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onRemove(m.id)}
+              aria-label={`Take ${m.name} off its key`}
+              title="Take it off this key"
+              className="flex-none cursor-pointer rounded border-none bg-transparent px-[0.2em] font-ui leading-none text-muted opacity-0 group-hover:opacity-100 hover:text-ink focus-visible:opacity-100"
+              style={{ fontSize: u(0.36, 12) }}
+            >
+              ×
+            </button>
+          </div>
         ))}
         {combo && (
           <span className="truncate pl-[1.45em] font-mono leading-tight text-muted" style={{ fontSize: u(0.27, 10) }}>
@@ -137,12 +171,20 @@ export function KeyboardMap({ macros, running, hot, setHot, onOpen }: Props) {
           <div
             key={i}
             aria-hidden="true"
+            data-key={droppable(key.id) ? key.id : undefined}
             onMouseEnter={ms[0] ? () => setHot(ms[0].id) : undefined}
             onMouseLeave={ms[0] ? () => setHot(null) : undefined}
             onClick={ms[0] ? () => onOpen(ms[0].id) : undefined}
+            onPointerDown={ms[0] ? (e) => onGrab(e, ms[0].id) : undefined}
             className={`absolute box-border flex items-start justify-start rounded-[5px] border-solid font-mono leading-none ${look} ${
               isLive(ms) ? "live-dot" : ""
-            } ${key.id && hotKeys.has(key.id) ? "outline-2 outline-offset-1 outline-surface" : ""} ${ms[0] ? "cursor-pointer" : ""}`}
+            } ${
+              key.id && key.id === dropTarget
+                ? "outline-3 outline-offset-1 outline-highlight"
+                : key.id && hotKeys.has(key.id)
+                  ? "outline-2 outline-offset-1 outline-surface"
+                  : ""
+            } ${ms[0] ? "cursor-grab" : ""}`}
             style={{
               ...box(keysX + key.x + 0.05, keysY + key.y + 0.05, key.w - 0.1, key.h - 0.1),
               borderWidth: `0 0 ${u(0.09, 2)} 0`,
@@ -155,6 +197,28 @@ export function KeyboardMap({ macros, running, hot, setHot, onOpen }: Props) {
           </div>
         );
       })}
+
+      {BANK_KEYS.map((b) => (
+        <button
+          key={b.bank}
+          type="button"
+          onClick={() => setBank(b.bank)}
+          aria-pressed={bank === b.bank}
+          aria-label={`Show G-key macros of bank M${b.bank}`}
+          title={`G-keys: bank M${b.bank}`}
+          className={`absolute box-border flex cursor-pointer items-start justify-start rounded-[5px] border-0 border-solid font-mono leading-none ${
+            bank === b.bank ? "border-lens-ink bg-lens text-surface" : "border-ink/80 bg-muted/35 text-off hover:text-surface"
+          }`}
+          style={{
+            ...box(keysX + b.x + 0.05, keysY + b.y + 0.05, b.w - 0.1, b.h - 0.1),
+            borderBottomWidth: u(0.09, 2),
+            padding: `${u(0.24)} ${u(0.1)} 0`,
+            fontSize: u(0.24, 8),
+          }}
+        >
+          M{b.bank}
+        </button>
+      ))}
 
       <svg className="pointer-events-none absolute inset-0 h-full w-full" viewBox={`0 0 ${W} ${H}`} aria-hidden="true">
         <defs>
