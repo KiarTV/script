@@ -164,7 +164,7 @@ fn assigned_g_key(root: &Value, card_id: &str) -> Option<(u8, u8)> {
 /// G HUB key events → `key.down`/`key.up`, mouse buttons → `mouse.down`/`mouse.up`,
 /// delays → `wait`. Anything we can't do becomes a comment, so nothing is silently lost.
 fn luau_of(name: &str, comps: &[Value], default_delay: Option<u64>) -> String {
-    let mut out = format!("-- Imported from G HUB: {name}\n");
+    let mut out = format!("-- Imported from G HUB: {}\n", one_line(name));
     for (i, c) in comps.iter().enumerate() {
         if let Some(ms) = c["delay"]["durationMs"].as_u64() {
             let _ = writeln!(out, "wait({ms})");
@@ -194,12 +194,12 @@ fn luau_of(name: &str, comps: &[Value], default_delay: Option<u64>) -> String {
                     let _ = writeln!(out, "mouse.{}(\"right\")", dir(b));
                 }
                 other => {
-                    let n = other.unwrap_or("?");
+                    let n = one_line(other.unwrap_or("?"));
                     let _ = writeln!(out, "-- mouse button {n} {} (not supported yet)", dir(b));
                 }
             }
         } else {
-            let what = c["name"].as_str().unwrap_or("an action");
+            let what = one_line(c["name"].as_str().unwrap_or("an action"));
             let _ = writeln!(out, "-- G HUB {what} (only G HUB can do this)");
         }
         if let Some(ms) = default_delay
@@ -209,6 +209,13 @@ fn luau_of(name: &str, comps: &[Value], default_delay: Option<u64>) -> String {
         }
     }
     out
+}
+
+/// G HUB text goes into `--` comments; a line break would end the comment and run the rest.
+fn one_line(s: &str) -> String {
+    s.chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect()
 }
 
 /// HID keyboard usage → our key name. Letters and digits use G HUB's display name, which
@@ -294,6 +301,16 @@ mod tests {
 
     fn run() -> Report {
         import(SAMPLE, &HashSet::new()).unwrap()
+    }
+
+    #[test]
+    fn names_with_line_breaks_stay_inside_comments() {
+        let comps: Vec<Value> = serde_json::from_str(
+            r#"[{"name":"DPI\nmouse.down(\"left\")"},{"mouse":{"button":{"hidUsage":"5\rx()","isDown":true}}}]"#,
+        )
+        .unwrap();
+        let code = luau_of("Evil\nkey.down(\"A\")", &comps, None);
+        assert!(code.lines().all(|l| l.starts_with("--")), "{code}");
     }
 
     #[test]
