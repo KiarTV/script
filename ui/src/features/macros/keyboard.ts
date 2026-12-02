@@ -16,94 +16,108 @@ const k = (id: string | null, legend: string, x: number, y: number, w = 1, h = 1
 const row = (ids: string[], x: number, y: number): Key[] => ids.map((id, i) => k(id, id, x + i, y));
 const shown = (legends: string[], x: number, y: number): Key[] => legends.map((l, i) => k(null, l, x + i, y));
 
+/*
+ * Positions are measured from the G910 itself (key pitch = 1): its F-row groups, the
+ * shorter gap above the number row, the ISO Enter and the spaced bottom row differ from a
+ * generic board. A photo of the board, if Kiar has one locally, lines up with these
+ * numbers (see `PHOTO` in KeyboardMap.tsx).
+ */
 /** The G-keys sit left of and above the standard board, which is shifted by this much. */
-const SHIFT_X = 1.5;
-const SHIFT_Y = 1.25;
+const SHIFT_X = 1.21;
+const SHIFT_Y = 1.26;
+const NUM = 1.26; // number row, below the F-row
+const NAV = 15.34; // Ins/Del/arrows column
+const PAD_X = 18.67; // numpad
 
 /** Legend of the volume wheel, which is drawn as a roller rather than a keycap. */
 export const WHEEL = "volume";
 
 /** The case's light bar and lock LEDs, between G9 and the game mode button. */
-export const LIGHT_BAR = { x: SHIFT_X + 8.3, w: 4.8, ledsX: SHIFT_X + 13.6 };
+export const LIGHT_BAR = { x: SHIFT_X + 8.17, w: 4.78, ledsX: SHIFT_X + 13.75 };
 
-export const BOARD_W = 22.5 + SHIFT_X;
-export const BOARD_H = 6.5 + SHIFT_Y;
+export const BOARD_W = PAD_X + 4 + SHIFT_X;
+export const BOARD_H = NUM + 5 + SHIFT_Y;
+
+const numpad = (ids: string[], y: number): Key[] =>
+  row(ids, PAD_X, y).map((key) => ({ ...key, legend: key.legend.slice(3) }));
 
 const STANDARD: Key[] = [
   // Function row
   k("Esc", "Esc", 0, 0),
-  ...row(["F1", "F2", "F3", "F4"], 2, 0),
-  ...row(["F5", "F6", "F7", "F8"], 6.5, 0),
-  ...row(["F9", "F10", "F11", "F12"], 11, 0),
-  k(null, "Prt", 15.25, 0),
-  k(null, "Scr", 16.25, 0),
-  k("Pause", "Pause", 17.25, 0),
+  ...row(["F1", "F2", "F3", "F4"], 1.69, 0),
+  ...row(["F5", "F6", "F7", "F8"], 6.3, 0),
+  ...row(["F9", "F10", "F11", "F12"], 10.93, 0),
+  k(null, "Prt", NAV, 0),
+  k(null, "Scr", NAV + 1, 0),
+  k("Pause", "Pause", NAV + 2, 0),
   // Number row
-  k(null, "^", 0, 1.5),
-  ...row(["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"], 1, 1.5),
-  ...shown(["ß", "´"], 11, 1.5),
-  k("Backspace", "Back", 13, 1.5, 2),
-  k("Insert", "Ins", 15.25, 1.5),
-  k("Home", "Home", 16.25, 1.5),
-  k("PageUp", "PgUp", 17.25, 1.5),
-  k(null, "Num", 18.5, 1.5),
-  ...shown(["/", "*", "-"], 19.5, 1.5),
+  k(null, "^", 0, NUM),
+  ...row(["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"], 1, NUM),
+  ...shown(["ß", "´"], 11, NUM),
+  k("Backspace", "Back", 13, NUM, 2),
+  k("Insert", "Ins", NAV, NUM),
+  k("Home", "Home", NAV + 1, NUM),
+  k("PageUp", "PgUp", NAV + 2, NUM),
+  k(null, "Num", PAD_X, NUM),
+  ...shown(["/", "*", "-"], PAD_X + 1, NUM),
   // Top letter row
-  k("Tab", "Tab", 0, 2.5, 1.5),
-  ...row(["Q", "W", "E", "R", "T", "Z", "U", "I", "O", "P"], 1.5, 2.5),
-  ...shown(["Ü", "+"], 11.5, 2.5),
-  k("Enter", "Enter", 13.75, 2.5, 1.25, 2),
-  k("Delete", "Del", 15.25, 2.5),
-  k("End", "End", 16.25, 2.5),
-  k("PageDown", "PgDn", 17.25, 2.5),
-  ...row(["Num7", "Num8", "Num9"], 18.5, 2.5).map((key) => ({ ...key, legend: key.legend.slice(3) })),
-  k(null, "+", 21.5, 2.5, 1, 2),
+  k("Tab", "Tab", 0, NUM + 1, 1.5),
+  ...row(["Q", "W", "E", "R", "T", "Z", "U", "I", "O", "P"], 1.5, NUM + 1),
+  ...shown(["Ü", "+"], 11.5, NUM + 1),
+  k("Enter", "Enter", 13.5, NUM + 1, 1.5, 2),
+  k("Delete", "Del", NAV, NUM + 1),
+  k("End", "End", NAV + 1, NUM + 1),
+  k("PageDown", "PgDn", NAV + 2, NUM + 1),
+  ...numpad(["Num7", "Num8", "Num9"], NUM + 1),
+  k(null, "+", PAD_X + 3, NUM + 1, 1, 2),
   // Home row
-  k(null, "Caps", 0, 3.5, 1.75),
-  ...row(["A", "S", "D", "F", "G", "H", "J", "K", "L"], 1.75, 3.5),
-  ...shown(["Ö", "Ä", "#"], 10.75, 3.5),
-  ...row(["Num4", "Num5", "Num6"], 18.5, 3.5).map((key) => ({ ...key, legend: key.legend.slice(3) })),
+  k(null, "Caps", 0, NUM + 2, 1.75),
+  ...row(["A", "S", "D", "F", "G", "H", "J", "K", "L"], 1.75, NUM + 2),
+  ...shown(["Ö", "Ä", "#"], 10.75, NUM + 2),
+  ...numpad(["Num4", "Num5", "Num6"], NUM + 2),
   // Bottom letter row
-  k("Shift", "Shift", 0, 4.5, 1.25),
-  k(null, "<", 1.25, 4.5),
-  ...row(["Y", "X", "C", "V", "B", "N", "M"], 2.25, 4.5),
-  ...shown([",", ".", "-"], 9.25, 4.5),
-  k("Shift", "Shift", 12.25, 4.5, 2.75),
-  k("Up", "↑", 16.25, 4.5),
-  ...row(["Num1", "Num2", "Num3"], 18.5, 4.5).map((key) => ({ ...key, legend: key.legend.slice(3) })),
-  k(null, "Enter", 21.5, 4.5, 1, 2),
-  // Space row
-  k("Ctrl", "Ctrl", 0, 5.5, 1.25),
-  k("Win", "Win", 1.25, 5.5, 1.25),
-  k("Alt", "Alt", 2.5, 5.5, 1.25),
-  k("Space", "", 3.75, 5.5, 6.25),
-  k(null, "AltGr", 10, 5.5, 1.25),
-  k("Win", "Win", 11.25, 5.5, 1.25),
-  k(null, "Menu", 12.5, 5.5, 1.25),
-  k("Ctrl", "Ctrl", 13.75, 5.5, 1.25),
-  k("Left", "←", 15.25, 5.5),
-  k("Down", "↓", 16.25, 5.5),
-  k("Right", "→", 17.25, 5.5),
-  k("Num0", "0", 18.5, 5.5, 2),
-  k(null, ",", 20.5, 5.5),
+  k("Shift", "Shift", 0, NUM + 3, 1.25),
+  k(null, "<", 1.25, NUM + 3),
+  ...row(["Y", "X", "C", "V", "B", "N", "M"], 2.25, NUM + 3),
+  ...shown([",", ".", "-"], 9.25, NUM + 3),
+  k("Shift", "Shift", 12.25, NUM + 3, 2.75),
+  k("Up", "↑", NAV + 1, NUM + 3),
+  ...numpad(["Num1", "Num2", "Num3"], NUM + 3),
+  k(null, "Enter", PAD_X + 3, NUM + 3, 1, 2),
+  // Space row: the G910 spaces its bottom-row keys apart
+  k("Ctrl", "Ctrl", 0, NUM + 4, 1.3),
+  k("Win", "Win", 1.5, NUM + 4),
+  k("Alt", "Alt", 2.75, NUM + 4),
+  k("Space", "", 4, NUM + 4, 5.5),
+  k(null, "AltGr", 9.75, NUM + 4),
+  k("Win", "Win", 11, NUM + 4),
+  k(null, "Menu", 12.25, NUM + 4),
+  k("Ctrl", "Ctrl", 13.55, NUM + 4, 1.35),
+  k("Left", "←", NAV, NUM + 4),
+  k("Down", "↓", NAV + 1, NUM + 4),
+  k("Right", "→", NAV + 2, NUM + 4),
+  k("Num0", "0", PAD_X, NUM + 4, 2),
+  k(null, ",", PAD_X + 2, NUM + 4),
 ];
 
+const TOP = 0.23; // M-keys and G6–G9 sit a little below the media keys
+
 export const KEYS: Key[] = [
-  ...[1, 2, 3, 4, 5].map((n) => k(`G${n}`, `G${n}`, 0, SHIFT_Y + 0.5 + n)),
-  ...[6, 7, 8, 9].map((n) => k(`G${n}`, `G${n}`, SHIFT_X + n - 4, 0)),
-  k(null, "MR", 2.25, 0, 0.75),
-  // G910 extras, drawn only: game mode over Ins, backlight over PgUp, media keys over the
+  ...[1, 2, 3, 4, 5].map((n) => k(`G${n}`, `G${n}`, 0, SHIFT_Y + NUM + n - 1)),
+  ...[6, 7, 8, 9].map((n) => k(`G${n}`, `G${n}`, SHIFT_X + 1.69 + n - 6, TOP)),
+  k(null, "MR", 1.98, TOP, 0.62, 0.6),
+  // G910 extras, drawn only: game mode over Prt, backlight over Pause, media keys over the
   // numpad, mute and the volume roller beside the F-row. The light bar is part of the case.
-  k(null, "Game", SHIFT_X + 15.25, 0.1, 1, 0.8),
-  k(null, "Light", SHIFT_X + 17.25, 0.1, 1, 0.8),
-  ...["◀◀", "▶", "■", "▶▶"].map((l, i) => k(null, l, SHIFT_X + 18.5 + i, 0.1, 1, 0.8)),
-  k(null, "◁×", SHIFT_X + 19, SHIFT_Y + 0.1, 0.8, 0.8),
-  k(null, WHEEL, SHIFT_X + 20.4, SHIFT_Y + 0.25, 2.1, 0.5),
+  k(null, "Game", SHIFT_X + NAV - 0.15, 0, 1.05, 0.55),
+  k(null, "Light", SHIFT_X + NAV + 1.82, 0, 1.05, 0.55),
+  ...["◀◀", "▶", "■", "▶▶"].map((l, i) => k(null, l, SHIFT_X + 18.5 + i, 0, 1, 0.55)),
+  k(null, "◁×", SHIFT_X + 18.94, SHIFT_Y + 0.12, 1.04, 0.62),
+  k(null, WHEEL, SHIFT_X + 20.6, SHIFT_Y + 0.12, 1.8, 0.72),
   ...STANDARD.map((key) => ({ ...key, x: key.x + SHIFT_X, y: key.y + SHIFT_Y })),
 ];
 
 /** M1–M3 sit left of MR; they pick which bank of G-key macros the board shows. */
-export const BANK_KEYS = [1, 2, 3].map((bank) => ({ bank, x: (bank - 1) * 0.75, y: 0, w: 0.75, h: 1 }));
+export const BANK_KEYS = [1, 2, 3].map((bank) => ({ bank, x: (bank - 1) * 0.66, y: TOP, w: 0.62, h: 0.6 }));
 
 /*
  * G-keys reach the engine as keystrokes G HUB sends (ADR 0007). Mirrors
@@ -148,7 +162,7 @@ export function sideOf(id: string): "left" | "top" {
   const key = KEYS.find((key) => key.id === id);
   if (!key) return "top";
   const gColumn = key.x < SHIFT_X; // G1–G5
-  return gColumn || (key.y >= SHIFT_Y + 2.5 && key.x + key.w / 2 < SHIFT_X + 7) ? "left" : "top";
+  return gColumn || (key.y > SHIFT_Y + NUM + 0.5 && key.x + key.w / 2 < SHIFT_X + 7) ? "left" : "top";
 }
 
 /** Top edge of the first drawn key with this id: left callouts run along it. */

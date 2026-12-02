@@ -3,3 +3,7 @@ node_modules/
 dist/
 *.log
 src-tauri/gen/
+
+# Local-only keyboard photo (Logitech render, never committed)
+images/
+ui/src/features/macros/local/

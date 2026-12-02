@@ -24,7 +24,20 @@ const PAD = 0.45; // case around the keys
 const LABEL_W = 3.4;
 const ROW_H = 1.4;
 const GLOW = "rgba(43, 89, 255, 0.6)"; // lens blue, as in the ping keyframe
-const PALM = 1.5; // palm rest below the case
+const PALM = 1.5; // palm rest below the drawn case
+
+/*
+ * Kiar's photo of the G910, if it's on this PC (`local/` is gitignored: it's Logitech's
+ * render, so it never goes in the repo or anything shared). Without it the board is drawn.
+ * Pixel numbers are measured on that image: where key x/y 0 is, one key's width, and how
+ * far the case reaches past the keys on each side, in keys.
+ */
+const photoSrc = Object.values(
+  import.meta.glob<string>("./local/g910.png", { eager: true, query: "?url", import: "default" }),
+)[0];
+const PHOTO = photoSrc
+  ? { src: photoSrc, x0: 46.9, y0: 12.7, unit: 32.4, w: 862, h: 364, pad: { l: 1.2, t: 0.21, r: 1, b: 3.08 } }
+  : null;
 /** Shades between ink and muted, for the case and keycaps. */
 const shade = (muted: number) => `color-mix(in srgb, var(--color-muted) ${muted}%, var(--color-ink))`;
 
@@ -70,17 +83,18 @@ export function KeyboardMap(props: Props) {
   const rows = top.length ? Math.max(...topPlaced.map((p) => p.row)) + 1 : 0;
   const bandH = rows ? rows * ROW_H + 0.6 : 0.2;
   const leftW = left.length ? LABEL_W + 1.2 : 0;
-  const keysX = leftW + PAD;
-  const keysY = bandH + PAD;
+  const pad = PHOTO?.pad ?? { l: PAD, t: PAD, r: PAD, b: PAD };
+  const keysX = leftW + pad.l;
+  const keysY = bandH + pad.t;
   const leftYs = placeLeft(
     left.map((g) => keysY + g.t.y),
     ROW_H,
   );
 
-  const slabW = BOARD_W + 2 * PAD;
-  const slabH = BOARD_H + 2 * PAD;
+  const slabW = BOARD_W + pad.l + pad.r;
+  const slabH = BOARD_H + pad.t + pad.b;
   const W = Math.max(leftW + slabW, ...topPlaced.map((p) => keysX + p.x + LABEL_W));
-  const H = Math.max(bandH + slabH + PALM, ...leftYs.map((y) => y + 0.3));
+  const H = Math.max(bandH + slabH + (PHOTO ? 0 : PALM), ...leftYs.map((y) => y + 0.3));
   const box = (x: number, y: number, w: number, h: number): CSSProperties => ({
     left: `${(x / W) * 100}%`,
     top: `${(y / H) * 100}%`,
@@ -104,6 +118,14 @@ export function KeyboardMap(props: Props) {
     color: legend,
     textShadow: `0 0 ${u(0.1)} ${legend}`,
     boxShadow: glow ?? `0 ${u(0.05, 1)} ${u(0.08, 1)} rgba(0,0,0,0.65)`,
+  });
+  /** On the photo a lit key is light shining through the cap: blue, brightest at the LED. */
+  const photoLight = (glow?: string): CSSProperties => ({
+    background:
+      "radial-gradient(circle at 50% 30%, color-mix(in srgb, var(--color-lens) 55%, var(--color-surface)), var(--color-lens) 55%, var(--color-lens-ink))",
+    mixBlendMode: "screen",
+    opacity: 0.7,
+    boxShadow: glow,
   });
   const darkCap = `linear-gradient(to bottom, ${shade(50)}, ${shade(22)})`;
   const litCap = "linear-gradient(to bottom, var(--color-lens), var(--color-lens-ink))";
@@ -168,9 +190,20 @@ export function KeyboardMap(props: Props) {
 
   return (
     <div className="@container relative w-full" style={{ aspectRatio: `${W} / ${H}` }}>
-      <Case x={leftW} y={bandH} w={slabW} h={slabH} keysX={keysX} keysY={keysY} W={W} H={H} />
+      {PHOTO ? (
+        <img
+          src={PHOTO.src}
+          alt=""
+          draggable={false}
+          className="pointer-events-none absolute max-w-none drop-shadow-[0_14px_22px_rgba(15,21,32,0.35)] select-none"
+          style={box(keysX - PHOTO.x0 / PHOTO.unit, keysY - PHOTO.y0 / PHOTO.unit, PHOTO.w / PHOTO.unit, PHOTO.h / PHOTO.unit)}
+        />
+      ) : (
+        <Case x={leftW} y={bandH} w={slabW} h={slabH} keysX={keysX} keysY={keysY} W={W} H={H} />
+      )}
 
       {KEYS.map((key, i) => {
+        if (PHOTO && !key.id) return null; // the photo already shows it
         if (key.legend === WHEEL)
           return (
             <div
@@ -186,11 +219,15 @@ export function KeyboardMap(props: Props) {
           );
         const ms = (key.id && byKey.get(key.id)) || [];
         const on = isOn(ms);
-        const look =
-          ms.length === 0
+        const glow = isLive(ms) ? undefined : `0 0 ${u(0.35)} ${GLOW}`;
+        const look = PHOTO
+          ? on
+            ? photoLight(glow)
+            : {}
+          : ms.length === 0
             ? cap(darkCap, "var(--color-off)")
             : on
-              ? cap(litCap, "var(--color-surface)", isLive(ms) ? undefined : `0 0 ${u(0.35)} ${GLOW}`)
+              ? cap(litCap, "var(--color-surface)", glow)
               : cap(darkCap, "var(--color-surface)");
         return (
           <div
@@ -219,7 +256,7 @@ export function KeyboardMap(props: Props) {
               fontSize: u(0.26, 8),
             }}
           >
-            {key.legend}
+            {!PHOTO && key.legend}
           </div>
         );
       })}
@@ -234,22 +271,27 @@ export function KeyboardMap(props: Props) {
           title={`G-keys: bank M${b.bank}`}
           className="absolute box-border flex cursor-pointer items-start justify-start rounded-[4px] border-none font-mono leading-none"
           style={{
-            ...box(keysX + b.x + 0.08, keysY + b.y + 0.15, b.w - 0.16, b.h - 0.3),
+            ...box(keysX + b.x + 0.03, keysY + b.y + 0.03, b.w - 0.06, b.h - 0.06),
             ...(bank === b.bank
-              ? cap(litCap, "var(--color-surface)", `0 0 ${u(0.25)} ${GLOW}`)
-              : cap(darkCap, "var(--color-off)")),
-            padding: `${u(0.14)} ${u(0.08)} 0`,
-            fontSize: u(0.22, 8),
+              ? PHOTO
+                ? photoLight(`0 0 ${u(0.25)} ${GLOW}`)
+                : cap(litCap, "var(--color-surface)", `0 0 ${u(0.25)} ${GLOW}`)
+              : PHOTO
+                ? { background: "transparent" }
+                : cap(darkCap, "var(--color-off)")),
+            padding: `${u(0.1)} ${u(0.06)} 0`,
+            fontSize: u(0.2, 7),
           }}
         >
-          M{b.bank}
+          {!PHOTO && `M${b.bank}`}
         </button>
       ))}
 
       <svg className="pointer-events-none absolute inset-0 h-full w-full" viewBox={`0 0 ${W} ${H}`} aria-hidden="true">
         <defs>
           <clipPath id="keyboard-case">
-            <rect x={leftW} y={bandH} width={slabW} height={slabH} />
+            {/* The photo's case curves in at the sides */}
+            <rect x={leftW + (PHOTO ? 0.4 : 0)} y={bandH} width={slabW - (PHOTO ? 0.8 : 0)} height={slabH} />
           </clipPath>
         </defs>
         {[

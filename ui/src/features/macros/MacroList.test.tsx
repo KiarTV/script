@@ -37,7 +37,7 @@ test("a running macro: row with its key and tooltip, lit key with its callout, l
   expect(row.getAttribute("title")).toBe("While Ctrl+Alt+C is on, left-click every 80 ms wherever the mouse is.");
   expect(callout.textContent).toBe("Auto-click");
   expect(screen.getAllByText("Ctrl+Alt+C")).toHaveLength(2); // list + callout combo
-  expect(screen.getByText("C").dataset.state).toBe("on");
+  expect(document.querySelector<HTMLElement>('[data-key="C"]')?.dataset.state).toBe("on");
   expect(screen.queryByRole("button", { name: "Auto-click is on" })).toBeNull(); // on because it's on a key
   expect(screen.getByText("Auto-click is running.")).toBeTruthy();
 });
