@@ -32,9 +32,10 @@ const PALM = 1.5; // palm rest below the drawn case
  * Pixel numbers are measured on that image: where key x/y 0 is, one key's width, and how
  * far the case reaches past the keys on each side, in keys.
  */
-const photoSrc = Object.values(
-  import.meta.glob<string>("./local/g910.png", { eager: true, query: "?url", import: "default" }),
-)[0];
+const photos = import.meta.glob<string>("./local/g910*.png", { eager: true, query: "?url", import: "default" });
+const photoSrc = photos["./local/g910.png"];
+/** The same photo with the backlight on: a key with a macro shows its own lit cap from it. */
+const litSrc = photos["./local/g910-lit.png"];
 const PHOTO = photoSrc
   ? { src: photoSrc, x0: 46.9, y0: 12.7, unit: 32.4, w: 862, h: 364, pad: { l: 1.2, t: 0.21, r: 1, b: 3.08 } }
   : null;
@@ -119,12 +120,14 @@ export function KeyboardMap(props: Props) {
     textShadow: `0 0 ${u(0.1)} ${legend}`,
     boxShadow: glow ?? `0 ${u(0.05, 1)} ${u(0.08, 1)} rgba(0,0,0,0.65)`,
   });
-  /** On the photo a lit key is light shining through the cap: blue, brightest at the LED. */
+  /**
+   * On the photo a lit key is light shining through it: a colour-dodge blend brightens the
+   * legend and the cap's edges far more than the dark cap, like a real backlit key. A plain
+   * blue overlay would wash the cap out and hide its legend.
+   */
   const photoLight = (glow?: string): CSSProperties => ({
-    background:
-      "radial-gradient(circle at 50% 30%, color-mix(in srgb, var(--color-lens) 55%, var(--color-surface)), var(--color-lens) 55%, var(--color-lens-ink))",
-    mixBlendMode: "screen",
-    opacity: 0.7,
+    background: "color-mix(in srgb, var(--color-lens) 70%, var(--color-ink))",
+    mixBlendMode: "color-dodge",
     boxShadow: glow,
   });
   const darkCap = `linear-gradient(to bottom, ${shade(50)}, ${shade(22)})`;
@@ -219,10 +222,12 @@ export function KeyboardMap(props: Props) {
           );
         const ms = (key.id && byKey.get(key.id)) || [];
         const on = isOn(ms);
-        const glow = isLive(ms) ? undefined : `0 0 ${u(0.35)} ${GLOW}`;
+        const glow = isLive(ms) ? undefined : `0 0 ${u(PHOTO ? 0.15 : 0.35)} ${GLOW}`;
         const look = PHOTO
           ? on
-            ? photoLight(glow)
+            ? litSrc
+              ? { overflow: "hidden", boxShadow: glow }
+              : photoLight(glow)
             : {}
           : ms.length === 0
             ? cap(darkCap, "var(--color-off)")
@@ -257,6 +262,21 @@ export function KeyboardMap(props: Props) {
             }}
           >
             {!PHOTO && key.legend}
+            {PHOTO && on && litSrc && (
+              <img
+                src={litSrc}
+                alt=""
+                draggable={false}
+                className="pointer-events-none absolute max-w-none select-none"
+                style={{
+                  left: `${((keysX - PHOTO.x0 / PHOTO.unit - (keysX + key.x + 0.06)) / (key.w - 0.12)) * 100}%`,
+                  top: `${((keysY - PHOTO.y0 / PHOTO.unit - (keysY + key.y + 0.06)) / (key.h - 0.12)) * 100}%`,
+                  width: `${(PHOTO.w / PHOTO.unit / (key.w - 0.12)) * 100}%`,
+                  height: `${(PHOTO.h / PHOTO.unit / (key.h - 0.12)) * 100}%`,
+                  filter: "brightness(1.4)", // lens blue is darker than G HUB's cyan
+                }}
+              />
+            )}
           </div>
         );
       })}

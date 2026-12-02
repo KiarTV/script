@@ -38,6 +38,7 @@ photo of the G910. That image is Logitech's, so it never goes into the repo or a
 shared: Kiar's screenshot sits in `images/` and the cut-out copy in
 `ui/src/features/macros/local/`, both gitignored (`scripts/cut-g910-photo.py` makes it).
 `KeyboardMap` picks it up with `import.meta.glob` when it's there and otherwise draws the
-board. On the photo the keys are invisible hit areas; a key with a macro lights up (blue
-light blended onto the cap), a running one pulses, and M1–M3 light the bank shown. The key
+board. On the photo the keys are invisible hit areas. A key with a macro shows its own cap from
+a second screenshot with the backlight on (`g910-lit.png`, recoloured to lens blue), so it
+looks really lit; without that file a blue blend stands in. A running key pulses, and M1–M3 light the bank shown. The key
 layout was re-measured on the photo so overlays sit on the real caps.
