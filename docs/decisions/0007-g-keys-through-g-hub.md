@@ -24,7 +24,5 @@ hotkeys with its own key presses. `Pause` from anywhere except us still stops ev
 **Not chosen:** reading the G910 directly over HID++. It would compete with G HUB for the
 device while G HUB stays installed. It's worth revisiting if G HUB ever goes.
 
-**Which bank the board shows:** G HUB doesn't tell other programs which M-key is active.
-The board starts on M1 and switches when clicked; it also follows the keyboard whenever a
-G-key macro starts, because its keystroke carries the bank (plain, Ctrl, Shift). The shown
-bank's M-key is lit, and an M-key pulses while a macro of its bank runs.
+**Which bank the board shows:** the keyboard's own, read from G HUB (ADR 0010); clicking
+M1–M3 on screen also switches it. An M-key pulses while a macro of its bank runs.

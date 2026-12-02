@@ -10,6 +10,7 @@ vi.mock("./api", () => ({
     saveMacro: vi.fn(async (m: Macro) => m),
     importGhub: vi.fn(),
     ghubBacklight: vi.fn(async () => null),
+    gkeyBank: vi.fn(async () => 0),
   },
 }));
 const { api } = await import("./api");
@@ -17,7 +18,7 @@ const { api } = await import("./api");
 afterEach(() => {
   cleanup();
   vi.mocked(api.saveMacro).mockClear();
-  useMacros.setState({ macros: [], running: [], lastError: null });
+  useMacros.setState({ macros: [], running: [], lastError: null, bank: 1 });
 });
 
 const fish: Macro = { ...autoClick, id: "2", name: "Auto-fish", trigger: { kind: "hotkey", keys: "F16", mode: "toggle" } };
@@ -89,14 +90,16 @@ test("G-keys read as G4 · M1 and the board shows one bank at a time", () => {
   expect(screen.getAllByRole("button", { name: "Edit Auto-fish" })).toHaveLength(1);
 });
 
-test("a G-key macro that starts shows its bank, whose M-key pulses", () => {
+test("the board shows the bank G HUB reports, and a running bank's M-key pulses", () => {
   const m3 = { ...fish, id: "m3", name: "Bank three", trigger: { kind: "hotkey" as const, keys: "Shift+F15", mode: "toggle" as const } };
   useMacros.setState({ macros: [fish, m3] });
   render(<MacroList />);
   const m3Key = screen.getByRole("button", { name: "Show G-key macros of bank M3" });
   expect(m3Key.getAttribute("aria-pressed")).toBe("false");
-  act(() => useMacros.setState({ running: ["m3"] }));
+  act(() => useMacros.setState({ bank: 3 })); // as the "gkey-bank" event does
   expect(m3Key.getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getAllByRole("button", { name: "Edit Bank three" })).toHaveLength(2); // row + callout
+  act(() => useMacros.setState({ bank: 1, running: ["m3"] }));
   expect(m3Key.className).toContain("live-dot");
 });
 

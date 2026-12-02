@@ -10,6 +10,9 @@ export interface MacroError {
 }
 
 interface MacrosState {
+  /** G-key bank shown on the board (1–3): follows the keyboard's M-keys via G HUB (ADR 0010). */
+  bank: number;
+  setBank: (bank: number) => void;
   macros: Macro[];
   running: string[];
   openId: string | null;
@@ -51,6 +54,8 @@ const offKey = (m: Macro): Macro => ({
 export const useMacros = create<MacrosState>()((set) => ({
   macros: [],
   running: [],
+  bank: 1,
+  setBank: (bank) => set({ bank }),
   openId: null,
   lastError: null,
   traces: {},
@@ -78,7 +83,10 @@ export const useMacros = create<MacrosState>()((set) => ({
         })),
       ),
       listen<MacroEvent>("macro-notify", (e) => set({ notice: { id: e.payload.id, text: e.payload.message ?? "" } })),
+      listen<number>("gkey-bank", (e) => set({ bank: e.payload })),
     ]);
+    const bank = await api.gkeyBank().catch(() => 0);
+    if (bank) set({ bank });
     return () => offs.forEach((off) => off());
   },
 

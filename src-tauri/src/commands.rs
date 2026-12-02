@@ -258,3 +258,9 @@ pub fn ghub_backlight(app: AppHandle) -> CmdResult<Option<engine::ghub_lighting:
     };
     Ok(engine::ghub_lighting::backlight(&json))
 }
+
+/// The G910's G-key bank (1–3) as G HUB last reported it; 0 = not known yet.
+#[tauri::command]
+pub fn gkey_bank(state: State<AppState>) -> u8 {
+    state.bank.load(std::sync::atomic::Ordering::Relaxed)
+}

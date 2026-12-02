@@ -317,29 +317,19 @@ export function KeyboardMap(props: Props) {
           aria-pressed={bank === b.bank}
           aria-label={`Show G-key macros of bank M${b.bank}`}
           title={`G-keys: bank M${b.bank}`}
-          // The real keys are tiny: the hit area reaches a little past the cap.
+          // The real keys are tiny: the hit area reaches a little past the cap. The shown
+          // bank gets a thin outline; the M-keys aren't lit (the keyboard's own LEDs are).
           className={`absolute box-border flex cursor-pointer items-start justify-start rounded-[4px] border-none font-mono leading-none before:absolute before:-inset-[4px] before:content-[''] ${
             liveBanks.has(b.bank) ? "live-dot" : ""
-          } ${PHOTO && bank !== b.bank ? "bg-transparent hover:ring-2 hover:ring-surface/70" : ""}`}
+          } ${bank === b.bank ? "ring-2 ring-surface/80" : PHOTO ? "hover:ring-2 hover:ring-surface/40" : ""} ${PHOTO ? "bg-transparent" : ""}`}
           style={{
             ...box(keysX + b.x + 0.03, keysY + b.y + 0.03, b.w - 0.06, b.h - 0.06),
-            ...(bank === b.bank
-              ? PHOTO
-                ? {
-                    // The shown bank's M-key is lit, like the real one: in the backlight colour.
-                    background: baseLight ?? "var(--color-lens)",
-                    color: "var(--color-ink)",
-                    boxShadow: `0 0 ${u(0.3)} ${baseLight ?? GLOW}`,
-                  }
-                : cap(litCap, "var(--color-surface)", `0 0 ${u(0.25)} ${GLOW}`)
-              : PHOTO
-                ? {}
-                : cap(darkCap, "var(--color-off)")),
+            ...(PHOTO ? {} : cap(darkCap, bank === b.bank ? "var(--color-surface)" : "var(--color-off)")),
             padding: `${u(0.1)} ${u(0.06)} 0`,
             fontSize: u(0.2, 7),
           }}
         >
-          {(!PHOTO || bank === b.bank) && `M${b.bank}`}
+          {!PHOTO && `M${b.bank}`}
         </button>
       ))}
 

@@ -3,7 +3,10 @@ mod commands;
 
 use engine::{Backends, Engine, EngineEvent, storage::Storage};
 use serde::Serialize;
-use std::sync::{Arc, Mutex};
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicU8, Ordering},
+};
 use tauri::{
     AppHandle, Emitter, Manager, WindowEvent,
     menu::{Menu, MenuItem},
@@ -15,6 +18,8 @@ pub struct AppState {
     pub storage: Storage,
     /// The last "Capture from screen" frame, cropped from when a template is saved.
     pub frozen: Mutex<Option<image::RgbaImage>>,
+    /// The G910's G-key bank (1–3) as G HUB reports it; 0 = not known (ADR 0010).
+    pub bank: Arc<AtomicU8>,
 }
 
 #[derive(Clone, Serialize)]
@@ -67,6 +72,7 @@ pub fn run() -> tauri::Result<()> {
             commands::template_url,
             commands::import_ghub,
             commands::ghub_backlight,
+            commands::gkey_bank,
         ])
         .run(tauri::generate_context!())
 }
@@ -110,10 +116,18 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         },
     )?;
 
+    let bank = Arc::new(AtomicU8::new(0));
+    let (seen, handle) = (bank.clone(), app.clone());
+    input::watch_ghub_bank(move |b| {
+        seen.store(b, Ordering::Relaxed);
+        let _ = handle.emit("gkey-bank", b);
+    });
+
     app.manage(AppState {
         engine,
         storage,
         frozen: Mutex::default(),
+        bank,
     });
     build_tray(app)?;
     Ok(())
