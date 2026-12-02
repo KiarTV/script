@@ -37,6 +37,14 @@ const NAMED: &[(&str, u16)] = &[
     ("Right", 0x27),
     ("Down", 0x28),
     ("Pause", VK_PAUSE),
+    // For key.down/up in scripts (imported G HUB macros hold modifiers). As hotkeys these
+    // words are modifiers, so `Hotkey::parse` never looks them up here.
+    ("Ctrl", 0x11),
+    ("Shift", 0x10),
+    ("Alt", 0x12),
+    // German layout keys G HUB macros use: the extra ISO key left of Y, and Ö.
+    ("<", 0xE2),
+    ("Ö", 0xC0),
 ];
 
 /// Key name → VK code, case-insensitive. Covers keys a macro can bind or press.
@@ -183,6 +191,14 @@ mod tests {
         let h = Hotkey::parse("alt + ctrl + c").unwrap();
         assert_eq!(h.to_string(), "Ctrl+Alt+C");
         assert_eq!(h.vk, 0x43);
+    }
+
+    #[test]
+    fn modifier_and_german_keys_can_be_pressed_but_stay_modifiers_in_hotkeys() {
+        assert_eq!(vk_from_name("ctrl"), Some(0x11));
+        assert_eq!(vk_from_name("Ö"), Some(0xC0));
+        assert_eq!(Hotkey::parse("Shift+<").unwrap().to_string(), "Shift+<");
+        assert!(Hotkey::parse("Ctrl+Alt").is_err(), "still needs a main key");
     }
 
     #[test]

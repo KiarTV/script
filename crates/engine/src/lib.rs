@@ -2,6 +2,8 @@
 //! platform pieces come in through the traits in [`runner`].
 
 pub mod codegen;
+pub mod ghub;
+pub mod gkeys;
 mod host;
 pub mod hotkey;
 pub mod light;

@@ -1,7 +1,7 @@
 //! Tauri commands: thin wrappers over the engine and storage.
 use crate::AppState;
 use engine::{Macro, codegen, hotkey::Hotkey, model::Trigger};
-use tauri::State;
+use tauri::{AppHandle, Manager, State};
 
 type CmdResult<T> = Result<T, String>;
 
@@ -30,7 +30,10 @@ pub fn create_macro(state: State<AppState>, name: String) -> CmdResult<Macro> {
 /// Validates the hotkey before anything is written, then saves and re-arms.
 #[tauri::command]
 pub fn save_macro(state: State<AppState>, mut m: Macro) -> CmdResult<Macro> {
-    if let Trigger::Hotkey { keys, .. } = &m.trigger {
+    // An empty hotkey means "not on a key yet" (ADR 0008).
+    if let Trigger::Hotkey { keys, .. } = &m.trigger
+        && !keys.trim().is_empty()
+    {
         Hotkey::parse(keys).map_err(msg)?;
     }
     m.derive_permissions();
@@ -223,4 +226,19 @@ pub fn template_url(state: State<AppState>, id: String, name: String) -> CmdResu
         .map_err(msg)?;
     let img = image::open(path).map_err(msg)?.to_rgba8();
     png_data_url(&img)
+}
+
+/// Copies macros from Logitech G HUB (read-only, ADR 0008). Ones already here are skipped.
+#[tauri::command]
+pub fn import_ghub(app: AppHandle, state: State<AppState>) -> CmdResult<engine::ghub::Report> {
+    let lghub = app.path().local_data_dir().map_err(msg)?.join("LGHUB");
+    let scratch = app.path().temp_dir().map_err(msg)?.join("macro-tool-ghub");
+    let json = engine::ghub::read_settings(&lghub, &scratch).map_err(msg)?;
+    let existing = state.engine.list().into_iter().map(|m| m.id).collect();
+    let report = engine::ghub::import(&json, &existing).map_err(msg)?;
+    for m in &report.imported {
+        state.storage.save(m).map_err(msg)?;
+        state.engine.upsert(m.clone()).map_err(msg)?;
+    }
+    Ok(report)
 }

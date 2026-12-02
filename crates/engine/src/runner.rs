@@ -142,6 +142,8 @@ impl Engine {
     /// Adds or replaces a macro. A running copy is stopped, since its definition changed.
     pub fn upsert(&self, m: Macro) -> Result<()> {
         let hotkey = match &m.trigger {
+            // No key yet: allowed, it just never fires (ADR 0008: on a key = on).
+            Trigger::Hotkey { keys, .. } if keys.trim().is_empty() => None,
             Trigger::Hotkey { keys, .. } => Some(Hotkey::parse(keys)?),
             _ => None,
         };
