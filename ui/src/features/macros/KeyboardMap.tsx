@@ -1,12 +1,14 @@
 // The keyboard on the Macros page (ADR 0006), after the assignments view of Logitech's
-// keyboard software: bound keys light up, and a line runs from each to its macro's name.
+// keyboard software: bound keys light up, and a line runs from each to a label with its
+// macro's name, left of the board for the left letter keys and above it for the rest.
 import type { CSSProperties } from "react";
-import { BOARD_H, BOARD_W, KEYS, keyCenter, parseHotkey, placeLabels } from "./keyboard";
+import { BOARD_H, BOARD_W, KEYS, keyCenter, keyTop, parseHotkey, placeLabels, placeLeft, sideOf } from "./keyboard";
 import type { Macro } from "./types";
 
-const PAD = 0.4; // ink around the keys
+const PAD = 0.45; // case around the keys
 const LABEL_W = 3.4;
-const ROW_H = 1.25;
+const ROW_H = 1.4;
+const GLOW = "rgba(43, 89, 255, 0.6)"; // lens blue, as in the ping keyframe
 
 interface Props {
   macros: Macro[];
@@ -20,7 +22,7 @@ interface Props {
 const hotkeyOf = (m: Macro) => (m.trigger.kind === "hotkey" ? parseHotkey(m.trigger.keys) : null);
 
 export function KeyboardMap({ macros, running, hot, setHot, onOpen }: Props) {
-  // One callout per key; two macros on the same key share it.
+  // One callout per key; macros on the same key share it.
   const byKey = new Map<string, Macro[]>();
   for (const m of macros) {
     const hk = hotkeyOf(m);
@@ -28,43 +30,109 @@ export function KeyboardMap({ macros, running, hot, setHot, onOpen }: Props) {
   }
   const groups = [...byKey].flatMap(([id, ms]) => {
     const c = keyCenter(id);
-    return c ? [{ id, ms, c }] : [];
+    const t = keyTop(id);
+    return c && t ? [{ id, ms, c, t, side: sideOf(id) }] : [];
   });
-  const placed = placeLabels(
-    groups.map((g) => g.c.x),
+  const top = groups.filter((g) => g.side === "top");
+  const left = groups.filter((g) => g.side === "left");
+
+  const topPlaced = placeLabels(
+    top.map((g) => g.c.x),
     LABEL_W,
   );
-  const rows = groups.length ? Math.max(...placed.map((p) => p.row)) + 1 : 0;
+  const rows = top.length ? Math.max(...topPlaced.map((p) => p.row)) + 1 : 0;
+  const bandH = rows ? rows * ROW_H + 0.6 : 0.2;
+  const leftW = left.length ? LABEL_W + 1.2 : 0;
+  const keysX = leftW + PAD;
+  const keysY = bandH + PAD;
+  const leftYs = placeLeft(
+    left.map((g) => keysY + g.t.y),
+    ROW_H,
+  );
 
-  const bandH = rows * ROW_H + (rows ? 0.5 : 0);
-  const boardX = PAD;
-  const boardY = bandH + PAD;
-  const W = Math.max(BOARD_W + 2 * PAD, ...placed.map((p) => PAD + p.x + LABEL_W));
-  const H = bandH + BOARD_H + 2 * PAD;
+  const slabW = BOARD_W + 2 * PAD;
+  const slabH = BOARD_H + 2 * PAD;
+  const W = Math.max(leftW + slabW, ...topPlaced.map((p) => keysX + p.x + LABEL_W));
+  const H = Math.max(bandH + slabH, ...leftYs.map((y) => y + 0.3));
   const box = (x: number, y: number, w: number, h: number): CSSProperties => ({
     left: `${(x / W) * 100}%`,
     top: `${(y / H) * 100}%`,
     width: `${(w / W) * 100}%`,
     height: `${(h / H) * 100}%`,
   });
-  // Text sized in key units, so it scales with the board but never gets unreadable.
-  const em = (units: number, min: number) => `max(${min}px, ${((units * 100) / W).toFixed(3)}cqw)`;
+  // Sizes in key units, so everything scales with the board; text never gets unreadable.
+  const u = (units: number, min = 0) => `max(${min}px, ${((units * 100) / W).toFixed(3)}cqw)`;
 
   const hotKeys = (() => {
     const m = macros.find((x) => x.id === hot);
     const hk = m && hotkeyOf(m);
     return new Set(hk ? [hk.main, ...hk.mods] : []);
   })();
+  const isOn = (ms: Macro[]) => ms.some((m) => m.enabled);
+  const isLive = (ms: Macro[]) => ms.some((m) => running.includes(m.id));
+
+  /** A label whose underline runs from `x` at height `y`; it grows upward with its text. */
+  const label = (g: (typeof groups)[number], x: number, y: number) => {
+    const on = isOn(g.ms);
+    const only = g.ms.length === 1 ? g.ms[0] : null;
+    const combo = only?.trigger.kind === "hotkey" && hotkeyOf(only)?.mods.length ? only.trigger.keys : null;
+    return (
+      <div
+        key={g.id}
+        className={`absolute box-border flex flex-col justify-end border-b-2 pb-[0.15em] ${on ? "border-lens" : "border-muted"}`}
+        style={{ left: `${(x / W) * 100}%`, width: `${(LABEL_W / W) * 100}%`, bottom: `${((H - y) / H) * 100}%` }}
+      >
+        {g.ms.slice(0, 2).map((m) => (
+          <button
+            key={m.id}
+            type="button"
+            onClick={() => onOpen(m.id)}
+            onMouseEnter={() => setHot(m.id)}
+            onMouseLeave={() => setHot(null)}
+            onFocus={() => setHot(m.id)}
+            onBlur={() => setHot(null)}
+            aria-label={`Edit ${m.name}`}
+            className={`flex min-w-0 cursor-pointer items-center gap-[0.4em] border-none bg-transparent p-0 text-left font-heading leading-tight font-bold ${
+              m.enabled ? "text-ink" : "text-muted"
+            }`}
+            style={{ fontSize: u(0.36, 11) }}
+          >
+            <span
+              aria-hidden="true"
+              className={`size-[0.7em] flex-none rounded-[2px] ${m.enabled ? "bg-lens" : "bg-off"} ${
+                running.includes(m.id) ? "live-dot" : ""
+              }`}
+            />
+            <span className={`truncate ${hot === m.id ? "underline decoration-2 underline-offset-2" : ""}`}>{m.name}</span>
+          </button>
+        ))}
+        {combo && (
+          <span className="truncate pl-[1.45em] font-mono leading-tight text-muted" style={{ fontSize: u(0.27, 10) }}>
+            {combo}
+          </span>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div className="@container relative w-full" style={{ aspectRatio: `${W} / ${H}` }}>
-      <div className="absolute rounded-2xl bg-ink" style={box(0, bandH, BOARD_W + 2 * PAD, BOARD_H + 2 * PAD)} />
+      {/* Case and plate */}
+      <div
+        className="absolute rounded-2xl bg-ink shadow-[0_14px_32px_rgba(15,21,32,0.28)]"
+        style={box(leftW, bandH, slabW, slabH)}
+      />
+      <div className="absolute rounded-xl border border-muted/60" style={box(leftW + 0.15, bandH + 0.15, slabW - 0.3, slabH - 0.3)} />
 
       {KEYS.map((key, i) => {
         const ms = (key.id && byKey.get(key.id)) || [];
-        const on = ms.some((m) => m.enabled);
-        const live = ms.some((m) => running.includes(m.id));
-        const look = ms.length === 0 ? "border border-muted text-off" : on ? "bg-lens text-surface" : "border-2 border-off text-surface";
+        const on = isOn(ms);
+        const look =
+          ms.length === 0
+            ? "bg-muted/35 border-ink/80 text-off"
+            : on
+              ? "bg-lens border-lens-ink text-surface"
+              : "bg-muted/35 border-off text-surface ring-[1.5px] ring-off ring-inset";
         return (
           <div
             key={i}
@@ -72,73 +140,58 @@ export function KeyboardMap({ macros, running, hot, setHot, onOpen }: Props) {
             onMouseEnter={ms[0] ? () => setHot(ms[0].id) : undefined}
             onMouseLeave={ms[0] ? () => setHot(null) : undefined}
             onClick={ms[0] ? () => onOpen(ms[0].id) : undefined}
-            className={`absolute box-border flex items-center justify-center rounded-[5px] font-mono leading-none ${look} ${
-              live ? "live-dot" : ""
+            className={`absolute box-border flex items-start justify-start rounded-[5px] border-solid font-mono leading-none ${look} ${
+              isLive(ms) ? "live-dot" : ""
             } ${key.id && hotKeys.has(key.id) ? "outline-2 outline-offset-1 outline-surface" : ""} ${ms[0] ? "cursor-pointer" : ""}`}
-            style={{ ...box(boardX + key.x + 0.05, boardY + key.y + 0.05, key.w - 0.1, key.h - 0.1), fontSize: em(0.28, 8) }}
+            style={{
+              ...box(keysX + key.x + 0.05, keysY + key.y + 0.05, key.w - 0.1, key.h - 0.1),
+              borderWidth: `0 0 ${u(0.09, 2)} 0`,
+              padding: `${u(0.24)} ${u(0.14)} 0`, // clear of lines running along the row gaps
+              fontSize: u(0.26, 8),
+              boxShadow: on && !isLive(ms) ? `0 0 ${u(0.35)} ${GLOW}` : undefined,
+            }}
           >
             {key.legend}
           </div>
         );
       })}
 
-      <svg
-        className="pointer-events-none absolute inset-0 h-full w-full"
-        viewBox={`0 0 ${W} ${H}`}
-        aria-hidden="true"
-      >
-        {groups.map((g, i) => {
-          const x = boardX + g.c.x;
-          const keyTop = boardY + g.c.y - 0.35;
-          const labelBottom = bandH - placed[i].row * ROW_H - 0.15;
-          const on = g.ms.some((m) => m.enabled);
+      <svg className="pointer-events-none absolute inset-0 h-full w-full" viewBox={`0 0 ${W} ${H}`} aria-hidden="true">
+        <defs>
+          <clipPath id="keyboard-case">
+            <rect x={leftW} y={bandH} width={slabW} height={slabH} />
+          </clipPath>
+        </defs>
+        {[
+          ...top.map((g, i) => {
+            const x = keysX + g.c.x;
+            const from = bandH - topPlaced[i].row * ROW_H - 0.3;
+            return { g, pts: `${x},${from} ${x},${keysY + g.t.y + 0.15}` };
+          }),
+          ...left.map((g, i) => {
+            // Angle outside the case, then along the gap above the key's row, so the line
+            // never runs across a keycap.
+            const gap = keysY + g.t.y;
+            const dotX = keysX + g.t.x + Math.min(0.35, g.c.x - g.t.x);
+            return { g, pts: `${LABEL_W + 0.1},${leftYs[i]} ${leftW - 0.15},${gap} ${dotX},${gap}` };
+          }),
+        ].map(({ g, pts }) => {
+          const on = isOn(g.ms);
           const thick = g.ms.some((m) => m.id === hot) ? 0.09 : 0.05;
+          const [x, y] = pts.split(" ").at(-1)?.split(",").map(Number) ?? [0, 0];
           return (
             <g key={g.id}>
-              <line x1={x} y1={labelBottom} x2={x} y2={bandH} strokeWidth={thick} className={on ? "stroke-lens" : "stroke-muted"} />
-              <line x1={x} y1={bandH} x2={x} y2={keyTop} strokeWidth={thick} className={on ? "stroke-lens" : "stroke-off"} />
-              <circle cx={x} cy={keyTop} r={0.11} className={`fill-surface ${on ? "stroke-lens" : "stroke-off"}`} strokeWidth={0.04} />
+              {/* Ink halo so a line stays readable where it crosses keycaps */}
+              <polyline points={pts} fill="none" className="stroke-ink" strokeWidth={thick + 0.1} clipPath="url(#keyboard-case)" />
+              <polyline points={pts} fill="none" strokeWidth={thick} className={on ? "stroke-lens" : "stroke-off"} />
+              <circle cx={x} cy={y} r={0.12} className={`fill-surface ${on ? "stroke-lens" : "stroke-off"}`} strokeWidth={0.04} />
             </g>
           );
         })}
       </svg>
 
-      {groups.map((g, i) => {
-        const top = bandH - (placed[i].row + 1) * ROW_H;
-        const on = g.ms.some((m) => m.enabled);
-        const combo = g.ms.length === 1 && g.ms[0].trigger.kind === "hotkey" && hotkeyOf(g.ms[0])?.mods.length ? g.ms[0].trigger.keys : null;
-        return (
-          <div
-            key={g.id}
-            className={`absolute box-border flex flex-col justify-end border-b-2 ${on ? "border-lens" : "border-muted"}`}
-            style={box(PAD + g.c.x, top, LABEL_W, ROW_H - 0.15)}
-          >
-            {g.ms.slice(0, 2).map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => onOpen(m.id)}
-                onMouseEnter={() => setHot(m.id)}
-                onMouseLeave={() => setHot(null)}
-                onFocus={() => setHot(m.id)}
-                onBlur={() => setHot(null)}
-                aria-label={`Edit ${m.name}`}
-                className={`cursor-pointer truncate border-none bg-transparent p-0 text-left font-heading leading-tight font-bold ${
-                  m.enabled ? "text-ink" : "text-muted"
-                } ${hot === m.id ? "underline decoration-2 underline-offset-2" : ""}`}
-                style={{ fontSize: em(0.36, 11) }}
-              >
-                {m.name}
-              </button>
-            ))}
-            {combo && (
-              <span className="truncate font-mono leading-tight text-muted" style={{ fontSize: em(0.27, 10) }}>
-                {combo}
-              </span>
-            )}
-          </div>
-        );
-      })}
+      {top.map((g, i) => label(g, keysX + g.c.x, bandH - topPlaced[i].row * ROW_H - 0.3))}
+      {left.map((g, i) => label(g, 0.1, leftYs[i]))}
     </div>
   );
 }

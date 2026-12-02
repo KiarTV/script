@@ -5,18 +5,26 @@ and then a compact list too plain. Kiar wants it like the assignments view of Lo
 keyboard software, used daily.
 
 **Decision:**
-- Left panel: title, "Write a new macro", one dense row per macro: on/off square
-  (pulses while running), name, hotkey keycap, small switch. The full sentence is the
-  row's tooltip and stays in the editor.
-- Right: a German QWERTZ full-size keyboard (like Kiar's G910) as an ink slab. Keys bound to
-  a macro are blue (on) or outlined (off); a running macro's key pulses. A line runs from
-  each bound key to a label with the macro's name (plus the combo if it uses modifiers).
-  Hovering a row or label outlines the key and its modifiers.
+- Left panel: full height with its own scrolling, title, "Write a new macro", a search
+  box (name or hotkey), then one row per macro split by hairlines: on/off square
+  (pulses while running), name, hotkey, small switch. The full sentence is the row's
+  tooltip and stays in the editor.
+- Right: a German QWERTZ full-size keyboard (like Kiar's G910, G1–G9 included) as an ink
+  case with a plate and keycaps with depth. Keys bound to a macro glow blue (on) or are
+  outlined (off); a running macro's key pulses. G-keys are drawn but can't be bound yet
+  (the engine's hotkeys are normal keys only).
+- Callouts like Logitech's: keys in the left part of the letter rows get a label left of
+  the board, all others a label above. Each label has the same on/off square as the list,
+  the name, and the combo if it uses modifiers. Left lines angle outside the case and then
+  run along the gap above the key's row, so they don't cross keycaps; every line has an
+  ink halo where it crosses the case. Hovering a row or label outlines the key and its
+  modifiers.
 - "Stop all", the running status and errors sit above the keyboard; the side column and
   the "How to read a macro" legend are gone.
 - Only the PLAN.md §7 colours and fonts; no Logitech branding.
 
-Labels are placed right to left, each starting at its line, so they never overlap and no
+Top labels are placed right to left, each starting at its line, so they never overlap and no
 line runs through another label (`placeLabels`, tested). Labels may hang past the board's
-right edge; the drawing widens for them. Hotkeys not on the board (F13–F24) only show in
+right edge; the drawing widens for them. Left labels sit level with their key's row when
+they can, at least one row apart (`placeLeft`, tested). Hotkeys not on the board (F13–F24) only show in
 the list.

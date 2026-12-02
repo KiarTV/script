@@ -1,6 +1,7 @@
 // The keyboard on the Macros page (ADR 0006): a German QWERTZ full-size board like Kiar's
-// G910, in key units (1 = one letter key). `id` is the hotkey name the engine accepts
-// (crates/engine/src/hotkey.rs); keys without one can't be bound and are only drawn.
+// G910, G-keys included, in key units (1 = one letter key). `id` is the hotkey name the
+// engine accepts (crates/engine/src/hotkey.rs); keys without one (like the G-keys, for
+// now) can't be bound and are only drawn.
 
 export interface Key {
   id: string | null;
@@ -15,10 +16,14 @@ const k = (id: string | null, legend: string, x: number, y: number, w = 1, h = 1
 const row = (ids: string[], x: number, y: number): Key[] => ids.map((id, i) => k(id, id, x + i, y));
 const shown = (legends: string[], x: number, y: number): Key[] => legends.map((l, i) => k(null, l, x + i, y));
 
-export const BOARD_W = 22.5;
-export const BOARD_H = 6.5;
+/** The G-keys sit left of and above the standard board, which is shifted by this much. */
+const SHIFT_X = 1.5;
+const SHIFT_Y = 1.25;
 
-export const KEYS: Key[] = [
+export const BOARD_W = 22.5 + SHIFT_X;
+export const BOARD_H = 6.5 + SHIFT_Y;
+
+const STANDARD: Key[] = [
   // Function row
   k("Esc", "Esc", 0, 0),
   ...row(["F1", "F2", "F3", "F4"], 2, 0),
@@ -76,6 +81,41 @@ export const KEYS: Key[] = [
   k("Num0", "0", 18.5, 5.5, 2),
   k(null, ",", 20.5, 5.5),
 ];
+
+export const KEYS: Key[] = [
+  ...[1, 2, 3, 4, 5].map((n) => k(null, `G${n}`, 0, SHIFT_Y + 0.5 + n)),
+  ...[6, 7, 8, 9].map((n) => k(null, `G${n}`, SHIFT_X + n - 4, 0)),
+  ...STANDARD.map((key) => ({ ...key, x: key.x + SHIFT_X, y: key.y + SHIFT_Y })),
+];
+
+/**
+ * Which side a key's callout goes, like Logitech's assignments view: keys in the left
+ * part of the letter rows get a label left of the board, the rest one above it.
+ */
+export function sideOf(id: string): "left" | "top" {
+  const key = KEYS.find((key) => key.id === id);
+  return key && key.y >= SHIFT_Y + 2.5 && key.x + key.w / 2 < SHIFT_X + 7 ? "left" : "top";
+}
+
+/** Top edge of the first drawn key with this id: left callouts run along it. */
+export function keyTop(id: string): { x: number; y: number } | null {
+  const key = KEYS.find((key) => key.id === id);
+  return key ? { x: key.x, y: key.y } : null;
+}
+
+/**
+ * Heights for left-side labels: each label's underline sits level with its key's top
+ * edge (`ys`) when it can, and at least `rowH` below the one before, in key order.
+ */
+export function placeLeft(ys: number[], rowH: number): number[] {
+  const out = new Array<number>(ys.length);
+  let last = -Infinity;
+  for (const { y, i } of ys.map((y, i) => ({ y, i })).sort((a, b) => a.y - b.y || a.i - b.i)) {
+    last = Math.max(y, last + rowH);
+    out[i] = last;
+  }
+  return out;
+}
 
 const MODS: Record<string, string> = { ctrl: "Ctrl", control: "Ctrl", alt: "Alt", shift: "Shift", win: "Win" };
 

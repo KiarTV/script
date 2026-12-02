@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MacroList } from "./MacroList";
 import { useMacros } from "./store";
 import { autoClick } from "./testMacro";
@@ -29,4 +29,17 @@ test("a running macro: row with keycap and tooltip, lit key with its callout, li
   expect(screen.getByText("C").className).toContain("bg-lens");
   expect(screen.getByRole("button", { name: "Auto-click is on" }).getAttribute("aria-pressed")).toBe("true");
   expect(screen.getByText("Auto-click is running.")).toBeTruthy();
+});
+
+test("search filters the list by name or hotkey, the keyboard keeps every macro", () => {
+  useMacros.setState({ macros: [autoClick, { ...autoClick, id: "2", name: "Auto-fish", trigger: { kind: "hotkey", keys: "F6", mode: "toggle" } }] });
+  render(<MacroList />);
+  const search = screen.getByRole("searchbox", { name: "Search macros" });
+  fireEvent.change(search, { target: { value: "f6" } });
+  const list = screen.getByRole("list");
+  expect(list.textContent).toContain("Auto-fish");
+  expect(list.textContent).not.toContain("Auto-click");
+  expect(screen.getAllByRole("button", { name: "Edit Auto-click" })).toHaveLength(1); // its callout
+  fireEvent.change(search, { target: { value: "zzz" } });
+  expect(screen.getByText("No macro matches “zzz”.")).toBeTruthy();
 });
