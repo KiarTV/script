@@ -9,10 +9,11 @@ keyboard software, used daily.
   box (name or hotkey), then one row per macro split by hairlines: on/off square
   (pulses while running), name, hotkey, small switch. The full sentence is the row's
   tooltip and stays in the editor.
-- Right: a German QWERTZ full-size keyboard (like Kiar's G910, G1–G9 included) as an ink
-  case with a plate and keycaps with depth. Keys bound to a macro glow blue (on) or are
-  outlined (off); a running macro's key pulses. G-keys are drawn but can't be bound yet
-  (the engine's hotkeys are normal keys only).
+- Right: a German QWERTZ full-size keyboard drawn after Kiar's G910 (our own drawing, not
+  Logitech's art): G1–G9, M1–M3 and MR, game mode and backlight buttons, media keys, mute
+  and the volume wheel. Ink case with a plate and keycaps with depth. Keys bound to a
+  macro glow blue (on) or are outlined (off); a running macro's key pulses. G-keys bind
+  through G HUB (ADR 0007); M1–M3 switch the bank shown. The other G910 extras are drawn only.
 - Callouts like Logitech's: keys in the left part of the letter rows get a label left of
   the board, all others a label above. Each label has the same on/off square as the list,
   the name, and the combo if it uses modifiers. Left lines angle outside the case and then
@@ -26,5 +27,5 @@ keyboard software, used daily.
 Top labels are placed right to left, each starting at its line, so they never overlap and no
 line runs through another label (`placeLabels`, tested). Labels may hang past the board's
 right edge; the drawing widens for them. Left labels sit level with their key's row when
-they can, at least one row apart (`placeLeft`, tested). Hotkeys not on the board (F13–F24) only show in
+they can, at least one row apart (`placeLeft`, tested). Hotkeys not on the board (F22–F24, for example) only show in
 the list.

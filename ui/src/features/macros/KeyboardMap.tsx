@@ -8,6 +8,7 @@ import {
   BOARD_H,
   BOARD_W,
   KEYS,
+  WHEEL,
   droppable,
   keyCenter,
   keyTop,
@@ -159,6 +160,19 @@ export function KeyboardMap(props: Props) {
       <div className="absolute rounded-xl border border-muted/60" style={box(leftW + 0.15, bandH + 0.15, slabW - 0.3, slabH - 0.3)} />
 
       {KEYS.map((key, i) => {
+        if (key.legend === WHEEL)
+          return (
+            <div
+              key={i}
+              aria-hidden="true"
+              className="absolute rounded-full border border-solid border-ink/80"
+              style={{
+                ...box(keysX + key.x + 0.05, keysY + key.y + 0.05, key.w - 0.1, key.h - 0.1),
+                background:
+                  "repeating-linear-gradient(90deg, color-mix(in srgb, var(--color-muted) 55%, transparent) 0 2px, var(--color-ink) 2px 5px)",
+              }}
+            />
+          );
         const ms = (key.id && byKey.get(key.id)) || [];
         const on = isOn(ms);
         const look =

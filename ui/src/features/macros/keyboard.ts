@@ -20,6 +20,9 @@ const shown = (legends: string[], x: number, y: number): Key[] => legends.map((l
 const SHIFT_X = 1.5;
 const SHIFT_Y = 1.25;
 
+/** Legend of the volume wheel, which is drawn as a roller rather than a keycap. */
+export const WHEEL = "volume";
+
 export const BOARD_W = 22.5 + SHIFT_X;
 export const BOARD_H = 6.5 + SHIFT_Y;
 
@@ -86,8 +89,13 @@ export const KEYS: Key[] = [
   ...[1, 2, 3, 4, 5].map((n) => k(`G${n}`, `G${n}`, 0, SHIFT_Y + 0.5 + n)),
   ...[6, 7, 8, 9].map((n) => k(`G${n}`, `G${n}`, SHIFT_X + n - 4, 0)),
   k(null, "MR", 2.25, 0, 0.75),
-  // Media keys, top right like the G910's (drawn only).
-  ...["◀◀", "▶", "■", "▶▶"].map((l, i) => k(null, l, SHIFT_X + 18.5 + i, 0)),
+  // G910 top row, drawn only: game mode and backlight in the middle, media keys, mute
+  // and the volume wheel on the right.
+  k(null, "Game", SHIFT_X + 9.5, 0),
+  k(null, "Light", SHIFT_X + 10.5, 0),
+  ...["◀◀", "▶", "■", "▶▶"].map((l, i) => k(null, l, SHIFT_X + 16.75 + i * 0.75, 0, 0.75)),
+  k(null, "◁×", SHIFT_X + 20, 0, 0.75),
+  k(null, WHEEL, SHIFT_X + 21, 0.15, 1.5, 0.7),
   ...STANDARD.map((key) => ({ ...key, x: key.x + SHIFT_X, y: key.y + SHIFT_Y })),
 ];
 
