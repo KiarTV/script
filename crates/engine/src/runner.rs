@@ -35,6 +35,10 @@ pub trait Foreground: Send + Sync + 'static {
 pub trait LightingBackend: Send + Sync + 'static {
     /// `key` already passed [`crate::light::is_light_key`].
     fn set(&self, key: &str, rgb: (u8, u8, u8));
+    /// Pulses the key until `clear`. Backends that can't pulse light it steady.
+    fn pulse(&self, key: &str, rgb: (u8, u8, u8)) {
+        self.set(key, rgb);
+    }
     /// Gives the key back to its normal lighting.
     fn clear(&self, key: &str);
 }
@@ -306,6 +310,22 @@ pub fn code_of(m: &Macro) -> String {
     }
 }
 
+/// The key that pulses while `m` runs: its own light, else the key it's on (a G-key's
+/// own LED for G HUB keystrokes), in the lens blue. None if that key can't light.
+fn run_light(m: &Macro) -> Option<(String, (u8, u8, u8))> {
+    if let Some(l) = &m.light {
+        return Some((l.key.clone(), crate::light::parse_color(&l.color)?));
+    }
+    let Trigger::Hotkey { keys, .. } = &m.trigger else {
+        return None;
+    };
+    let key = match crate::gkeys::gkey_of(keys.trim()) {
+        Some((g, _)) => format!("G{g}"),
+        None => keys.rsplit('+').next()?.trim().to_owned(),
+    };
+    crate::light::is_light_key(&key).then_some((key, (0x2B, 0x59, 0xFF)))
+}
+
 fn work(inner: &Arc<Inner>, m: &Macro, flag: &Arc<StopFlag>, one_pass: bool) {
     (inner.sink)(EngineEvent::Started { id: m.id.clone() });
     let host = Arc::new(MacroHost::new(
@@ -315,10 +335,8 @@ fn work(inner: &Arc<Inner>, m: &Macro, flag: &Arc<StopFlag>, one_pass: bool) {
         one_pass,
         0,
     ));
-    if let Some(l) = &m.light
-        && let Err(e) = script::Host::light(host.as_ref(), &l.key, &l.color)
-    {
-        tracing::warn!("macro {:?} light: {e}", m.name);
+    if let Some((key, rgb)) = run_light(m) {
+        host.pulse(&key, rgb);
     }
     if let Err(e) = script::run(&code_of(m), host.clone(), script::Options { one_pass }) {
         (inner.sink)(EngineEvent::Error {

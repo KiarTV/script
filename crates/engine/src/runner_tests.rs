@@ -67,6 +67,9 @@ impl LightingBackend for FakeLighting {
     fn set(&self, key: &str, (r, g, b): (u8, u8, u8)) {
         lock(&self.0).push(format!("set {key} {r},{g},{b}"));
     }
+    fn pulse(&self, key: &str, (r, g, b): (u8, u8, u8)) {
+        lock(&self.0).push(format!("pulse {key} {r},{g},{b}"));
+    }
     fn clear(&self, key: &str) {
         lock(&self.0).push(format!("clear {key}"));
     }
@@ -447,6 +450,21 @@ fn upsert_stops_the_running_copy() {
 }
 
 #[test]
+fn without_a_light_the_key_a_macro_is_on_pulses() {
+    let on = |keys: &str| {
+        let mut m = macro_with(HotkeyMode::Toggle, None);
+        m.trigger = Trigger::Hotkey {
+            keys: keys.into(),
+            mode: HotkeyMode::Toggle,
+        };
+        run_light(&m).map(|(k, _)| k)
+    };
+    assert_eq!(on("Ctrl+F16").as_deref(), Some("G4")); // G HUB's keystroke for G4 · M2
+    assert_eq!(on("Ctrl+Alt+C").as_deref(), Some("C"));
+    assert_eq!(on(""), None);
+}
+
+#[test]
 fn macro_light_is_on_while_running_and_script_lights_are_given_back() {
     let r = rig("light");
     let mut m = macro_with(HotkeyMode::Toggle, None);
@@ -471,7 +489,7 @@ wait(60000)"
     assert_eq!(
         lock(&r.lights.0).as_slice(),
         [
-            "set G1 43,89,255",
+            "pulse G1 43,89,255",
             "set F8 255,0,0",
             "clear F8",
             "set A 0,255,0",

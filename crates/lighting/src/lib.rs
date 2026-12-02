@@ -29,6 +29,9 @@ struct Sdk {
     init: unsafe extern "C" fn(*const c_char) -> bool,
     save: unsafe extern "C" fn(i32) -> bool,
     set: unsafe extern "C" fn(i32, i32, i32, i32) -> bool,
+    /// Key, start r/g/b %, end r/g/b %, ms per pulse, forever.
+    pulse: unsafe extern "C" fn(i32, i32, i32, i32, i32, i32, i32, i32, bool) -> bool,
+    stop_key: unsafe extern "C" fn(i32) -> bool,
     restore: unsafe extern "C" fn(i32) -> bool,
     shutdown: unsafe extern "C" fn(),
 }
@@ -44,8 +47,13 @@ struct State {
 #[derive(Default)]
 pub struct Logitech(Mutex<State>);
 
-impl LightingBackend for Logitech {
-    fn set(&self, key: &str, (r, g, b): (u8, u8, u8)) {
+fn pct(c: u8) -> i32 {
+    (i32::from(c) * 100 + 127) / 255
+}
+
+impl Logitech {
+    /// Takes the key over (starting the SDK for the first one), then runs `light` on it.
+    fn take(&self, key: &str, light: impl FnOnce(&Sdk, i32) -> bool) {
         let Some(code) = key_code(key) else { return };
         let mut st = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let State { sdk, lit } = &mut *st;
@@ -60,12 +68,31 @@ impl LightingBackend for Logitech {
             }
             if lit.insert(code) {
                 (sdk.save)(code);
+            } else {
+                (sdk.stop_key)(code); // a pulse would keep overriding the new colour
             }
-            let pct = |c: u8| (i32::from(c) * 100 + 127) / 255;
-            if !(sdk.set)(code, pct(r), pct(g), pct(b)) {
+            if !light(sdk, code) {
                 tracing::debug!("Logitech LED SDK did not light {key}");
             }
         }
+    }
+}
+
+impl LightingBackend for Logitech {
+    fn set(&self, key: &str, (r, g, b): (u8, u8, u8)) {
+        // SAFETY: as in `take`.
+        self.take(key, |sdk, code| unsafe {
+            (sdk.set)(code, pct(r), pct(g), pct(b))
+        });
+    }
+
+    /// Full colour down to a fifth and back, once a second, until `clear`.
+    fn pulse(&self, key: &str, (r, g, b): (u8, u8, u8)) {
+        let (r, g, b) = (pct(r), pct(g), pct(b));
+        // SAFETY: as in `take`.
+        self.take(key, |sdk, code| unsafe {
+            (sdk.pulse)(code, r, g, b, r / 5, g / 5, b / 5, 1000, true)
+        });
     }
 
     fn clear(&self, key: &str) {
@@ -76,8 +103,9 @@ impl LightingBackend for Logitech {
         if !lit.remove(&code) {
             return;
         }
-        // SAFETY: as in `set`.
+        // SAFETY: as in `take`.
         unsafe {
+            (sdk.stop_key)(code);
             if lit.is_empty() {
                 (sdk.shutdown)();
             } else {
@@ -93,7 +121,7 @@ impl Drop for Logitech {
         if let Some(Some(sdk)) = &st.sdk
             && !st.lit.is_empty()
         {
-            // SAFETY: as in `set`.
+            // SAFETY: as in `take`.
             unsafe { (sdk.shutdown)() };
         }
     }
@@ -141,6 +169,8 @@ fn load() -> Option<Sdk> {
             init: proc(lib, c"LogiLedInitWithName")?,
             save: proc(lib, c"LogiLedSaveLightingForKey")?,
             set: proc(lib, c"LogiLedSetLightingForKeyWithKeyName")?,
+            pulse: proc(lib, c"LogiLedPulseSingleKey")?,
+            stop_key: proc(lib, c"LogiLedStopEffectsOnKey")?,
             restore: proc(lib, c"LogiLedRestoreLightingForKey")?,
             shutdown: proc(lib, c"LogiLedShutdown")?,
         }
@@ -184,6 +214,7 @@ mod tests {
             lit: HashSet::new(),
         }));
         l.set("G1", (255, 0, 0));
+        l.pulse("G2", (255, 0, 0));
         l.clear("G1");
     }
 
@@ -192,7 +223,7 @@ mod tests {
     #[ignore = "needs G HUB and a Logitech RGB keyboard"]
     fn lights_g1_on_real_hardware() {
         let l = Logitech::default();
-        l.set("G1", (0x2B, 0x59, 0xFF));
+        l.pulse("G1", (0x2B, 0x59, 0xFF));
         l.set("F8", (0xFF, 0xE1, 0x4D));
         std::thread::sleep(std::time::Duration::from_secs(3));
         l.clear("F8");

@@ -60,6 +60,13 @@ impl MacroHost {
 
     // shortcut: two macros lighting the same key share it; whichever stops first clears
     // it. Refcount per key if that ever matters.
+    /// Pulses `key` (already checked) until the run ends.
+    pub(crate) fn pulse(&self, key: &str, rgb: (u8, u8, u8)) {
+        let key = key.trim().to_ascii_uppercase();
+        self.inner.backends.lighting.pulse(&key, rgb);
+        lock(&self.lit).insert(key);
+    }
+
     pub(crate) fn clear_lights(&self) {
         let keys = std::mem::take(&mut *lock(&self.lit));
         for key in keys {

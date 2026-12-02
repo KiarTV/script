@@ -25,3 +25,9 @@ Status: accepted (2026-11-29)
 6. Key names map to SDK KeyName codes: G-keys `0xFFF1`+, Logo `0xFFFF1`, other keys use
    their scan code (`MapVirtualKeyW`), with the 0x100 extended bit for the
    navigation cluster and arrows, and Pause = `0x145`.
+7. While a macro runs, its key **pulses** (`LogiLedPulseSingleKey`: full colour down to a
+   fifth and back, once a second) until the run ends, then `LogiLedStopEffectsOnKey` and
+   the usual restore. The key is the macro's `light` if set, otherwise the key it's on: a
+   G HUB keystroke (F13–F21, see ADR 0007) pulses its own G-key LED, any other hotkey its
+   last key, in the lens blue `#2B59FF`. Script `light()` calls stay steady. The M1–M3
+   LEDs can't be driven: the SDK has no KeyName for them.
