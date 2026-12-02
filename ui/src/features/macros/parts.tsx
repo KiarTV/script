@@ -49,11 +49,14 @@ export function Switch({
   label,
   onToggle,
   small = false,
+  quiet = false,
 }: {
   on: boolean;
   label: string;
   onToggle: () => void;
   small?: boolean;
+  /** No "On"/"Off" word next to it (the button's label still says it). */
+  quiet?: boolean;
 }) {
   const track = small ? "h-[30px] w-[52px]" : "h-[34px] w-[60px]";
   const knob = small ? "size-6" : "size-7";
@@ -69,7 +72,7 @@ export function Switch({
       <span className={`relative block rounded-full ${track} ${on ? "bg-lens" : "bg-off"}`}>
         <span className={`absolute top-[3px] ${shift} ${knob} rounded-full bg-surface shadow-[0_1px_3px_rgba(15,21,32,0.3)]`} />
       </span>
-      {on ? "On" : "Off"}
+      {!quiet && (on ? "On" : "Off")}
     </button>
   );
 }

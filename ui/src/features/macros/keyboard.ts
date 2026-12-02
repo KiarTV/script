@@ -1,0 +1,133 @@
+// The keyboard on the Macros page (ADR 0006): a German QWERTZ full-size board like Kiar's
+// G910, in key units (1 = one letter key). `id` is the hotkey name the engine accepts
+// (crates/engine/src/hotkey.rs); keys without one can't be bound and are only drawn.
+
+export interface Key {
+  id: string | null;
+  legend: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+const k = (id: string | null, legend: string, x: number, y: number, w = 1, h = 1): Key => ({ id, legend, x, y, w, h });
+const row = (ids: string[], x: number, y: number): Key[] => ids.map((id, i) => k(id, id, x + i, y));
+const shown = (legends: string[], x: number, y: number): Key[] => legends.map((l, i) => k(null, l, x + i, y));
+
+export const BOARD_W = 22.5;
+export const BOARD_H = 6.5;
+
+export const KEYS: Key[] = [
+  // Function row
+  k("Esc", "Esc", 0, 0),
+  ...row(["F1", "F2", "F3", "F4"], 2, 0),
+  ...row(["F5", "F6", "F7", "F8"], 6.5, 0),
+  ...row(["F9", "F10", "F11", "F12"], 11, 0),
+  k(null, "Prt", 15.25, 0),
+  k(null, "Scr", 16.25, 0),
+  k("Pause", "Pause", 17.25, 0),
+  // Number row
+  k(null, "^", 0, 1.5),
+  ...row(["1", "2", "3", "4", "5", "6", "7", "8", "9", "0"], 1, 1.5),
+  ...shown(["ß", "´"], 11, 1.5),
+  k("Backspace", "Back", 13, 1.5, 2),
+  k("Insert", "Ins", 15.25, 1.5),
+  k("Home", "Home", 16.25, 1.5),
+  k("PageUp", "PgUp", 17.25, 1.5),
+  k(null, "Num", 18.5, 1.5),
+  ...shown(["/", "*", "-"], 19.5, 1.5),
+  // Top letter row
+  k("Tab", "Tab", 0, 2.5, 1.5),
+  ...row(["Q", "W", "E", "R", "T", "Z", "U", "I", "O", "P"], 1.5, 2.5),
+  ...shown(["Ü", "+"], 11.5, 2.5),
+  k("Enter", "Enter", 13.75, 2.5, 1.25, 2),
+  k("Delete", "Del", 15.25, 2.5),
+  k("End", "End", 16.25, 2.5),
+  k("PageDown", "PgDn", 17.25, 2.5),
+  ...row(["Num7", "Num8", "Num9"], 18.5, 2.5).map((key) => ({ ...key, legend: key.legend.slice(3) })),
+  k(null, "+", 21.5, 2.5, 1, 2),
+  // Home row
+  k(null, "Caps", 0, 3.5, 1.75),
+  ...row(["A", "S", "D", "F", "G", "H", "J", "K", "L"], 1.75, 3.5),
+  ...shown(["Ö", "Ä", "#"], 10.75, 3.5),
+  ...row(["Num4", "Num5", "Num6"], 18.5, 3.5).map((key) => ({ ...key, legend: key.legend.slice(3) })),
+  // Bottom letter row
+  k("Shift", "Shift", 0, 4.5, 1.25),
+  k(null, "<", 1.25, 4.5),
+  ...row(["Y", "X", "C", "V", "B", "N", "M"], 2.25, 4.5),
+  ...shown([",", ".", "-"], 9.25, 4.5),
+  k("Shift", "Shift", 12.25, 4.5, 2.75),
+  k("Up", "↑", 16.25, 4.5),
+  ...row(["Num1", "Num2", "Num3"], 18.5, 4.5).map((key) => ({ ...key, legend: key.legend.slice(3) })),
+  k(null, "Enter", 21.5, 4.5, 1, 2),
+  // Space row
+  k("Ctrl", "Ctrl", 0, 5.5, 1.25),
+  k("Win", "Win", 1.25, 5.5, 1.25),
+  k("Alt", "Alt", 2.5, 5.5, 1.25),
+  k("Space", "", 3.75, 5.5, 6.25),
+  k(null, "AltGr", 10, 5.5, 1.25),
+  k("Win", "Win", 11.25, 5.5, 1.25),
+  k(null, "Menu", 12.5, 5.5, 1.25),
+  k("Ctrl", "Ctrl", 13.75, 5.5, 1.25),
+  k("Left", "←", 15.25, 5.5),
+  k("Down", "↓", 16.25, 5.5),
+  k("Right", "→", 17.25, 5.5),
+  k("Num0", "0", 18.5, 5.5, 2),
+  k(null, ",", 20.5, 5.5),
+];
+
+const MODS: Record<string, string> = { ctrl: "Ctrl", control: "Ctrl", alt: "Alt", shift: "Shift", win: "Win" };
+
+/** "Ctrl+Alt+C" → main key id "C" and modifier ids, or null if the main key isn't drawn. */
+export function parseHotkey(keys: string): { main: string; mods: string[] } | null {
+  const parts = keys.split("+").map((p) => p.trim()).filter(Boolean);
+  const mods = parts.flatMap((p) => MODS[p.toLowerCase()] ?? []);
+  const main = parts.find((p) => !MODS[p.toLowerCase()]);
+  const key = main ? KEYS.find((key) => key.id?.toLowerCase() === main.toLowerCase()) : undefined;
+  return key?.id ? { main: key.id, mods } : null;
+}
+
+/** Centre of the first drawn key with this id. */
+export function keyCenter(id: string): { x: number; y: number } | null {
+  const key = KEYS.find((key) => key.id === id);
+  return key ? { x: key.x + key.w / 2, y: key.y + key.h / 2 } : null;
+}
+
+export interface Placed {
+  /** Where the callout line runs and the label starts, in key units. */
+  x: number;
+  /** 0 = the row nearest the keyboard. */
+  row: number;
+}
+
+/**
+ * Stacks callout labels above the keyboard so they don't overlap each other and no
+ * line runs through another label. Each label starts at its line (`xs`, the bound keys'
+ * centres) and is `width` wide, so labels may hang past the board's right edge.
+ *
+ * Placed right to left: a label's line is then left of every label already placed, so a
+ * row above all of them always fits and the loop ends.
+ */
+export function placeLabels(xs: number[], width: number): Placed[] {
+  const placed: Placed[] = [];
+  const out = new Array<Placed>(xs.length);
+  const order = xs.map((x, i) => ({ x, i })).sort((a, b) => b.x - a.x);
+  const inside = (v: number, from: number) => v > from + 0.01 && v < from + width;
+  for (const { x, i } of order) {
+    let row = 0;
+    while (
+      placed.some(
+        (p) =>
+          (p.row === row && x < p.x + width + 0.2 && p.x < x + width + 0.2) ||
+          (p.row < row && inside(x, p.x)) ||
+          (p.row > row && inside(p.x, x)),
+      )
+    ) {
+      row++;
+    }
+    out[i] = { x, row };
+    placed.push(out[i]);
+  }
+  return out;
+}
