@@ -25,6 +25,14 @@ export interface GhubReport {
   g_hub_keys: [string, string][];
 }
 
+/** The G910's backlight as G HUB has it set (crates/engine/src/ghub_lighting.rs). */
+export interface Backlight {
+  /** Colour of most keys, "#rrggbb"; "#000000" is off. */
+  base: string;
+  /** Keys with another colour, by key name ("A", "F6", "G1", "Logo"). */
+  keys: Record<string, string>;
+}
+
 export const api = {
   listMacros: () => invoke<Macro[]>("list_macros"),
   runningIds: () => invoke<string[]>("running_ids"),
@@ -42,6 +50,7 @@ export const api = {
     invoke<Macro>("upload_template", { id, name, bytes }),
   templateUrl: (id: string, name: string) => invoke<string>("template_url", { id, name }),
   importGhub: () => invoke<GhubReport>("import_ghub"),
+  ghubBacklight: () => invoke<Backlight | null>("ghub_backlight"),
 };
 
 export interface MacroEvent {

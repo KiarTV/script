@@ -242,3 +242,19 @@ pub fn import_ghub(app: AppHandle, state: State<AppState>) -> CmdResult<engine::
     }
     Ok(report)
 }
+
+/// The G910's backlight as G HUB has it set, so the Macros page can show the real colours.
+/// `None` when G HUB isn't there or uses an effect the page can't show.
+#[tauri::command]
+pub fn ghub_backlight(app: AppHandle) -> CmdResult<Option<engine::ghub_lighting::Backlight>> {
+    let lghub = app.path().local_data_dir().map_err(msg)?.join("LGHUB");
+    let scratch = app
+        .path()
+        .temp_dir()
+        .map_err(msg)?
+        .join("macro-tool-ghub-light");
+    let Ok(json) = engine::ghub::read_settings(&lghub, &scratch) else {
+        return Ok(None);
+    };
+    Ok(engine::ghub_lighting::backlight(&json))
+}

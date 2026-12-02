@@ -9,6 +9,7 @@ vi.mock("./api", () => ({
   api: {
     saveMacro: vi.fn(async (m: Macro) => m),
     importGhub: vi.fn(),
+    ghubBacklight: vi.fn(async () => null),
   },
 }));
 const { api } = await import("./api");

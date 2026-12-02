@@ -3,6 +3,7 @@
 
 pub mod codegen;
 pub mod ghub;
+pub mod ghub_lighting;
 pub mod gkeys;
 mod host;
 pub mod hotkey;

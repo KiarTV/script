@@ -18,6 +18,7 @@ import {
   placeLeft,
   sideOf,
 } from "./keyboard";
+import type { Backlight } from "./api";
 import type { Macro } from "./types";
 
 const PAD = 0.45; // case around the keys
@@ -34,8 +35,8 @@ const PALM = 1.5; // palm rest below the drawn case
  */
 const photos = import.meta.glob<string>("./local/g910*.png", { eager: true, query: "?url", import: "default" });
 const photoSrc = photos["./local/g910.png"];
-/** The same photo with the backlight on: a key with a macro shows its own lit cap from it. */
-const litSrc = photos["./local/g910-lit.png"];
+/** The backlight alone (lit photo minus dark, as alpha): painted in any colour over the photo. */
+const lightSrc = photos["./local/g910-light.png"];
 const PHOTO = photoSrc
   ? { src: photoSrc, x0: 46.9, y0: 12.7, unit: 32.4, w: 862, h: 364, pad: { l: 1.2, t: 0.21, r: 1, b: 3.08 } }
   : null;
@@ -57,12 +58,22 @@ interface Props {
   /** Pointer went down on a bound key or label: may become a drag off the key. */
   onGrab: (e: PointerEvent, id: string) => void;
   onRemove: (id: string) => void;
+  /** The keyboard's real colours from G HUB; null = unknown, then keys with a macro light up. */
+  backlight?: Backlight | null;
 }
 
 const hotkeyOf = (m: Macro) => (m.trigger.kind === "hotkey" ? parseHotkey(m.trigger.keys) : null);
 
 export function KeyboardMap(props: Props) {
-  const { macros, running, hot, setHot, onOpen, bank, setBank, dropTarget, onGrab, onRemove } = props;
+  const { macros, running, hot, setHot, onOpen, bank, setBank, dropTarget, onGrab, onRemove, backlight } = props;
+  // Keys lit in another colour than the base, as on the real board: G HUB's per-key colours,
+  // then the light of each running macro (engine `Macro.light`).
+  const keyLight = new Map(Object.entries(backlight?.keys ?? {}));
+  for (const m of macros) {
+    const id = m.light && KEYS.find((k) => k.id?.toLowerCase() === m.light?.key.trim().toLowerCase())?.id;
+    if (id && m.light && running.includes(m.id)) keyLight.set(id, m.light.color);
+  }
+  const baseLight = backlight && backlight.base !== "#000000" ? backlight.base : null;
   // One callout per key; macros on the same key share it. G-keys show the chosen bank.
   const byKey = new Map<string, Macro[]>();
   for (const m of macros) {
@@ -130,6 +141,26 @@ export function KeyboardMap(props: Props) {
     mixBlendMode: "color-dodge",
     boxShadow: glow,
   });
+  /** The photo's backlight in `color`, over the whole photo or (inside a key) cut to it. */
+  const lightLayer = (color: string, key?: { x: number; y: number; w: number; h: number }) => {
+    if (!PHOTO || !lightSrc) return null;
+    const img = { x: keysX - PHOTO.x0 / PHOTO.unit, y: keysY - PHOTO.y0 / PHOTO.unit, w: PHOTO.w / PHOTO.unit, h: PHOTO.h / PHOTO.unit };
+    const place: CSSProperties = key
+      ? {
+          left: `${((img.x - key.x) / key.w) * 100}%`,
+          top: `${((img.y - key.y) / key.h) * 100}%`,
+          width: `${(img.w / key.w) * 100}%`,
+          height: `${(img.h / key.h) * 100}%`,
+        }
+      : box(img.x, img.y, img.w, img.h);
+    return (
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute"
+        style={{ ...place, background: color, maskImage: `url(${lightSrc})`, maskSize: "100% 100%" }}
+      />
+    );
+  };
   const darkCap = `linear-gradient(to bottom, ${shade(50)}, ${shade(22)})`;
   const litCap = "linear-gradient(to bottom, var(--color-lens), var(--color-lens-ink))";
   const isOn = (ms: Macro[]) => ms.some((m) => m.enabled);
@@ -204,6 +235,7 @@ export function KeyboardMap(props: Props) {
       ) : (
         <Case x={leftW} y={bandH} w={slabW} h={slabH} keysX={keysX} keysY={keysY} W={W} H={H} />
       )}
+      {baseLight && lightLayer(baseLight)}
 
       {KEYS.map((key, i) => {
         if (PHOTO && !key.id) return null; // the photo already shows it
@@ -223,14 +255,17 @@ export function KeyboardMap(props: Props) {
         const ms = (key.id && byKey.get(key.id)) || [];
         const on = isOn(ms);
         const glow = isLive(ms) ? undefined : `0 0 ${u(PHOTO ? 0.15 : 0.35)} ${GLOW}`;
+        // Its own light: G HUB's colour or a running macro's; without G HUB, lens when it has a macro.
+        const own = (key.id && keyLight.get(key.id)) || (!backlight && on ? "var(--color-lens)" : null);
+        const capBox = { x: keysX + key.x + 0.06, y: keysY + key.y + 0.06, w: key.w - 0.12, h: key.h - 0.12 };
         const look = PHOTO
-          ? on
-            ? litSrc
-              ? { overflow: "hidden", boxShadow: glow }
+          ? own
+            ? lightSrc
+              ? { overflow: "hidden", boxShadow: backlight ? undefined : glow }
               : photoLight(glow)
             : {}
           : ms.length === 0
-            ? cap(darkCap, "var(--color-off)")
+            ? cap(darkCap, own ?? baseLight ?? "var(--color-off)")
             : on
               ? cap(litCap, "var(--color-surface)", glow)
               : cap(darkCap, "var(--color-surface)");
@@ -255,28 +290,14 @@ export function KeyboardMap(props: Props) {
                   : ""
             } ${ms[0] ? "cursor-grab" : ""}`}
             style={{
-              ...box(keysX + key.x + 0.06, keysY + key.y + 0.06, key.w - 0.12, key.h - 0.12),
+              ...box(capBox.x, capBox.y, capBox.w, capBox.h),
               ...look,
               padding: `${u(0.24)} ${u(0.14)} 0`, // clear of lines running along the row gaps
               fontSize: u(0.26, 8),
             }}
           >
             {!PHOTO && key.legend}
-            {PHOTO && on && litSrc && (
-              <img
-                src={litSrc}
-                alt=""
-                draggable={false}
-                className="pointer-events-none absolute max-w-none select-none"
-                style={{
-                  left: `${((keysX - PHOTO.x0 / PHOTO.unit - (keysX + key.x + 0.06)) / (key.w - 0.12)) * 100}%`,
-                  top: `${((keysY - PHOTO.y0 / PHOTO.unit - (keysY + key.y + 0.06)) / (key.h - 0.12)) * 100}%`,
-                  width: `${(PHOTO.w / PHOTO.unit / (key.w - 0.12)) * 100}%`,
-                  height: `${(PHOTO.h / PHOTO.unit / (key.h - 0.12)) * 100}%`,
-                  filter: "brightness(1.4)", // lens blue is darker than G HUB's cyan
-                }}
-              />
-            )}
+            {PHOTO && own && lightLayer(own, capBox)}
           </div>
         );
       })}

@@ -4,13 +4,13 @@
 //
 // Drag a macro onto a key to put it there; a macro on a key is on (ADR 0008). Drag it off
 // the board or use × to take it off. G HUB macros come in with "Import from G HUB".
-import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useMacros } from "./store";
 import { sentence } from "./sentence";
 import { Switch } from "./parts";
 import { KeyboardMap } from "./KeyboardMap";
 import { hotkeyFor, keyLabel } from "./keyboard";
-import type { GhubReport } from "./api";
+import { api, type Backlight, type GhubReport } from "./api";
 import type { Macro } from "./types";
 
 interface Drag {
@@ -44,6 +44,16 @@ export function MacroList() {
   const { create, stopAll, open, assignKey, unassign, importGhub } = useMacros.getState();
   const [hot, setHot] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const [backlight, setBacklight] = useState<Backlight | null>(null);
+  // The board shows the keyboard's real colours; read again on focus, after a change in G HUB.
+  useEffect(() => {
+    const load = () => {
+      api.ghubBacklight().then(setBacklight, () => setBacklight(null));
+    };
+    load();
+    window.addEventListener("focus", load);
+    return () => window.removeEventListener("focus", load);
+  }, []);
   const [bank, setBank] = useState(1);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [over, setOver] = useState<string | null>(null);
@@ -228,6 +238,7 @@ export function MacroList() {
             dropTarget={over}
             onGrab={grab("key")}
             onRemove={takeOff}
+            backlight={backlight}
           />
         </div>
         <p className="m-0 text-[13px] text-muted">

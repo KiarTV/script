@@ -220,7 +220,7 @@ fn one_line(s: &str) -> String {
 
 /// HID keyboard usage → our key name. Letters and digits use G HUB's display name, which
 /// already follows the keyboard layout (QWERTZ Y/Z).
-fn key_name(usage: u16, shown: &str) -> Option<String> {
+pub(crate) fn key_name(usage: u16, shown: &str) -> Option<String> {
     let named = match usage {
         40 => "Enter",
         41 => "Esc",

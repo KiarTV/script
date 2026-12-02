@@ -66,6 +66,7 @@ pub fn run() -> tauri::Result<()> {
             commands::upload_template,
             commands::template_url,
             commands::import_ghub,
+            commands::ghub_backlight,
         ])
         .run(tauri::generate_context!())
 }

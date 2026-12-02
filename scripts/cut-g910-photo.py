@@ -1,8 +1,8 @@
 # Makes the local-only keyboard photos for the Macros page (ADR 0006) from Kiar's G HUB
 # screenshots of the G910: one with the backlight off (1047x515) and one with it on
 # (951x451, the same render shifted). Both are cropped to the same frame; the dark one gets
-# its pure-black background cut out, the lit one is recoloured from G HUB's cyan to our
-# lens blue. Results are gitignored, like the sources, because they're Logitech's render.
+# its pure-black background cut out; the lit one becomes a light mask (lit minus dark).
+# Results are gitignored, like the sources, because they're Logitech's render.
 #   python scripts/cut-g910-photo.py images/image.png images/g910-lit.png ui/src/features/macros/local
 # The crop and the calibration in KeyboardMap.tsx (PHOTO) are measured on these screenshots;
 # different ones need both measured again.
@@ -38,9 +38,12 @@ im.save(f"{out}/g910.png")
 
 dx, dy = LIT_SHIFT
 lit = Image.open(lit_src).convert("RGB").crop((FRAME[0] - dx, FRAME[1] - dy, FRAME[2] - dx, FRAME[3] - dy))
-h, s, v = lit.convert("HSV").split()
-h = h.point(lambda x: (x + 19) % 256)  # cyan (~200°) -> lens blue #2b59ff (~227°)
-lit = Image.merge("HSV", (h, s, v)).convert("RGBA")
-lit.putalpha(mask)
-lit.save(f"{out}/g910-lit.png")
+# The light alone: how much brighter each pixel is with the backlight on. Stored as the alpha
+# of a white image, so the page can paint it in any colour (CSS mask) over the dark photo.
+lp, dp = lit.load(), im.load()
+light = Image.new("L", (W, H))
+light.putdata([min(255, max(0, max(lp[x, y]) - max(dp[x, y][:3])) * 3 // 2) for y in range(H) for x in range(W)])
+out_img = Image.new("RGBA", (W, H), (255, 255, 255, 0))
+out_img.putalpha(light)
+out_img.save(f"{out}/g910-light.png")
 print("wrote", W, "x", H)
