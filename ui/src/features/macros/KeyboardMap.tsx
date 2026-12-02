@@ -8,6 +8,7 @@ import {
   BOARD_H,
   BOARD_W,
   KEYS,
+  LIGHT_BAR,
   WHEEL,
   droppable,
   keyCenter,
@@ -23,6 +24,9 @@ const PAD = 0.45; // case around the keys
 const LABEL_W = 3.4;
 const ROW_H = 1.4;
 const GLOW = "rgba(43, 89, 255, 0.6)"; // lens blue, as in the ping keyframe
+const PALM = 1.5; // palm rest below the case
+/** Shades between ink and muted, for the case and keycaps. */
+const shade = (muted: number) => `color-mix(in srgb, var(--color-muted) ${muted}%, var(--color-ink))`;
 
 interface Props {
   macros: Macro[];
@@ -76,7 +80,7 @@ export function KeyboardMap(props: Props) {
   const slabW = BOARD_W + 2 * PAD;
   const slabH = BOARD_H + 2 * PAD;
   const W = Math.max(leftW + slabW, ...topPlaced.map((p) => keysX + p.x + LABEL_W));
-  const H = Math.max(bandH + slabH, ...leftYs.map((y) => y + 0.3));
+  const H = Math.max(bandH + slabH + PALM, ...leftYs.map((y) => y + 0.3));
   const box = (x: number, y: number, w: number, h: number): CSSProperties => ({
     left: `${(x / W) * 100}%`,
     top: `${(y / H) * 100}%`,
@@ -91,6 +95,18 @@ export function KeyboardMap(props: Props) {
     const hk = m && hotkeyOf(m);
     return new Set(hk ? [hk.main, ...hk.mods] : []);
   })();
+  /**
+   * A sculpted keycap: light catching the top edge, a darker front lip, backlit legend.
+   * Shading sits in the background so the running pulse (a box-shadow) doesn't erase it.
+   */
+  const cap = (face: string, legend: string, glow?: string): CSSProperties => ({
+    background: `linear-gradient(to bottom, rgba(255,255,255,0.16) 0 1px, transparent 1px), linear-gradient(to top, rgba(0,0,0,0.42) 0 ${u(0.1, 2)}, transparent ${u(0.1, 2)}), ${face}`,
+    color: legend,
+    textShadow: `0 0 ${u(0.1)} ${legend}`,
+    boxShadow: glow ?? `0 ${u(0.05, 1)} ${u(0.08, 1)} rgba(0,0,0,0.65)`,
+  });
+  const darkCap = `linear-gradient(to bottom, ${shade(50)}, ${shade(22)})`;
+  const litCap = "linear-gradient(to bottom, var(--color-lens), var(--color-lens-ink))";
   const isOn = (ms: Macro[]) => ms.some((m) => m.enabled);
   const isLive = (ms: Macro[]) => ms.some((m) => running.includes(m.id));
 
@@ -152,12 +168,7 @@ export function KeyboardMap(props: Props) {
 
   return (
     <div className="@container relative w-full" style={{ aspectRatio: `${W} / ${H}` }}>
-      {/* Case and plate */}
-      <div
-        className="absolute rounded-2xl bg-ink shadow-[0_14px_32px_rgba(15,21,32,0.28)]"
-        style={box(leftW, bandH, slabW, slabH)}
-      />
-      <div className="absolute rounded-xl border border-muted/60" style={box(leftW + 0.15, bandH + 0.15, slabW - 0.3, slabH - 0.3)} />
+      <Case x={leftW} y={bandH} w={slabW} h={slabH} keysX={keysX} keysY={keysY} W={W} H={H} />
 
       {KEYS.map((key, i) => {
         if (key.legend === WHEEL)
@@ -165,11 +176,11 @@ export function KeyboardMap(props: Props) {
             <div
               key={i}
               aria-hidden="true"
-              className="absolute rounded-full border border-solid border-ink/80"
+              className="absolute rounded-full"
               style={{
-                ...box(keysX + key.x + 0.05, keysY + key.y + 0.05, key.w - 0.1, key.h - 0.1),
-                background:
-                  "repeating-linear-gradient(90deg, color-mix(in srgb, var(--color-muted) 55%, transparent) 0 2px, var(--color-ink) 2px 5px)",
+                ...box(keysX + key.x, keysY + key.y, key.w, key.h),
+                background: `linear-gradient(to bottom, rgba(255,255,255,0.18), transparent 45%, rgba(0,0,0,0.5)), repeating-linear-gradient(90deg, ${shade(60)} 0 2px, var(--color-ink) 2px 5px)`,
+                boxShadow: "inset 0 0 0 1px var(--color-ink), 0 1px 2px rgba(0,0,0,0.65)",
               }}
             />
           );
@@ -177,21 +188,23 @@ export function KeyboardMap(props: Props) {
         const on = isOn(ms);
         const look =
           ms.length === 0
-            ? "bg-muted/35 border-ink/80 text-off"
+            ? cap(darkCap, "var(--color-off)")
             : on
-              ? "bg-lens border-lens-ink text-surface"
-              : "bg-muted/35 border-off text-surface ring-[1.5px] ring-off ring-inset";
+              ? cap(litCap, "var(--color-surface)", isLive(ms) ? undefined : `0 0 ${u(0.35)} ${GLOW}`)
+              : cap(darkCap, "var(--color-surface)");
         return (
           <div
             key={i}
             aria-hidden="true"
             data-key={droppable(key.id) ? key.id : undefined}
+            data-state={ms.length ? (on ? "on" : "off") : undefined}
             onMouseEnter={ms[0] ? () => setHot(ms[0].id) : undefined}
             onMouseLeave={ms[0] ? () => setHot(null) : undefined}
             onClick={ms[0] ? () => onOpen(ms[0].id) : undefined}
             onPointerDown={ms[0] ? (e) => onGrab(e, ms[0].id) : undefined}
-            className={`absolute box-border flex items-start justify-start rounded-[5px] border-solid font-mono leading-none ${look} ${
-              isLive(ms) ? "live-dot" : ""
+            className={`absolute box-border flex items-start justify-start rounded-[5px] font-mono leading-none ${
+              ms.length && !on ? "ring-[1.5px] ring-off ring-inset" : ""
+            } ${isLive(ms) ? "live-dot" : ""
             } ${
               key.id && key.id === dropTarget
                 ? "outline-3 outline-offset-1 outline-highlight"
@@ -200,11 +213,10 @@ export function KeyboardMap(props: Props) {
                   : ""
             } ${ms[0] ? "cursor-grab" : ""}`}
             style={{
-              ...box(keysX + key.x + 0.05, keysY + key.y + 0.05, key.w - 0.1, key.h - 0.1),
-              borderWidth: `0 0 ${u(0.09, 2)} 0`,
+              ...box(keysX + key.x + 0.06, keysY + key.y + 0.06, key.w - 0.12, key.h - 0.12),
+              ...look,
               padding: `${u(0.24)} ${u(0.14)} 0`, // clear of lines running along the row gaps
               fontSize: u(0.26, 8),
-              boxShadow: on && !isLive(ms) ? `0 0 ${u(0.35)} ${GLOW}` : undefined,
             }}
           >
             {key.legend}
@@ -220,14 +232,14 @@ export function KeyboardMap(props: Props) {
           aria-pressed={bank === b.bank}
           aria-label={`Show G-key macros of bank M${b.bank}`}
           title={`G-keys: bank M${b.bank}`}
-          className={`absolute box-border flex cursor-pointer items-start justify-start rounded-[5px] border-0 border-solid font-mono leading-none ${
-            bank === b.bank ? "border-lens-ink bg-lens text-surface" : "border-ink/80 bg-muted/35 text-off hover:text-surface"
-          }`}
+          className="absolute box-border flex cursor-pointer items-start justify-start rounded-[4px] border-none font-mono leading-none"
           style={{
-            ...box(keysX + b.x + 0.05, keysY + b.y + 0.05, b.w - 0.1, b.h - 0.1),
-            borderBottomWidth: u(0.09, 2),
-            padding: `${u(0.24)} ${u(0.1)} 0`,
-            fontSize: u(0.24, 8),
+            ...box(keysX + b.x + 0.08, keysY + b.y + 0.15, b.w - 0.16, b.h - 0.3),
+            ...(bank === b.bank
+              ? cap(litCap, "var(--color-surface)", `0 0 ${u(0.25)} ${GLOW}`)
+              : cap(darkCap, "var(--color-off)")),
+            padding: `${u(0.14)} ${u(0.08)} 0`,
+            fontSize: u(0.22, 8),
           }}
         >
           M{b.bank}
@@ -271,5 +283,65 @@ export function KeyboardMap(props: Props) {
       {top.map((g, i) => label(g, keysX + g.c.x, bandH - topPlaced[i].row * ROW_H - 0.3))}
       {left.map((g, i) => label(g, 0.1, leftYs[i]))}
     </div>
+  );
+}
+
+interface CaseProps {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  keysX: number;
+  keysY: number;
+  W: number;
+  H: number;
+}
+
+/**
+ * The G910's body, drawn by us: palm rest, case with a raised back deck holding the light
+ * bar and lock LEDs, and the plate the keys float over. Same units as the keys.
+ */
+function Case({ x, y, w, h, keysX, keysY, W, H }: CaseProps) {
+  const deckH = keysY - y + 1.15; // down to just above the F-row
+  const palmTop = y + h - 0.3;
+  const palm = `M ${x + 0.5} ${palmTop} H ${x + w - 0.5} L ${x + w - 1.3} ${palmTop + PALM - 0.35} Q ${x + w - 1.4} ${palmTop + PALM} ${x + w - 1.9} ${palmTop + PALM} H ${x + 1.9} Q ${x + 1.4} ${palmTop + PALM} ${x + 1.3} ${palmTop + PALM - 0.35} Z`;
+  const stop = (offset: string, color: string) => <stop offset={offset} style={{ stopColor: color }} />;
+  return (
+    <svg
+      className="pointer-events-none absolute inset-0 h-full w-full drop-shadow-[0_14px_22px_rgba(15,21,32,0.35)]"
+      viewBox={`0 0 ${W} ${H}`}
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id="case-body" x1="0" y1="0" x2="0" y2="1">
+          {stop("0", shade(34))}
+          {stop("0.08", shade(16))}
+          {stop("1", "var(--color-ink)")}
+        </linearGradient>
+        <linearGradient id="case-deck" x1="0" y1="0" x2="0" y2="1">
+          {stop("0", shade(40))}
+          {stop("1", shade(14))}
+        </linearGradient>
+        <linearGradient id="case-palm" x1="0" y1="0" x2="0" y2="1">
+          {stop("0", shade(8))}
+          {stop("0.25", shade(26))}
+          {stop("1", "var(--color-ink)")}
+        </linearGradient>
+        <filter id="light-glow" x="-20%" y="-300%" width="140%" height="700%">
+          <feGaussianBlur stdDeviation="0.12" />
+        </filter>
+      </defs>
+      <path d={palm} fill="url(#case-palm)" />
+      <rect x={x + w * 0.2} y={palmTop + 0.35} width={2.2} height={0.35} rx={0.08} style={{ fill: shade(6) }} />
+      <rect x={x} y={y} width={w} height={h} rx={0.55} fill="url(#case-body)" strokeWidth={0.04} style={{ stroke: "rgba(255,255,255,0.1)" }} />
+      <rect x={x + 0.04} y={y + 0.04} width={w - 0.08} height={deckH} rx={0.5} fill="url(#case-deck)" />
+      <line x1={x + 0.4} x2={x + w - 0.4} y1={y + 0.06} y2={y + 0.06} strokeWidth={0.03} style={{ stroke: "rgba(255,255,255,0.22)" }} />
+      <rect x={x + 0.18} y={y + deckH + 0.1} width={w - 0.36} height={h - deckH - 0.28} rx={0.3} style={{ fill: shade(10) }} />
+      <rect x={keysX + LIGHT_BAR.x} y={y + 0.12} width={LIGHT_BAR.w} height={0.2} rx={0.08} className="fill-lens" filter="url(#light-glow)" />
+      <rect x={keysX + LIGHT_BAR.x + 0.1} y={y + 0.16} width={LIGHT_BAR.w - 0.2} height={0.1} rx={0.05} style={{ fill: "color-mix(in srgb, var(--color-lens) 45%, var(--color-surface))" }} />
+      {[0, 1, 2].map((i) => (
+        <circle key={i} cx={keysX + LIGHT_BAR.ledsX} cy={keysY + 0.25 + i * 0.25} r={0.05} className="fill-lens" />
+      ))}
+    </svg>
   );
 }

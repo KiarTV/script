@@ -11,7 +11,10 @@ keyboard software, used daily.
   tooltip and stays in the editor.
 - Right: a German QWERTZ full-size keyboard drawn after Kiar's G910 (our own drawing, not
   Logitech's art): G1–G9, M1–M3 and MR, game mode and backlight buttons, media keys, mute
-  and the volume wheel. Ink case with a plate and keycaps with depth. Keys bound to a
+  and the volume wheel, placed as on the real board. Drawn to look like the hardware:
+  sculpted, backlit keycaps, a case with a raised back deck, light bar and lock LEDs, and
+  the palm rest. Kiar asked for G HUB's photo-like render; we can't use Logitech's image,
+  so we draw it in CSS/SVG from the §7 colours. Keys bound to a
   macro glow blue (on) or are outlined (off); a running macro's key pulses. G-keys bind
   through G HUB (ADR 0007); M1–M3 switch the bank shown. The other G910 extras are drawn only.
 - Callouts like Logitech's: keys in the left part of the letter rows get a label left of

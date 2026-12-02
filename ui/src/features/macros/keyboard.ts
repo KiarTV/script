@@ -23,6 +23,9 @@ const SHIFT_Y = 1.25;
 /** Legend of the volume wheel, which is drawn as a roller rather than a keycap. */
 export const WHEEL = "volume";
 
+/** The case's light bar and lock LEDs, between G9 and the game mode button. */
+export const LIGHT_BAR = { x: SHIFT_X + 8.3, w: 4.8, ledsX: SHIFT_X + 13.6 };
+
 export const BOARD_W = 22.5 + SHIFT_X;
 export const BOARD_H = 6.5 + SHIFT_Y;
 
@@ -89,13 +92,13 @@ export const KEYS: Key[] = [
   ...[1, 2, 3, 4, 5].map((n) => k(`G${n}`, `G${n}`, 0, SHIFT_Y + 0.5 + n)),
   ...[6, 7, 8, 9].map((n) => k(`G${n}`, `G${n}`, SHIFT_X + n - 4, 0)),
   k(null, "MR", 2.25, 0, 0.75),
-  // G910 top row, drawn only: game mode and backlight in the middle, media keys, mute
-  // and the volume wheel on the right.
-  k(null, "Game", SHIFT_X + 9.5, 0),
-  k(null, "Light", SHIFT_X + 10.5, 0),
-  ...["◀◀", "▶", "■", "▶▶"].map((l, i) => k(null, l, SHIFT_X + 16.75 + i * 0.75, 0, 0.75)),
-  k(null, "◁×", SHIFT_X + 20, 0, 0.75),
-  k(null, WHEEL, SHIFT_X + 21, 0.15, 1.5, 0.7),
+  // G910 extras, drawn only: game mode over Ins, backlight over PgUp, media keys over the
+  // numpad, mute and the volume roller beside the F-row. The light bar is part of the case.
+  k(null, "Game", SHIFT_X + 15.25, 0.1, 1, 0.8),
+  k(null, "Light", SHIFT_X + 17.25, 0.1, 1, 0.8),
+  ...["◀◀", "▶", "■", "▶▶"].map((l, i) => k(null, l, SHIFT_X + 18.5 + i, 0.1, 1, 0.8)),
+  k(null, "◁×", SHIFT_X + 19, SHIFT_Y + 0.1, 0.8, 0.8),
+  k(null, WHEEL, SHIFT_X + 20.4, SHIFT_Y + 0.25, 2.1, 0.5),
   ...STANDARD.map((key) => ({ ...key, x: key.x + SHIFT_X, y: key.y + SHIFT_Y })),
 ];
 
