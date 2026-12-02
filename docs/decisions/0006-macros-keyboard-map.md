@@ -36,7 +36,9 @@ the list.
 **Photo of the board (local only).** Kiar wants the board to look exactly like G HUB's
 photo of the G910. That image is Logitech's, so it never goes into the repo or anything
 shared: Kiar's screenshot sits in `images/` and the cut-out copy in
-`ui/src/features/macros/local/`, both gitignored (`scripts/cut-g910-photo.py` makes it).
+`ui/src/features/macros/local/`, both gitignored. `scripts/cut-g910-photo.py` makes it, using Kiar's own hand cut-out
+for the outline (cleaner than an automatic cut: the case's shadows are as black as the
+background).
 `KeyboardMap` picks it up with `import.meta.glob` when it's there and otherwise draws the
 board. On the photo the keys are invisible hit areas. The backlight is drawn from a second
 screenshot with it on: lit minus dark gives the light alone (`g910-light.png`), which is

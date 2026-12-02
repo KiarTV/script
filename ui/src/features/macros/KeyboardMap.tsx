@@ -38,7 +38,7 @@ const photoSrc = photos["./local/g910.png"];
 /** The backlight alone (lit photo minus dark, as alpha): painted in any colour over the photo. */
 const lightSrc = photos["./local/g910-light.png"];
 const PHOTO = photoSrc
-  ? { src: photoSrc, x0: 46.9, y0: 12.7, unit: 32.4, w: 862, h: 364, pad: { l: 1.2, t: 0.21, r: 1, b: 3.08 } }
+  ? { src: photoSrc, x0: 38.9, y0: 69.7, unit: 32.4, w: 846, h: 416, pad: { l: 1.2, t: 0.21, r: 1, b: 3.08 } }
   : null;
 /** Shades between ink and muted, for the case and keycaps. */
 const shade = (muted: number) => `color-mix(in srgb, var(--color-muted) ${muted}%, var(--color-ink))`;
