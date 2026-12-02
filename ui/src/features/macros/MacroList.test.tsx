@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MacroList } from "./MacroList";
 import { useMacros } from "./store";
 import { autoClick } from "./testMacro";
@@ -87,6 +87,17 @@ test("G-keys read as G4 · M1 and the board shows one bank at a time", () => {
   expect(screen.getAllByRole("button", { name: "Edit Auto-fish" })).toHaveLength(2); // row + callout
   fireEvent.click(screen.getByRole("button", { name: "Show G-key macros of bank M2" }));
   expect(screen.getAllByRole("button", { name: "Edit Auto-fish" })).toHaveLength(1);
+});
+
+test("a G-key macro that starts shows its bank, whose M-key pulses", () => {
+  const m3 = { ...fish, id: "m3", name: "Bank three", trigger: { kind: "hotkey" as const, keys: "Shift+F15", mode: "toggle" as const } };
+  useMacros.setState({ macros: [fish, m3] });
+  render(<MacroList />);
+  const m3Key = screen.getByRole("button", { name: "Show G-key macros of bank M3" });
+  expect(m3Key.getAttribute("aria-pressed")).toBe("false");
+  act(() => useMacros.setState({ running: ["m3"] }));
+  expect(m3Key.getAttribute("aria-pressed")).toBe("true");
+  expect(m3Key.className).toContain("live-dot");
 });
 
 test("import shows what came over and which keystrokes to set in G HUB", async () => {

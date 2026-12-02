@@ -9,7 +9,7 @@ import { useMacros } from "./store";
 import { sentence } from "./sentence";
 import { Switch } from "./parts";
 import { KeyboardMap } from "./KeyboardMap";
-import { hotkeyFor, keyLabel } from "./keyboard";
+import { gkeyOf, hotkeyFor, keyLabel } from "./keyboard";
 import { api, type Backlight, type GhubReport } from "./api";
 import type { Macro } from "./types";
 
@@ -55,6 +55,15 @@ export function MacroList() {
     return () => window.removeEventListener("focus", load);
   }, []);
   const [bank, setBank] = useState(1);
+  // Follow the keyboard: G HUB doesn't say which bank is active, but a G-key macro that
+  // starts does (its keystroke carries the bank), so show that bank.
+  const [seenRunning, setSeenRunning] = useState(running);
+  if (seenRunning !== running) {
+    setSeenRunning(running);
+    const started = macros.find((m) => running.includes(m.id) && !seenRunning.includes(m.id) && m.trigger.kind === "hotkey" && gkeyOf(m.trigger.keys));
+    const g = started?.trigger.kind === "hotkey" ? gkeyOf(started.trigger.keys) : null;
+    if (g) setBank(g.bank);
+  }
   const [drag, setDrag] = useState<Drag | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
