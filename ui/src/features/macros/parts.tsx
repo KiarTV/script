@@ -73,7 +73,3 @@ export function Switch({
     </button>
   );
 }
-
-export function Chip({ children }: { children: React.ReactNode }) {
-  return <span className="rounded-full bg-chip px-2.5 py-[3px]">{children}</span>;
-}

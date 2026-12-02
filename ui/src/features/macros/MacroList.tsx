@@ -1,7 +1,8 @@
-// List view from docs/design/macros-studio-mockup.html.
+// List view from docs/design/macros-studio-mockup.html, compacted to one row per macro
+// (ADR 0006): the full sentence is in the editor and the row's tooltip.
 import { useMacros } from "./store";
 import { sentence, stepCount, triggerLabel, windowLabel } from "./sentence";
-import { Chip, Sentence, Switch } from "./parts";
+import { Switch } from "./parts";
 import type { Macro } from "./types";
 
 export function MacroList() {
@@ -19,12 +20,9 @@ export function MacroList() {
 
   return (
     <main className="mx-auto box-border flex w-full max-w-[1440px] flex-1 flex-wrap items-start gap-8 px-10 pt-8 pb-9">
-      <section aria-label="Your macros" className="flex min-w-0 flex-[999_1_600px] flex-col gap-[18px]">
-        <header className="flex flex-wrap items-end justify-between gap-4">
-          <div className="flex flex-col gap-1.5">
-            <h1 className="m-0 font-heading text-[44px] leading-none font-extrabold tracking-[-0.02em]">Macros</h1>
-            <p className="m-0 text-base text-muted">Click a macro to open it in the editor.</p>
-          </div>
+      <section aria-label="Your macros" className="flex min-w-0 flex-[999_1_600px] flex-col gap-4">
+        <header className="flex flex-wrap items-center justify-between gap-4">
+          <h1 className="m-0 font-heading text-[28px] leading-none font-extrabold tracking-[-0.02em]">Macros</h1>
           <button
             type="button"
             onClick={() => void create()}
@@ -37,12 +35,14 @@ export function MacroList() {
         {macros.length === 0 ? (
           <div className="rounded-2xl border-2 border-dashed border-off bg-surface px-[22px] py-10 text-center">
             <p className="m-0 font-heading text-[23px] font-semibold">No macros yet.</p>
-            <p className="m-0 mt-2 text-[15px] text-muted">
-              Write one and it shows up here as a sentence you can read.
-            </p>
+            <p className="m-0 mt-2 text-[15px] text-muted">Write one and it shows up here.</p>
           </div>
         ) : (
-          macros.map((m) => <MacroCard key={m.id} m={m} isRunning={running.includes(m.id)} />)
+          <ul className="m-0 list-none divide-y divide-border overflow-hidden rounded-2xl border-2 border-border bg-surface p-0">
+            {macros.map((m) => (
+              <MacroRow key={m.id} m={m} isRunning={running.includes(m.id)} />
+            ))}
+          </ul>
         )}
       </section>
 
@@ -63,7 +63,6 @@ export function MacroList() {
             {macros.find((m) => m.id === lastError.id)?.name ?? "A macro"} stopped: {lastError.message}
           </p>
         )}
-        <Legend />
         <p className="m-0 text-[13px] text-muted">
           Macros in online games can break the game's rules and get accounts banned.
         </p>
@@ -72,60 +71,29 @@ export function MacroList() {
   );
 }
 
-function MacroCard({ m, isRunning }: { m: Macro; isRunning: boolean }) {
+function MacroRow({ m, isRunning }: { m: Macro; isRunning: boolean }) {
   const { open, setEnabled } = useMacros.getState();
   return (
-    <article className="flex flex-col gap-3 rounded-2xl border-2 border-border bg-surface px-[22px] py-[18px]">
-      <div className="flex items-start gap-5">
-        <button
-          type="button"
-          onClick={() => open(m.id)}
-          aria-label={`Edit ${m.name}`}
-          className={`min-w-0 flex-1 cursor-pointer border-none bg-transparent p-0 text-left font-heading text-[23px] leading-[1.55] font-semibold ${m.enabled ? "text-ink" : "text-muted"}`}
-        >
-          <Sentence parts={sentence(m)} />
-        </button>
-        <Switch on={m.enabled} label={m.name} onToggle={() => void setEnabled(m.id, !m.enabled)} />
-      </div>
-      <div className="flex flex-wrap items-center gap-2.5 text-[13px] text-muted">
-        {isRunning && (
-          <span className="inline-flex items-center gap-2 font-bold text-lens-ink">
-            <span className="live-dot size-2 rounded-full bg-lens" />
-            Running
-          </span>
-        )}
-        <Chip>{windowLabel(m)}</Chip>
-        <Chip>{triggerLabel(m)}</Chip>
-        <Chip>{stepCount(m)}</Chip>
-      </div>
-    </article>
-  );
-}
-
-function Legend() {
-  return (
-    <div className="flex flex-col gap-3 rounded-2xl border border-border bg-surface p-[18px] text-sm">
-      <h2 className="m-0 font-heading text-[17px] font-bold">How to read a macro</h2>
-      <div className="flex items-center gap-2.5">
-        <span className="rounded-full border-2 border-lens bg-lens-soft px-2.5 py-px font-mono text-[13px] text-lens-ink">
-          picture
+    <li className="flex items-center gap-4 pr-[18px] hover:bg-ground">
+      <button
+        type="button"
+        onClick={() => open(m.id)}
+        aria-label={`Edit ${m.name}`}
+        title={sentence(m)
+          .map((p) => p.t)
+          .join("")}
+        className="flex min-h-[60px] min-w-0 flex-1 cursor-pointer flex-col justify-center gap-0.5 border-none bg-transparent py-2.5 pl-[18px] text-left font-ui"
+      >
+        <span className={`flex items-center gap-2 text-[15px] font-bold ${m.enabled ? "text-ink" : "text-muted"}`}>
+          <span className={`size-2 flex-none rounded-full ${isRunning ? "live-dot bg-lens" : "bg-transparent"}`} />
+          <span className="truncate">{m.name}</span>
+          {isRunning && <span className="text-xs text-lens-ink">Running</span>}
         </span>
-        a picture it looks for
-      </div>
-      <div className="flex items-center gap-2.5">
-        <mark className="rounded bg-highlight px-1.5 font-bold text-ink">text</mark>
-        text it reads off the screen
-      </div>
-      <div className="flex items-center gap-2.5">
-        <span className="font-bold underline decoration-ink decoration-dotted decoration-2 underline-offset-[5px]">
-          place
+        <span className="truncate pl-4 text-[13px] text-muted">
+          {[triggerLabel(m), windowLabel(m), stepCount(m)].join(" · ")}
         </span>
-        where on screen it looks
-      </div>
-      <div className="flex items-center gap-2.5">
-        <kbd className="rounded-[5px] border-2 border-b-[3px] border-ink px-1.5 py-px font-mono text-[13px]">Key</kbd>a
-        key you press
-      </div>
-    </div>
+      </button>
+      <Switch small on={m.enabled} label={m.name} onToggle={() => void setEnabled(m.id, !m.enabled)} />
+    </li>
   );
 }
