@@ -133,7 +133,7 @@ export function MacroEditor({ saved }: { saved: Macro }) {
             className="field-sizing-content min-w-[4ch] rounded-[6px] border-[1.5px] border-transparent bg-transparent px-1 font-heading text-[30px] font-bold tracking-[-0.02em] text-ink hover:border-border focus:border-ink"
           />
           <span className="rounded-full bg-chip px-2.5 py-1 text-[13px] text-muted">{triggerLabel(draft)}</span>
-          <div className="ml-auto flex flex-wrap items-center gap-2.5">
+          <div className="flex w-full flex-wrap items-center justify-end gap-2.5">
             {/* Hotkey macros are on while they sit on a key (ADR 0008); only the rest switch. */}
             {saved.trigger.kind !== "hotkey" && (
               <Switch small on={saved.enabled} label={saved.name} onToggle={() => void setEnabled(saved.id, !saved.enabled)} />
