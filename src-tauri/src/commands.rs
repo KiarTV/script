@@ -51,15 +51,31 @@ pub fn put_macro(
     assets: Vec<(String, Vec<u8>)>,
 ) -> CmdResult<Macro> {
     for (name, bytes) in &assets {
-        let img = image::load_from_memory(bytes)
-            .map_err(|e| format!("picture {name}: {e}"))?
-            .to_rgba8();
-        state
-            .storage
-            .save_template(&m.id, name, &img)
+        // Kept byte for byte, so its sha256 here matches the one in the cloud.
+        if image::guess_format(bytes).ok() != Some(image::ImageFormat::Png) {
+            return Err(format!("picture {name} is not a PNG"));
+        }
+        image::load_from_memory(bytes).map_err(|e| format!("picture {name}: {e}"))?;
+        let path = engine::storage::template_path(&state.storage.assets_dir(), &m.id, name)
             .map_err(msg)?;
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(msg)?;
+        }
+        std::fs::write(path, bytes).map_err(msg)?;
     }
     save_macro(state, m)
+}
+
+/// A picture's file as it is on disk, for sync to hash and upload.
+#[tauri::command]
+pub fn template_bytes(
+    state: State<AppState>,
+    id: String,
+    name: String,
+) -> CmdResult<tauri::ipc::Response> {
+    let path = engine::storage::template_path(&state.storage.assets_dir(), &id, &png_name(&name))
+        .map_err(msg)?;
+    Ok(tauri::ipc::Response::new(std::fs::read(path).map_err(msg)?))
 }
 
 #[tauri::command]

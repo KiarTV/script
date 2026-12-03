@@ -51,6 +51,8 @@ export const api = {
   uploadTemplate: (id: string, name: string, bytes: number[]) =>
     invoke<Macro>("upload_template", { id, name, bytes }),
   templateUrl: (id: string, name: string) => invoke<string>("template_url", { id, name }),
+  /** A picture file's bytes as stored (sync hashes these). */
+  templateBytes: (id: string, name: string) => invoke<ArrayBuffer>("template_bytes", { id, name }),
   importGhub: () => invoke<GhubReport>("import_ghub"),
   ghubBacklight: () => invoke<Backlight | null>("ghub_backlight"),
   /** G HUB sends our hotkey on every G-key with a macro (ADR 0011): [keys set, backup folder]. */

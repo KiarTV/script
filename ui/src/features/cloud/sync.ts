@@ -63,8 +63,7 @@ async function snapshot(m: Macro): Promise<Snapshot> {
   const shas: Record<string, string> = {};
   const bytes: Record<string, Uint8Array<ArrayBuffer>> = {};
   for (const name of m.assets) {
-    const url = await api.templateUrl(m.id, name);
-    const b = Uint8Array.from(atob(url.slice(url.indexOf(",") + 1)), (c) => c.charCodeAt(0));
+    const b = new Uint8Array(await api.templateBytes(m.id, name)); // the file as is: no decode/encode
     bytes[name] = b;
     shas[name] = await sha256(b);
   }

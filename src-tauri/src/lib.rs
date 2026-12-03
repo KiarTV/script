@@ -71,6 +71,7 @@ pub fn run() -> tauri::Result<()> {
             commands::save_template,
             commands::upload_template,
             commands::template_url,
+            commands::template_bytes,
             commands::import_ghub,
             commands::set_ghub_gkeys,
             commands::ghub_backlight,
