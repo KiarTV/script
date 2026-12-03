@@ -3,6 +3,7 @@ import { ErrorNote, InfoNote, Page, Section, field, outlineBtn, primaryBtn } fro
 import { useMacros } from "../macros/store";
 import { useAccount } from "../account/store";
 import { useAdmin, type SharingMode } from "./store";
+import { errText } from "../cloud/client";
 
 /** Admins: send macros, approve people, choose who can send. Others who may send: only the first. */
 export function Admin() {
@@ -46,7 +47,7 @@ function Send() {
       setResult({ ok: true, text: `Sent ${picked.name} (version ${v}) to ${n}. It waits in their Inbox until they install it.` });
       setTo([]);
     } catch (e) {
-      setResult({ ok: false, text: e instanceof Error ? e.message : String(e) });
+      setResult({ ok: false, text: errText(e) });
     }
     setBusy(false);
   };

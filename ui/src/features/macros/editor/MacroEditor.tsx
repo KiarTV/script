@@ -122,7 +122,7 @@ export function MacroEditor({ saved }: { saved: Macro }) {
 
       <section
         aria-label={`Edit ${draft.name}`}
-        className="box-border flex min-w-0 flex-[999_1_640px] flex-col gap-5 px-9 pt-5 pb-9"
+        className="box-border flex min-w-0 flex-[999_1_640px] flex-col gap-5 pt-5 pr-8 pb-9 pl-9"
       >
         <div data-tauri-drag-region className="flex flex-wrap items-center gap-3">
           <input

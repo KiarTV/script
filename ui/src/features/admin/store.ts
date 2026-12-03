@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { supabase } from "../cloud/client";
+import { errText, supabase } from "../cloud/client";
 import { syncNow } from "../cloud/sync";
 import type { Role } from "../account/store";
 
@@ -54,7 +54,7 @@ export const useAdmin = create<AdminState>((set) => ({
         error: null,
       });
     } catch (e) {
-      set({ error: e instanceof Error ? e.message : String(e) });
+      set({ error: errText(e) });
     }
   },
 

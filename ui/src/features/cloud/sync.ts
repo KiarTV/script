@@ -3,7 +3,7 @@
 // in the cloud. Nothing is ever lost: versions are never changed, so a push on top of
 // someone else's push leaves theirs as the previous version.
 import { create } from "zustand";
-import { supabase } from "./client";
+import { errText, supabase } from "./client";
 import type { Database, Json } from "./database.types";
 import { api } from "../macros/api";
 import { useMacros } from "../macros/store";
@@ -153,13 +153,13 @@ async function run(userId: string) {
         if (now) base.set(id, now);
         else base.delete(id);
       } catch (e) {
-        errors.push(`${m?.name ?? id}: ${e instanceof Error ? e.message : String(e)}`);
+        errors.push(`${m?.name ?? id}: ${errText(e)}`);
       }
     }
     localStorage.setItem(baseKey, JSON.stringify(Object.fromEntries(base)));
     if (changedHere) await useMacros.getState().load();
   } catch (e) {
-    errors.push(e instanceof Error ? e.message : String(e));
+    errors.push(errText(e));
   }
   useSync.setState({ syncing: false, at: Date.now(), error: errors.length ? errors.join("\n") : null });
 }

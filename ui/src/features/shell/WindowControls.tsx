@@ -14,7 +14,8 @@ const btn = "flex size-11 flex-none cursor-pointer items-center justify-center r
 
 export function WindowControls() {
   return (
-    <div role="group" aria-label="Window" className="group flex items-center">
+    // -mr-3: the × sits 20px from the right edge, as from the top (headers pad 32px, pt-5).
+    <div role="group" aria-label="Window" className="group -mr-3 flex items-center">
       {/* Hidden until a held hover (0.45s) or focus; they fold away at once when you leave. */}
       <div className="flex w-0 overflow-hidden opacity-0 transition-[width,opacity] duration-150 group-focus-within:w-[88px] group-focus-within:opacity-100 group-hover:w-[88px] group-hover:opacity-100 group-hover:delay-[450ms]">
         <button type="button" aria-label="Minimize" title="Minimize" onClick={() => void getCurrentWindow().minimize()} className={`${btn} text-muted hover:bg-ground hover:text-ink`}>
