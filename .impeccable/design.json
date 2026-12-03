@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-03T23:05:40.026907+00:00",
+  "generatedAt": "2026-12-03T23:20:06Z",
   "title": "Design System: Macro tool",
   "extensions": {
     "colorMeta": {
@@ -459,7 +459,7 @@
       },
       {
         "name": "The Whole Pixel Rule",
-        "body": "Silkscreen is set only at 16, 32 or 48px, weight 400, no letter spacing, font smoothing off (`.font-pixel`). Any other size smears the pixel grid.",
+        "body": "Silkscreen is set only at 8 (drawn keycaps and callout chips on a small board), 16, 32 or 48px, weight 400, no letter spacing, font smoothing off (`.font-pixel`). Any other size smears the pixel grid.",
         "section": "typography"
       },
       {
@@ -475,7 +475,7 @@
     ],
     "dos": [
       "Do say state in words (\"Running\", \"On · F6\", \"Nothing is running\"), not only with a mark.",
-      "Do set Silkscreen at 16, 32 or 48px only, for keys, read text and page titles.",
+      "Do set Silkscreen at 8 (keycaps only), 16, 32 or 48px only, for keys, read text and page titles.",
       "Do build settings-style pages with `Page` + `Section`: 240px label column, hairlines.",
       "Do mark the one current or live thing with a reversed plate (ink on paper, white on the rail).",
       "Do keep controls at least 44px and the 3px hot pink focus ring (offset 2px).",
