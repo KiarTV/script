@@ -1,11 +1,9 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import "@fontsource/schibsted-grotesk/600.css";
-import "@fontsource/schibsted-grotesk/700.css";
-import "@fontsource/schibsted-grotesk/800.css";
-import "@fontsource/atkinson-hyperlegible/400.css";
-import "@fontsource/atkinson-hyperlegible/700.css";
-import "@fontsource/fragment-mono/400.css";
+import "@fontsource-variable/geist";
+import "@fontsource-variable/geist-mono";
+import "@fontsource/silkscreen/latin-400.css";
+import "@fontsource/silkscreen/latin-ext-400.css";
 import "./styles.css";
 import { App } from "./App";
 

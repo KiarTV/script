@@ -1,13 +1,7 @@
 import { useEffect, useState } from "react";
-import { outlineBtn } from "../macros/parts";
+import { ErrorNote, InfoNote, Page, Section, field, outlineBtn, primaryBtn } from "../macros/parts";
 import { useAccount } from "./store";
 import { syncNow, useSync } from "../cloud/sync";
-
-const card = "box-border flex w-full flex-col gap-4 rounded-2xl border border-border bg-surface p-6";
-const field =
-  "min-h-11 rounded-[10px] border-2 border-border bg-surface px-3 font-ui text-[15px] text-ink outline-none focus:border-lens";
-const primaryBtn =
-  "min-h-11 cursor-pointer rounded-[10px] border-none bg-lens px-[18px] font-ui text-[15px] font-bold whitespace-nowrap text-surface disabled:cursor-default disabled:bg-off";
 
 export function Account() {
   const { email, role, refresh } = useAccount();
@@ -18,10 +12,9 @@ export function Account() {
   }, [refresh]);
 
   return (
-    <main className="mx-auto box-border flex w-full max-w-[560px] flex-col gap-6 px-8 pt-6 pb-8">
-      <h1 className="m-0 font-heading text-[28px] leading-none font-extrabold tracking-[-0.02em]">Account</h1>
+    <Page title="Account">
       {email ? <SignedIn email={email} pending={role === "pending"} /> : <SignIn />}
-    </main>
+    </Page>
   );
 }
 
@@ -45,14 +38,13 @@ function SignIn() {
   const check = submit(() => verify(sentTo ?? "", code.trim()));
 
   return (
-    <section aria-label="Sign in" className={card}>
-      <p className="m-0 text-[15px] text-muted">
-        Sign in to keep your macros on all your PCs and to get macros friends share with you. No password: we email
-        you a 6-digit code.
-      </p>
+    <Section
+      title="Sign in"
+      hint="Keep your macros on all your PCs and get macros friends send you. No password: we email you a 6-digit code."
+    >
       {sentTo === null ? (
-        <form onSubmit={(e) => void send(e)} className="flex flex-col gap-3">
-          <label className="flex flex-col gap-1.5 text-sm font-bold">
+        <form onSubmit={(e) => void send(e)} className="flex w-full max-w-[400px] flex-col gap-3">
+          <label className="flex flex-col gap-1.5 text-sm font-semibold">
             Email
             <input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} className={field} />
           </label>
@@ -61,8 +53,8 @@ function SignIn() {
           </button>
         </form>
       ) : (
-        <form onSubmit={(e) => void check(e)} className="flex flex-col gap-3">
-          <label className="flex flex-col gap-1.5 text-sm font-bold">
+        <form onSubmit={(e) => void check(e)} className="flex w-full max-w-[400px] flex-col gap-3">
+          <label className="flex flex-col gap-1.5 text-sm font-semibold">
             Code sent to {sentTo}
             <input
               inputMode="numeric"
@@ -70,7 +62,7 @@ function SignIn() {
               required
               value={code}
               onChange={(e) => setCode(e.target.value)}
-              className={`${field} font-mono tracking-[0.3em]`}
+              className={`${field} font-pixel text-[16px] tracking-[0.25em]`}
             />
           </label>
           <button type="submit" disabled={busy || code.trim().length < 6} className={primaryBtn}>
@@ -81,12 +73,8 @@ function SignIn() {
           </button>
         </form>
       )}
-      {error && (
-        <p role="alert" className="m-0 rounded-xl bg-lens-soft px-4 py-3 text-sm font-bold text-lens-ink">
-          {error}
-        </p>
-      )}
-    </section>
+      {error && <ErrorNote>{error}</ErrorNote>}
+    </Section>
   );
 }
 
@@ -94,40 +82,34 @@ function SignedIn({ email, pending }: { email: string; pending: boolean }) {
   const { devices, deviceId, signOut, error } = useAccount();
   return (
     <>
-      <section aria-label="Signed in" className={card}>
-        <p className="m-0 text-[15px]">
-          Signed in as <b>{email}</b>
-        </p>
+      <Section title="Signed in" hint={email}>
         {pending && (
-          <p className="m-0 rounded-xl bg-lens-soft px-4 py-3 text-sm font-bold text-lens-ink">
+          <InfoNote>
             Waiting for approval. An admin has to let your account in before you can sync or get shared macros.
-          </p>
+          </InfoNote>
         )}
-        {error && (
-          <p role="alert" className="m-0 rounded-xl bg-lens-soft px-4 py-3 text-sm font-bold text-lens-ink">
-            {error}
-          </p>
-        )}
+        {error && <ErrorNote>{error}</ErrorNote>}
         {!pending && <SyncStatus />}
-        <button type="button" onClick={() => void signOut()} className={`${outlineBtn} self-start`}>
+        <button type="button" onClick={() => void signOut()} className={outlineBtn}>
           Sign out
         </button>
-      </section>
+      </Section>
       {!pending && devices.length > 0 && (
-        <section aria-label="Your PCs" className={card}>
-          <h2 className="m-0 font-heading text-lg font-extrabold">Your PCs</h2>
-          <ul className="m-0 flex list-none flex-col divide-y divide-border p-0">
+        <Section title="Your PCs" hint="Every PC signed in to this account. Your macros sync between them.">
+          <ul className="m-0 flex w-full list-none flex-col divide-y divide-border border-y border-border p-0">
             {devices.map((d) => (
-              <li key={d.id} className="flex min-h-11 items-center justify-between gap-3 text-[15px]">
-                <span className="font-bold">
+              <li key={d.id} className="flex min-h-12 items-center justify-between gap-3 text-[15px]">
+                <span className="font-semibold">
                   {d.name}
                   {d.id === deviceId && <span className="ml-2 text-sm font-normal text-muted">this PC</span>}
                 </span>
-                <span className="text-sm text-muted">{new Date(d.last_seen).toLocaleDateString()}</span>
+                <span className="text-sm text-muted tabular-nums">
+                  Last seen {new Date(d.last_seen).toLocaleDateString()}
+                </span>
               </li>
             ))}
           </ul>
-        </section>
+        </Section>
       )}
     </>
   );
@@ -136,7 +118,7 @@ function SignedIn({ email, pending }: { email: string; pending: boolean }) {
 function SyncStatus() {
   const { syncing, at, error } = useSync();
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex w-full flex-col gap-2">
       <div className="flex flex-wrap items-center gap-3">
         <p className="m-0 flex-1 text-[15px] text-muted">
           Your macros sync to all your PCs.{" "}
@@ -146,11 +128,7 @@ function SyncStatus() {
           Sync now
         </button>
       </div>
-      {error && (
-        <p role="alert" className="m-0 rounded-xl bg-lens-soft px-4 py-3 text-sm font-bold whitespace-pre-line text-lens-ink">
-          Some macros didn't sync: {error}
-        </p>
-      )}
+      {error && <ErrorNote>Some macros didn't sync: {error}</ErrorNote>}
     </div>
   );
 }

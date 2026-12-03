@@ -19,6 +19,12 @@ interface MacrosState {
   lastError: MacroError | null;
   /** What the last Test run saw, per macro ("found x.png (94% similar)"). */
   traces: Record<string, string[]>;
+  /**
+   * Macros that started or stopped since you last looked at their row, and when: the row
+   * stays flagged until you point at it.
+   */
+  changed: Record<string, { running: boolean; at: number }>;
+  seen: (id: string) => void;
   /** Last `notify(text)` from a script. */
   notice: { id: string; text: string } | null;
   load: () => Promise<void>;
@@ -59,6 +65,12 @@ export const useMacros = create<MacrosState>()((set) => ({
   openId: null,
   lastError: null,
   traces: {},
+  changed: {},
+  seen: (id) =>
+    set((s) => {
+      if (!(id in s.changed)) return s;
+      return { changed: Object.fromEntries(Object.entries(s.changed).filter(([k]) => k !== id)) };
+    }),
   notice: null,
 
   load: async () => {
@@ -69,9 +81,17 @@ export const useMacros = create<MacrosState>()((set) => ({
   listen: async () => {
     const offs = await Promise.all([
       listen<MacroEvent>("macro-started", (e) =>
-        set((s) => ({ running: s.running.includes(e.payload.id) ? s.running : [...s.running, e.payload.id] })),
+        set((s) => ({
+          running: s.running.includes(e.payload.id) ? s.running : [...s.running, e.payload.id],
+          changed: { ...s.changed, [e.payload.id]: { running: true, at: Date.now() } },
+        })),
       ),
-      listen<MacroEvent>("macro-stopped", (e) => set((s) => ({ running: s.running.filter((id) => id !== e.payload.id) }))),
+      listen<MacroEvent>("macro-stopped", (e) =>
+        set((s) => ({
+          running: s.running.filter((id) => id !== e.payload.id),
+          changed: { ...s.changed, [e.payload.id]: { running: false, at: Date.now() } },
+        })),
+      ),
       listen<MacroEvent>("macro-error", (e) =>
         set({
           lastError: { id: e.payload.id, message: e.payload.message ?? "Something went wrong.", line: e.payload.line },

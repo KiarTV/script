@@ -28,7 +28,7 @@ test("import shows what came over and which keystrokes to set in G HUB", async (
     name: "Import from G HUB",
   });
   expect(dialog.textContent).toContain("1 macro imported, 1 of them already on their G-key.");
-  expect(dialog.textContent).toContain("G4 · M1 → F16");
+  expect(dialog.textContent).toContain("G4 · M1 sends F16");
   expect(dialog.textContent).toContain("Password: it looks like it types a password");
   expect(useMacros.getState().macros.map((m) => m.name)).toEqual(["Auto-fish"]);
 });

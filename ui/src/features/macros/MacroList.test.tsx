@@ -17,7 +17,7 @@ const { api } = await import("./api");
 afterEach(() => {
   cleanup();
   vi.mocked(api.saveMacro).mockClear();
-  useMacros.setState({ macros: [], running: [], lastError: null, bank: 1 });
+  useMacros.setState({ macros: [], running: [], lastError: null, bank: 1, changed: {} });
 });
 
 const fish: Macro = { ...autoClick, id: "2", name: "Auto-fish", trigger: { kind: "hotkey", keys: "F16", mode: "toggle" } };
@@ -26,20 +26,19 @@ const fish: Macro = { ...autoClick, id: "2", name: "Auto-fish", trigger: { kind:
 test("empty list shows the empty state", () => {
   render(<MacroList />);
   expect(screen.getByText(/No macros yet/)).toBeTruthy();
-  expect(screen.getByText("Nothing is running.")).toBeTruthy();
 });
 
 test("a running macro: row with its key and tooltip, lit key with its callout, live state", () => {
   useMacros.setState({ macros: [autoClick], running: ["1"] });
   render(<MacroList />);
   const [row, callout] = screen.getAllByRole("button", { name: "Edit Auto-click" });
-  expect(row.textContent).toBe("Auto-click");
+  expect(row.textContent).toBe("Auto-clickWhile Ctrl+Alt+C is on, left-click every 80 ms wherever the mouse is.");
   expect(row.getAttribute("title")).toBe("While Ctrl+Alt+C is on, left-click every 80 ms wherever the mouse is.");
   expect(callout.textContent).toBe("Auto-click");
   expect(screen.getAllByText("Ctrl+Alt+C")).toHaveLength(2); // list + callout combo
   expect(document.querySelector<HTMLElement>('[data-key="C"]')?.dataset.state).toBe("on");
   expect(screen.queryByRole("button", { name: "Auto-click is on" })).toBeNull(); // on because it's on a key
-  expect(screen.getByText("Auto-click is running.")).toBeTruthy();
+  expect(screen.getByText("Running")).toBeTruthy();
 });
 
 test("search filters the list by name or hotkey, the keyboard keeps every macro", () => {
@@ -99,4 +98,37 @@ test("the board shows the bank G HUB reports, and a running bank's M-key pulses"
   expect(screen.getAllByRole("button", { name: "Edit Bank three" })).toHaveLength(2); // row + callout
   act(() => useMacros.setState({ bank: 1, running: ["m3"] }));
   expect(m3Key.className).toContain("live-dot");
+});
+
+function dragAutoClickOntoC(interrupt: boolean) {
+  useMacros.setState({ macros: [{ ...autoClick, trigger: { kind: "hotkey", keys: "", mode: "toggle" } }] });
+  render(<MacroList />);
+  const key = document.querySelector<HTMLElement>('[data-key="C"]');
+  document.elementFromPoint = () => key;
+  fireEvent.pointerDown(screen.getAllByRole("button", { name: "Edit Auto-click" })[0], { button: 0, clientX: 0, clientY: 0 });
+  act(() => void window.dispatchEvent(new MouseEvent("pointermove", { clientX: 40, clientY: 40 })));
+  if (interrupt) act(() => void window.dispatchEvent(new Event("blur"))); // Alt-Tab mid-drag
+  act(() => void window.dispatchEvent(new MouseEvent("pointerup", { clientX: 40, clientY: 40 })));
+}
+
+test("dropping a macro on a key puts it there", async () => {
+  dragAutoClickOntoC(false);
+  await waitFor(() => expect(api.saveMacro).toHaveBeenCalled());
+});
+
+test("a drag interrupted by Alt-Tab drops nothing, even on the next release", async () => {
+  dragAutoClickOntoC(true);
+  await new Promise((r) => setTimeout(r, 0));
+  expect(api.saveMacro).not.toHaveBeenCalled();
+  expect(document.querySelector(".pointer-events-none.fixed")).toBeNull(); // no ghost left behind
+});
+
+test("a macro that stopped stays flagged until you point at its row", () => {
+  useMacros.setState({ macros: [autoClick], changed: { "1": { running: false, at: Date.now() } } });
+  render(<MacroList />);
+  const row = screen.getByText(/^Stopped at/).closest("li");
+  expect(row).toBeTruthy();
+  if (row) fireEvent.mouseEnter(row);
+  expect(screen.queryByText(/^Stopped at/)).toBeNull();
+  expect(useMacros.getState().changed).toEqual({});
 });

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { MacroList } from "./features/macros/MacroList";
 import { MacroEditor } from "./features/macros/editor/MacroEditor";
 import { useMacros } from "./features/macros/store";
@@ -6,15 +6,23 @@ import { Account } from "./features/account/Account";
 import { useAccount } from "./features/account/store";
 import { startSync } from "./features/cloud/sync";
 import { Admin } from "./features/admin/Admin";
+import { AppSettings } from "./features/settings/AppSettings";
+import { FirstRun } from "./features/settings/FirstRun";
+import { Rail, useNav, type PageId } from "./features/shell/Rail";
 
 export function App() {
   const open = useMacros((s) => s.macros.find((m) => m.id === s.openId));
-  const [page, setPage] = useState("Macros");
+  const page = useNav((s) => s.page);
   const role = useAccount((s) => s.role);
   const canShare = useAccount((s) => s.canShare);
   // Admins get the Admin page; others only when the admin lets everyone send.
-  const sendPage = canShare ? (role === "admin" ? "Admin" : "Send") : null;
-  const pages = sendPage ? ["Macros", sendPage, "Account"] : ["Macros", "Account"];
+  const pages: { id: PageId; label: string }[] = [
+    { id: "macros", label: "Macros" },
+    ...(canShare ? [{ id: "send" as const, label: role === "admin" ? "Admin" : "Send" }] : []),
+    { id: "account", label: "Account" },
+    { id: "settings", label: "Settings" },
+  ];
+  const shown = pages.some((p) => p.id === page) ? page : "macros";
 
   useEffect(() => {
     const { load, listen } = useMacros.getState();
@@ -30,37 +38,20 @@ export function App() {
   }, []);
 
   return (
-    <div className="flex min-h-screen flex-col">
-      <nav
-        aria-label="Main"
-        className="flex min-h-[60px] flex-wrap items-center gap-6 border-b border-border bg-surface px-10"
-      >
-        <span className="font-heading text-lg font-extrabold">Macro tool</span>
-        <div className="flex gap-1">
-          {pages.map((p) => (
-            <button
-              key={p}
-              type="button"
-              onClick={() => setPage(p)}
-              aria-current={p === page ? "page" : undefined}
-              className={`flex min-h-11 cursor-pointer items-center rounded-lg border-none px-3 font-ui text-[15px] font-bold ${
-                p === page ? "bg-lens-soft text-lens-ink" : "bg-transparent text-muted hover:text-ink"
-              }`}
-            >
-              {p}
-            </button>
-          ))}
-        </div>
-      </nav>
-      {page === "Account" ? (
+    <div className="flex h-screen min-h-[520px] min-w-[720px] overflow-hidden">
+      <Rail pages={pages} />
+      {shown === "account" ? (
         <Account />
-      ) : page === sendPage ? (
+      ) : shown === "send" ? (
         <Admin />
+      ) : shown === "settings" ? (
+        <AppSettings />
       ) : open ? (
         <MacroEditor key={open.id} saved={open} />
       ) : (
         <MacroList />
       )}
+      <FirstRun />
     </div>
   );
 }

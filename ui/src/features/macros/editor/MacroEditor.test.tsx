@@ -40,7 +40,7 @@ test("editing the hotkey and saving sends the new trigger", async () => {
 test("adding a step from the menu selects it and shows its settings", () => {
   show();
   fireEvent.click(screen.getByRole("button", { name: "Add step" }));
-  fireEvent.click(screen.getByRole("menuitem", { name: "Read text" }));
+  fireEvent.click(screen.getByRole("button", { name: "Read text" }));
   fireEvent.change(screen.getByRole("textbox", { name: "Look for" }), { target: { value: "Caught!" } });
   fireEvent.click(screen.getByRole("button", { name: "Stop the macro" }));
   expect(document.body.textContent).toContain("then check that the window reads Caught!");
@@ -58,4 +58,23 @@ test("a drag on the shown screenshot becomes frame pixels and window fractions",
   const box = toFramePx({ x: 500, y: 300 }, { x: 100, y: -20 }, { w: 960, h: 540 }, { w: 1920, h: 1080 });
   expect(box).toEqual({ x: 200, y: 0, w: 800, h: 600 });
   expect(toFractions(box, { w: 1920, h: 1080 })).toEqual({ x: 0.104, y: 0, w: 0.417, h: 0.556 });
+});
+
+test("the add-step list closes with Escape", () => {
+  useMacros.setState({ macros: [autoClick], openId: "1" });
+  render(<MacroEditor saved={autoClick} />);
+  const add = screen.getByRole("button", { name: "Add step" });
+  fireEvent.click(add);
+  expect(screen.getByRole("group", { name: "Step types" })).toBeTruthy();
+  fireEvent.keyDown(screen.getByRole("button", { name: "Read text" }), { key: "Escape" });
+  expect(screen.queryByRole("group", { name: "Step types" })).toBeNull();
+  expect(add.getAttribute("aria-expanded")).toBe("false");
+});
+
+test("the macro rail says On or Off in words, not only by colour", () => {
+  const off = { ...autoClick, enabled: false };
+  useMacros.setState({ macros: [off, { ...autoClick, id: "2", name: "Fisher", enabled: true }], openId: "1" });
+  render(<MacroEditor saved={off} />);
+  expect(screen.getByRole("button", { name: /Auto-click/, pressed: true }).textContent).toContain("Off · ");
+  expect(screen.getByRole("button", { name: /Fisher/, pressed: false }).textContent).toContain("On · ");
 });

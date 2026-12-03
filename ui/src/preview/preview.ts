@@ -1,0 +1,171 @@
+// Dev-only browser preview (pnpm dev → /preview.html): fakes the Tauri backend with sample
+// macros so the UI can be looked at and screenshotted without Rust. Never shipped.
+// ?page=macros|send|account|settings, ?signed=admin|user|pending fakes the account,
+// ?open=<id> opens the editor, ?first=1 shows the first-run note, ?ghub=0 = no G HUB (a
+// friend's PC: no G-keys unless a macro sits on one).
+import { mockIPC } from "@tauri-apps/api/mocks";
+import type { Macro } from "../features/macros/types";
+
+const base = {
+  version: 1,
+  window: null,
+  loop: null,
+  code: null,
+  code_manual: false,
+  assets: [],
+  asset_info: {},
+  permissions: ["input"],
+  light: null,
+};
+
+const macros: Macro[] = [
+  {
+    ...base,
+    id: "fish",
+    name: "Auto-fish",
+    version: 3,
+    enabled: true,
+    trigger: { kind: "hotkey", keys: "F6", mode: "toggle" },
+    window: { match: "process", value: "RobloxPlayerBeta.exe" },
+    loop: { every_ms: 400 },
+    steps: [
+      { kind: "watch_area", area: "middle" },
+      { kind: "find_image", template: "bobber.png", similarity: 0.85, area: null, wait_ms: 3000, if_missing: "restart" },
+      { kind: "do", action: "click_match", times: 1, gap_ms: 0 },
+      { kind: "read_text", area: "top_right", look_for: "Caught!", match: "contains", wait_ms: 2000, if_missing: "restart" },
+    ],
+    assets: ["bobber.png"],
+    permissions: ["input", "screen"],
+  },
+  {
+    ...base,
+    id: "click",
+    name: "Auto-click",
+    enabled: true,
+    trigger: { kind: "hotkey", keys: "Ctrl+Alt+C", mode: "toggle" },
+    loop: { every_ms: 80 },
+    steps: [{ kind: "do", action: "left_click", times: 1, gap_ms: 0 }],
+  },
+  {
+    ...base,
+    id: "sell",
+    name: "Sell when bag is full",
+    enabled: true,
+    trigger: { kind: "hotkey", keys: "F13", mode: "toggle" },
+    loop: { every_ms: 1000 },
+    steps: [
+      { kind: "read_text", area: "top_right", look_for: "Bag full", match: "contains", wait_ms: 0, if_missing: "restart" },
+      { kind: "do", action: "press_key", key: "G", times: 1, gap_ms: 0 },
+      { kind: "do", action: "run_macro", name: "Auto-fish", times: 1, gap_ms: 0 },
+    ],
+  },
+  {
+    ...base,
+    id: "walk",
+    name: "Hold W to walk",
+    enabled: true,
+    trigger: { kind: "hotkey", keys: "F14", mode: "hold" },
+    steps: [{ kind: "do", action: "press_key", key: "W", times: 1, gap_ms: 0 }],
+  },
+  {
+    ...base,
+    id: "spam",
+    name: "Spam E to pick up",
+    enabled: false,
+    trigger: { kind: "hotkey", keys: "", mode: "toggle" },
+    loop: { every_ms: 120 },
+    steps: [{ kind: "do", action: "press_key", key: "E", times: 1, gap_ms: 0 }],
+  },
+  {
+    ...base,
+    id: "daily",
+    name: "Claim daily reward",
+    enabled: false,
+    trigger: { kind: "screen_watch" },
+    steps: [
+      { kind: "find_image", template: "claim.png", similarity: 0.9, area: "whole_screen", wait_ms: 0, if_missing: "stop" },
+      { kind: "do", action: "click_match", times: 1, gap_ms: 0 },
+    ],
+    assets: ["claim.png"],
+  },
+];
+
+const params = new URLSearchParams(location.search);
+const running = ["fish"];
+let ghub = true;
+
+mockIPC(
+  (cmd, args) => {
+    const a = (args ?? {}) as Record<string, unknown>;
+    switch (cmd) {
+      case "list_macros":
+        return macros;
+      case "running_ids":
+        return running;
+      case "save_macro":
+      case "set_enabled":
+        return a.m ?? { ...macros.find((m) => m.id === a.id), enabled: a.enabled };
+      case "preview_code":
+        return "-- generated from steps\nevery_ms(400, function()\n  local hit = find_image(\"bobber.png\", { area = area(\"middle\"), similarity = 0.85 })\n  if hit then click(hit) end\nend)\n";
+      case "ghub_backlight":
+        return ghub ? { base: "#2b59ff", keys: { F6: "#ffe14d" } } : null;
+      case "gkey_bank":
+        return 1;
+      case "template_url":
+        return "";
+      default:
+        return null;
+    }
+  },
+  { shouldMockEvents: true },
+);
+
+const role = params.get("signed");
+const { useAccount } = await import("../features/account/store");
+// The real init would sign us out again (no session here): keep the faked account.
+useAccount.setState({ init: () => () => {} });
+if (role) {
+  useAccount.setState({
+    userId: "00000000-0000-4000-8000-000000000001",
+    email: "kiar@example.com",
+    role: role as "admin",
+    canShare: role === "admin",
+    deviceId: "pc1",
+    devices: [
+      { id: "pc1", name: "KIAR-DESKTOP", last_seen: new Date().toISOString() },
+      { id: "pc2", name: "KIAR-LAPTOP", last_seen: "2026-11-28T18:00:00Z" },
+    ] as never,
+  });
+}
+
+if (params.get("first") === "1") localStorage.removeItem("macro-tool:first-run-seen");
+else localStorage.setItem("macro-tool:first-run-seen", "1");
+if (params.get("ghub") === "0") {
+  ghub = false;
+  // A friend's PC: the G-key macros live on ordinary keys.
+  for (const [id, keys] of [["sell", "F8"], ["walk", "Ctrl+W"]] as const) {
+    const m = macros.find((x) => x.id === id);
+    if (m?.trigger.kind === "hotkey") m.trigger.keys = keys;
+  }
+}
+
+await import("../main");
+
+const page = params.get("page");
+if (page) {
+  const { useNav } = await import("../features/shell/Rail");
+  useNav.setState({ page: page as "macros" });
+}
+const { useMacros } = await import("../features/macros/store");
+// A macro that stopped while you were in the game: flagged until you point at it.
+setTimeout(() => useMacros.setState({ changed: { click: { running: false, at: Date.now() - 60000 } } }), 300);
+
+const open = params.get("open");
+if (open) {
+  const unsub = useMacros.subscribe((st) => {
+    if (st.macros.some((m) => m.id === open)) {
+      unsub();
+      st.open(open);
+    }
+  });
+}

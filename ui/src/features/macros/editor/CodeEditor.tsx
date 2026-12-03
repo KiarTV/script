@@ -11,12 +11,15 @@ export const resetToSteps = (m: Macro): Macro => ({ ...m, code: null, code_manua
 
 const theme = EditorView.theme(
   {
-    "&": { backgroundColor: "#0F1520", color: "#E7ECF5", fontSize: "14px", borderRadius: "14px", minHeight: "420px" },
-    ".cm-content": { fontFamily: "'Fragment Mono', monospace", caretColor: "#FFE14D", padding: "16px 0" },
-    ".cm-gutters": { backgroundColor: "#0F1520", color: "#6B7487", border: "none", borderRadius: "14px 0 0 14px" },
-    ".cm-activeLine, .cm-activeLineGutter": { backgroundColor: "rgba(255,255,255,0.04)" },
-    "&.cm-focused .cm-selectionBackground, .cm-selectionBackground": { backgroundColor: "rgba(255,225,77,0.25)" },
-    "&.cm-focused": { outline: "3px solid #2B59FF", outlineOffset: "2px" },
+    // Tokens only (PLAN.md §7): the dark editor is ink with ground-coloured text.
+    "&": { backgroundColor: "var(--color-ink)", color: "var(--color-ground)", fontSize: "14px", borderRadius: "14px", minHeight: "420px" },
+    ".cm-content": { fontFamily: "var(--font-mono)", caretColor: "var(--color-highlight)", padding: "16px 0" },
+    ".cm-gutters": { backgroundColor: "var(--color-ink)", color: "var(--color-off)", border: "none", borderRadius: "14px 0 0 14px" },
+    ".cm-activeLine, .cm-activeLineGutter": { backgroundColor: "color-mix(in srgb, var(--color-surface) 4%, transparent)" },
+    "&.cm-focused .cm-selectionBackground, .cm-selectionBackground": {
+      backgroundColor: "color-mix(in srgb, var(--color-highlight) 25%, transparent)",
+    },
+    "&.cm-focused": { outline: "3px solid var(--color-lens)", outlineOffset: "2px" },
   },
   { dark: true },
 );

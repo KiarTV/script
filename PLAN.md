@@ -157,30 +157,37 @@ script can't hang the app. Every call checks the stop flag.
 Reference: `docs/design/macros-studio-mockup.html` (a design-canvas source file; read
 it for layout, copy and tokens rather than running it).
 
+**Frame (ADR 0014):** an ink rail on the left with the pages (Macros, Send/Admin, Account,
+Settings), what's running, and Stop all · Pause pinned at the bottom on every page.
+
 **Screens:**
-- **Macros list:** each macro is shown as a readable sentence with tokens, an on/off
-  switch, chips for window, trigger and step count, plus "Stop all macros [Pause]"
-  and a "How to read a macro" legend on the right.
-- **Editor (full screen)**, opened by clicking a macro: a left rail with "All macros"
-  plus a switcher, a header with name, trigger chip, on/off, Test run and Save
-  changes, the sentence summary, and **Steps | Code** tabs.
+- **Macros:** a live board of macros (key, name, its sentence, state in words), running
+  first; a macro that started or stopped while you were away stays flagged until you point
+  at it. Beside it the keyboard: drag a macro onto a key to turn it on (ADR 0006, 0008).
+  Kiar's local G910 photo on his PC; a drawn generic board for everyone else, G-keys only
+  with G HUB.
+- **Editor (full screen)**, opened by clicking a macro: a switcher with "All macros", a
+  header with name, trigger chip, Test run, Save changes and Delete, the sentence summary,
+  and **Steps | Code** tabs.
   - **Steps:** a horizontal row of step cards with arrows that animate while the
     macro runs, a loop indicator underneath, an "Add step" button, and a settings
     panel for the selected step (choice pills, text inputs, similarity slider,
     "Capture from screen" / "Upload picture").
-  - **Code:** a Luau editor (CodeMirror 6 in the real app) with line numbers and the
-    manual-edit banner plus "Reset to steps".
-- Later: Inbox (shared macros, consent flow), Devices, Settings.
+  - **Code:** a Luau editor (CodeMirror 6) with line numbers and the manual-edit banner
+    plus "Reset to steps".
+- **Account, Send/Admin, Settings:** settings-style pages, one hairline section per topic.
+- Later: Inbox (shared macros, consent flow).
 
-**Design tokens:**
-- Colors: ground `#F4F6F9`, surface `#FFFFFF`, ink `#0F1520`, muted `#3F4859`,
-  border `#DDE2EA`, lens blue (picture / primary) `#2B59FF` on `#EEF2FF`,
-  highlighter (OCR text) `#FFE14D`, off-switch `#C9D0DB`
-- Step colors: watch area `#E9EDF3`, find picture `#2B59FF`, read text `#FFE14D`,
-  do `#0F1520`, check = white with border
-- Type: Schibsted Grotesk (headings, sentences), Atkinson Hyperlegible (UI text),
-  Fragment Mono (values, code)
-- Touch targets ≥ 44px, visible focus ring (3px `#2B59FF`), respect
+**Design tokens (2026-12 redesign, ADR 0014; DESIGN.md has the details):**
+- Colors: ground `#F1F1F4`, surface `#FFFFFF`, ink `#0B0B0F`, muted `#55555F`,
+  border `#E3E3E8`, hot pink (live/running, focus) `#FF2E7E` on `#FFE8F1`,
+  lens blue (pictures, selection) `#3355FF` on `#EEF1FF`, highlighter (read text)
+  `#FFE14D`, off `#C6C6CF`, errors only `#C4122F` on `#FFF0F2` (ADR 0013)
+- Step colors: watch area `#E3E3E8`, find picture `#3355FF`, read text `#FFE14D`,
+  do `#0B0B0F`, check = white with border
+- Type: Silkscreen (bitmap: page titles, keys, text the macro reads; whole pixels only),
+  Geist (everything you write and all UI text), Geist Mono (code, values)
+- Touch targets ≥ 44px, visible focus ring (3px hot pink), respect
   `prefers-reduced-motion`
 
 ---
@@ -247,9 +254,10 @@ for anything decided along the way.
 ### Phase 5 — Ship
 - **First, right after Phase 4:** a Settings screen holding "Import from G HUB" and its
   one-time G-key setup "Set them in G HUB" (`ui/src/features/macros/GhubImport.tsx`,
-  ADR 0011). Both were taken off the Macros page; until then they aren't shown anywhere.
+  ADR 0011). **Done** with the redesign (ADR 0014), together with the first-run note
+  (panic key, ban warning).
 - Tauri updater, NSIS installer, code signing (look at options/costs first), crash
-  logs stored locally only, first-run onboarding (panic key, ban warning).
+  logs stored locally only.
 
 ---
 

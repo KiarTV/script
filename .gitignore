@@ -7,3 +7,6 @@ src-tauri/gen/
 # Local-only keyboard photo (Logitech render, never committed)
 images/
 ui/src/features/macros/local/
+
+# Claude Code session lock
+.claude/scheduled_tasks.lock

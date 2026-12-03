@@ -1,14 +1,8 @@
 import { useEffect, useState } from "react";
-import { outlineBtn } from "../macros/parts";
+import { ErrorNote, InfoNote, Page, Section, field, outlineBtn, primaryBtn } from "../macros/parts";
 import { useMacros } from "../macros/store";
 import { useAccount } from "../account/store";
 import { useAdmin, type SharingMode } from "./store";
-
-const card = "box-border flex w-full flex-col gap-4 rounded-2xl border border-border bg-surface p-6";
-const h2 = "m-0 font-heading text-lg font-extrabold";
-const primaryBtn =
-  "min-h-11 cursor-pointer rounded-[10px] border-none bg-lens px-[18px] font-ui text-[15px] font-bold whitespace-nowrap text-surface disabled:cursor-default disabled:bg-off";
-const alert = "m-0 rounded-xl bg-lens-soft px-4 py-3 text-sm font-bold text-lens-ink";
 
 /** Admins: send macros, approve people, choose who can send. Others who may send: only the first. */
 export function Admin() {
@@ -21,19 +15,16 @@ export function Admin() {
   }, [userId, admin, load]);
 
   return (
-    <main className="mx-auto box-border flex w-full max-w-[720px] flex-col gap-6 px-8 pt-6 pb-8">
-      <h1 className="m-0 font-heading text-[28px] leading-none font-extrabold tracking-[-0.02em]">
-        {admin ? "Admin" : "Send"}
-      </h1>
+    <Page title={admin ? "Admin" : "Send"}>
       {error && (
-        <p role="alert" className={alert}>
-          {error}
-        </p>
+        <div className="pt-6">
+          <ErrorNote>{error}</ErrorNote>
+        </div>
       )}
       <Send />
       {admin && <People me={userId} />}
       {admin && <WhoCanSend />}
-    </main>
+    </Page>
   );
 }
 
@@ -43,7 +34,7 @@ function Send() {
   const [macroId, setMacroId] = useState("");
   const [to, setTo] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<string | null>(null);
+  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
   const picked = macros.find((m) => m.id === macroId);
 
   const go = async () => {
@@ -52,18 +43,17 @@ function Send() {
     try {
       const v = await send(picked.id, to);
       const n = to.length === 1 ? "1 person" : `${to.length} people`;
-      setResult(`Sent ${picked.name} (version ${v}) to ${n}. It waits in their Inbox until they install it.`);
+      setResult({ ok: true, text: `Sent ${picked.name} (version ${v}) to ${n}. It waits in their Inbox until they install it.` });
       setTo([]);
     } catch (e) {
-      setResult(e instanceof Error ? e.message : String(e));
+      setResult({ ok: false, text: e instanceof Error ? e.message : String(e) });
     }
     setBusy(false);
   };
 
   return (
-    <section aria-label="Send a macro" className={card}>
-      <h2 className={h2}>Send a macro</h2>
-      <label className="flex flex-col gap-1.5 text-sm font-bold">
+    <Section title="Send a macro" hint="It waits in their Inbox. Nothing runs until they look at it and install it.">
+      <label className="flex w-full max-w-[400px] flex-col gap-1.5 text-sm font-semibold">
         Macro
         <select
           value={macroId}
@@ -71,7 +61,7 @@ function Send() {
             setMacroId(e.target.value);
             setResult(null);
           }}
-          className="min-h-11 rounded-[10px] border-2 border-border bg-surface px-3 font-ui text-[15px] text-ink outline-none focus:border-lens"
+          className={field}
         >
           <option value="">Pick one of your macros</option>
           {macros.map((m) => (
@@ -82,7 +72,7 @@ function Send() {
         </select>
       </label>
       <fieldset className="m-0 flex flex-col gap-1 border-none p-0">
-        <legend className="mb-1.5 p-0 text-sm font-bold">To</legend>
+        <legend className="mb-1.5 p-0 text-sm font-semibold">To</legend>
         {recipients.length === 0 ? (
           <p className="m-0 text-[15px] text-muted">No one to send to yet. Approved friends show up here.</p>
         ) : (
@@ -92,7 +82,7 @@ function Send() {
                 type="checkbox"
                 checked={to.includes(p.id)}
                 onChange={(e) => setTo(e.target.checked ? [...to, p.id] : to.filter((x) => x !== p.id))}
-                className="size-5 accent-lens"
+                className="size-5 accent-ink"
               />
               {p.label}
             </label>
@@ -103,31 +93,24 @@ function Send() {
         type="button"
         disabled={busy || !picked || to.length === 0}
         onClick={() => void go()}
-        className={`${primaryBtn} self-start`}
+        className={primaryBtn}
       >
         {busy ? "Sending…" : "Send to their Inbox"}
       </button>
-      {result && (
-        <p role="status" className={alert}>
-          {result}
-        </p>
-      )}
-    </section>
+      {result && (result.ok ? <InfoNote>{result.text}</InfoNote> : <ErrorNote>{result.text}</ErrorNote>)}
+    </Section>
   );
 }
 
 function People({ me }: { me: string | null }) {
   const { people, setRole } = useAdmin();
   return (
-    <section aria-label="People" className={card}>
-      <h2 className={h2}>People</h2>
-      <p className="m-0 text-[15px] text-muted">
-        New sign-ups wait here until you approve them. Only approved people can sync or get macros.
-      </p>
-      <ul className="m-0 flex list-none flex-col divide-y divide-border p-0">
+    <Section title="People" hint="New sign-ups wait here until you approve them. Only approved people can sync or get macros.">
+      {people.length === 0 && <p className="m-0 text-[15px] text-muted">No one has signed up yet.</p>}
+      <ul className="m-0 flex w-full list-none flex-col divide-y divide-border border-y border-border p-0 empty:hidden">
         {people.map((p) => (
           <li key={p.id} className="flex min-h-12 flex-wrap items-center justify-between gap-3 py-1 text-[15px]">
-            <span className="font-bold">
+            <span className="font-semibold">
               {p.label}
               <span className="ml-2 text-sm font-normal text-muted">
                 {p.id === me ? "you" : p.role === "pending" ? "waiting for approval" : p.role}
@@ -146,7 +129,7 @@ function People({ me }: { me: string | null }) {
           </li>
         ))}
       </ul>
-    </section>
+    </Section>
   );
 }
 
@@ -158,8 +141,7 @@ const MODES: [SharingMode, string, string][] = [
 function WhoCanSend() {
   const { mode, setMode } = useAdmin();
   return (
-    <section aria-label="Who can send macros" className={card}>
-      <h2 className={h2}>Who can send macros</h2>
+    <Section title="Who can send macros">
       {MODES.map(([value, label, hint]) => (
         <label key={value} className="flex min-h-11 cursor-pointer items-start gap-3 text-[15px]">
           <input
@@ -167,14 +149,14 @@ function WhoCanSend() {
             name="sharing-mode"
             checked={mode === value}
             onChange={() => void setMode(value)}
-            className="mt-1 size-5 accent-lens"
+            className="mt-0.5 size-5 accent-ink"
           />
           <span>
-            <b>{label}</b>
+            <b className="font-semibold">{label}</b>
             <span className="block text-sm text-muted">{hint}</span>
           </span>
         </label>
       ))}
-    </section>
+    </Section>
   );
 }

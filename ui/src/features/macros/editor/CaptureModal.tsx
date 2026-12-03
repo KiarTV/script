@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { api, type Frozen, type PxBox } from "../api";
 import type { Macro, Rect } from "../types";
+import { ErrorNote, outlineBtn, primaryBtn } from "../parts";
 
 /** Display-pixel drag → frame pixels, clamped to the frame. Exported for tests. */
 export function toFramePx(
@@ -103,8 +104,8 @@ export function CaptureModal(props: Props) {
       aria-label={props.mode === "picture" ? "Capture a picture" : "Mark an area"}
       className="fixed inset-0 z-50 flex flex-col gap-3 bg-ink/80 p-6"
     >
-      <div className="flex flex-wrap items-center gap-3 rounded-xl bg-surface px-4 py-3">
-        <p className="m-0 flex-1 text-sm font-bold text-ink">
+      <div className="flex flex-wrap items-center gap-3 rounded-[6px] bg-surface px-4 py-3">
+        <p className="m-0 flex-1 text-sm font-semibold text-ink">
           {!frozen && !error
             ? countdown > 0
               ? `Switch to your game now. Capturing in ${countdown} s…`
@@ -119,9 +120,9 @@ export function CaptureModal(props: Props) {
               aria-label="Picture name"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="min-h-10 rounded-[10px] border-2 border-off px-3 font-mono text-sm"
+              className="min-h-11 rounded-[6px] border-2 border-off px-3 font-mono text-sm"
             />
-            <label className="flex min-h-10 items-center gap-2 text-sm font-bold">
+            <label className="flex min-h-11 items-center gap-2 text-sm font-semibold">
               <input type="checkbox" checked={round} onChange={(e) => setRound(e.target.checked)} className="size-4" />
               Round icon
             </label>
@@ -131,22 +132,20 @@ export function CaptureModal(props: Props) {
           type="button"
           disabled={!box()}
           onClick={() => void confirm()}
-          className="min-h-10 cursor-pointer rounded-[10px] border-2 border-lens bg-lens px-4 font-ui text-sm font-bold text-surface disabled:cursor-default disabled:opacity-50"
+          className={primaryBtn}
         >
           {props.mode === "picture" ? "Save picture" : "Use this area"}
         </button>
         <button
           type="button"
           onClick={props.onClose}
-          className="min-h-10 cursor-pointer rounded-[10px] border-2 border-ink bg-surface px-4 font-ui text-sm font-bold text-ink"
+          className={outlineBtn}
         >
           Cancel
         </button>
       </div>
       {error && (
-        <p role="alert" className="m-0 rounded-xl bg-lens-soft px-4 py-3 text-sm font-bold text-lens-ink">
-          {error}
-        </p>
+        <ErrorNote>{error}</ErrorNote>
       )}
       {frozen && (
         <div className="relative min-h-0 flex-1 self-center">

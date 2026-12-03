@@ -1,4 +1,5 @@
 // Small pieces shared by the list and the editor, styled after the mockup.
+import { useEffect, useRef, type ReactNode } from "react";
 import type { Part } from "./sentence";
 
 export function Sentence({ parts, keySize = "text-[17px]" }: { parts: Part[]; keySize?: string }) {
@@ -10,7 +11,7 @@ export function Sentence({ parts, keySize = "text-[17px]" }: { parts: Part[]; ke
             return (
               <kbd
                 key={i}
-                className={`rounded-md border-2 border-b-4 border-ink bg-surface px-2 py-0.5 align-[2px] font-mono ${keySize}`}
+                className={`rounded-[4px] border-[1.5px] border-b-[3px] border-ink bg-surface px-1.5 py-px align-[2px] font-pixel ${keySize}`}
               >
                 {p.t}
               </kbd>
@@ -19,14 +20,14 @@ export function Sentence({ parts, keySize = "text-[17px]" }: { parts: Part[]; ke
             return (
               <span
                 key={i}
-                className="mx-0.5 inline-flex items-center rounded-full border-2 border-lens bg-lens-soft px-2.5 align-middle font-mono text-[0.65em] leading-relaxed text-lens-ink"
+                className="mx-0.5 inline-flex items-center rounded-[4px] border-[1.5px] border-lens bg-lens-soft px-2 align-middle font-mono text-[0.7em] leading-relaxed text-lens-ink"
               >
                 {p.t}
               </span>
             );
           case "read":
             return (
-              <mark key={i} className="rounded bg-highlight px-1.5 text-ink">
+              <mark key={i} className="bg-highlight px-1 font-pixel text-[0.95em] text-ink">
                 {p.t}
               </mark>
             );
@@ -67,11 +68,11 @@ export function Switch({
       onClick={onToggle}
       aria-pressed={on}
       aria-label={`${label} is ${on ? "on" : "off"}`}
-      className="flex min-h-11 flex-none cursor-pointer items-center gap-2.5 border-none bg-transparent p-0 font-ui text-sm font-bold text-ink"
+      className="flex min-h-11 flex-none cursor-pointer items-center gap-2.5 border-none bg-transparent p-0 font-ui text-sm font-semibold text-ink"
     >
-      <span className={`relative block rounded-full ${track} ${on ? "bg-lens" : "bg-off"}`}>
+      <span className={`relative block rounded-full ${track} ${on ? "bg-ink" : "bg-off"}`}>
         <span
-          className={`absolute top-[3px] ${shift} ${knob} rounded-full bg-surface shadow-[0_1px_3px_rgba(15,21,32,0.3)]`}
+          className={`absolute top-[3px] ${shift} ${knob} rounded-full bg-surface shadow-[0_1px_3px_color-mix(in_srgb,var(--color-ink)_30%,transparent)]`}
         />
       </span>
       {!quiet && (on ? "On" : "Off")}
@@ -79,30 +80,112 @@ export function Switch({
   );
 }
 
-export const outlineBtn =
-  "min-h-11 flex-none cursor-pointer rounded-[10px] border-2 border-border bg-surface px-[18px] font-ui text-[15px] font-bold text-ink hover:border-ink";
+// Shared looks (DESIGN.md): use these instead of re-typing class strings.
+/** An 8×8 pixel icon on the bitmap type's grid ("#" is a lit pixel), drawn at 16px. */
+export function PixelIcon({ rows }: { rows: string[] }) {
+  return (
+    <svg width="16" height="16" viewBox="0 0 8 8" shapeRendering="crispEdges" aria-hidden="true" className="flex-none">
+      {rows.flatMap((r, y) => [...r].map((c, x) => (c === "#" ? <rect key={`${x}-${y}`} x={x} y={y} width="1" height="1" fill="currentColor" /> : null)))}
+    </svg>
+  );
+}
 
-export function Dialog({
-  label,
-  onClose,
+export const primaryBtn =
+  "min-h-11 flex-none cursor-pointer rounded-[6px] border-none bg-ink px-[18px] font-ui text-[15px] font-semibold whitespace-nowrap text-surface hover:bg-[color-mix(in_srgb,var(--color-ink)_82%,var(--color-muted))] disabled:cursor-default disabled:bg-off disabled:text-muted";
+export const outlineBtn =
+  "min-h-11 flex-none cursor-pointer rounded-[6px] border-[1.5px] border-border bg-surface px-[18px] font-ui text-[15px] font-semibold whitespace-nowrap text-ink hover:border-ink disabled:cursor-default disabled:text-muted disabled:hover:border-border";
+export const card = "box-border flex w-full flex-col gap-4 rounded-[10px] border border-border bg-surface p-6";
+export const field =
+  "min-h-11 rounded-[6px] border-[1.5px] border-border bg-surface px-3 font-ui text-[15px] text-ink outline-none placeholder:text-muted hover:border-off focus:border-ink";
+/** Page titles are the machine's voice: whole-pixel bitmap, 48px. */
+export const pageTitle = "m-0 font-pixel text-[48px] leading-[0.8] font-normal uppercase";
+export const sectionTitle = "m-0 font-heading text-[17px] font-bold";
+
+/** A page in the app frame: pixel title, actions on its baseline, then the content. */
+export function Page({
+  title,
+  actions,
   children,
+  width = "max-w-[880px]",
 }: {
-  label: string;
-  onClose: () => void;
-  children: React.ReactNode;
+  title: string;
+  actions?: ReactNode;
+  children: ReactNode;
+  width?: string;
 }) {
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={label}
-      onKeyDown={(e) => e.key === "Escape" && onClose()}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-ink/60 p-6"
+    <main className="box-border flex min-h-0 w-full flex-1 flex-col overflow-y-auto">
+      <header className="flex flex-none flex-wrap items-end gap-x-6 gap-y-3 border-b border-ink px-8 pt-7 pb-4">
+        <h1 className={pageTitle}>{title}</h1>
+        {actions && <div className="ml-auto flex flex-wrap items-center gap-2">{actions}</div>}
+      </header>
+      <div className={`box-border w-full ${width} px-8 pb-10`}>{children}</div>
+    </main>
+  );
+}
+
+/**
+ * One block of a settings-style page: what it is on the left, the controls on the right,
+ * a hairline above. Stacks on narrow windows.
+ */
+export function Section({ title, hint, children }: { title: string; hint?: ReactNode; children: ReactNode }) {
+  return (
+    <section
+      aria-label={title}
+      className="grid grid-cols-1 gap-x-10 gap-y-3 border-b border-border py-7 last:border-b-0 md:grid-cols-[240px_1fr]"
     >
-      <div className="flex max-h-full w-full max-w-[560px] flex-col gap-4 overflow-y-auto rounded-2xl bg-surface p-6">
-        <h2 className="m-0 font-heading text-[22px] font-extrabold">{label}</h2>
+      <div className="flex flex-col gap-1.5">
+        <h2 className={sectionTitle}>{title}</h2>
+        {hint && <p className="m-0 text-sm leading-snug text-muted">{hint}</p>}
+      </div>
+      <div className="flex min-w-0 flex-col items-start gap-4">{children}</div>
+    </section>
+  );
+}
+
+/** Something went wrong: announced right away. */
+export function ErrorNote({ children }: { children: ReactNode }) {
+  return (
+    <p role="alert" className="m-0 rounded-[6px] border border-danger/25 bg-danger-soft px-4 py-3 text-sm font-semibold whitespace-pre-line text-danger">
+      {children}
+    </p>
+  );
+}
+
+/** Good news or a state to know about. */
+export function InfoNote({ children }: { children: ReactNode }) {
+  return (
+    <p role="status" className="m-0 rounded-[6px] bg-lens-soft px-4 py-3 text-sm font-semibold text-lens-ink">
+      {children}
+    </p>
+  );
+}
+
+/** A modal <dialog>: keeps focus inside, Escape closes, focus goes back on close. */
+export function Dialog({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const d = ref.current;
+    if (d && !d.open) {
+      if (typeof d.showModal === "function") d.showModal();
+      else d.setAttribute("open", ""); // jsdom has no showModal
+    }
+    return () => d?.close?.();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      aria-label={label}
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      className="m-auto box-border max-h-[calc(100%-48px)] w-[calc(100%-48px)] max-w-[560px] overflow-y-auto rounded-[10px] border-none bg-surface p-7 text-ink shadow-[0_24px_60px_-12px_color-mix(in_srgb,var(--color-ink)_45%,transparent)] backdrop:bg-ink/55"
+    >
+      <div className="flex flex-col gap-4">
+        <h2 className="m-0 font-heading text-[22px] font-bold tracking-[-0.01em]">{label}</h2>
         {children}
       </div>
-    </div>
+    </dialog>
   );
 }

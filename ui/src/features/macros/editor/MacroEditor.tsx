@@ -14,6 +14,7 @@ type Selected = "trigger" | number;
 export function MacroEditor({ saved }: { saved: Macro }) {
   const macros = useMacros((s) => s.macros);
   const isRunning = useMacros((s) => s.running.includes(saved.id));
+  const running = useMacros((s) => s.running);
   const lastError = useMacros((s) => (s.lastError?.id === saved.id ? s.lastError : null));
   const traces = useMacros((s) => s.traces[saved.id]);
   const notice = useMacros((s) => (s.notice?.id === saved.id ? s.notice.text : null));
@@ -76,7 +77,7 @@ export function MacroEditor({ saved }: { saved: Macro }) {
   const repeats = draft.loop && !(draft.trigger.kind === "hotkey" && draft.trigger.mode === "once");
 
   return (
-    <div className="sheet flex flex-1 flex-wrap items-stretch bg-surface">
+    <div className="sheet flex min-w-0 flex-1 flex-wrap items-stretch overflow-y-auto bg-surface">
       <aside
         aria-label="All macros"
         className="box-border flex max-w-[280px] flex-[1_1_240px] flex-col gap-1.5 border-r border-border bg-ground px-3.5 py-5"
@@ -84,7 +85,7 @@ export function MacroEditor({ saved }: { saved: Macro }) {
         <button
           type="button"
           onClick={() => open(null)}
-          className="mb-2.5 flex min-h-11 cursor-pointer items-center gap-2 rounded-[10px] border border-border bg-surface px-2.5 font-ui text-sm font-bold text-ink"
+          className="mb-2.5 flex min-h-11 cursor-pointer items-center gap-2 rounded-[6px] border border-border bg-surface px-2.5 font-ui text-sm font-semibold text-ink"
         >
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true">
             <path d="M15 18l-6-6 6-6" strokeLinecap="round" strokeLinejoin="round" />
@@ -99,13 +100,20 @@ export function MacroEditor({ saved }: { saved: Macro }) {
               type="button"
               onClick={() => open(m.id)}
               aria-pressed={current}
-              className={`flex min-h-[58px] cursor-pointer flex-col gap-[3px] rounded-[10px] border-2 px-3 py-[9px] text-left font-ui text-ink ${current ? "border-ink bg-surface" : "border-transparent bg-transparent"}`}
+              className={`flex min-h-[58px] cursor-pointer flex-col gap-[3px] rounded-[6px] border-2 px-3 py-[9px] text-left font-ui text-ink ${current ? "border-ink bg-surface" : "border-transparent bg-transparent"}`}
             >
-              <span className="flex items-center gap-2 text-sm font-bold">
-                <span className={`size-2 flex-none rounded-full ${m.enabled ? "bg-lens" : "bg-[#A6B0C0]"}`} />
+              <span className="flex items-center gap-2 text-sm font-semibold">
+                <span
+                  aria-hidden="true"
+                  className={`box-border size-2.5 flex-none ${
+                    running.includes(m.id) ? "live-dot bg-hot" : m.enabled ? "bg-ink" : "border-2 border-muted"
+                  }`}
+                />
                 {m.name}
               </span>
-              <span className="text-xs text-muted">{triggerLabel(m)}</span>
+              <span className="text-xs text-muted">
+                {m.enabled ? "On" : "Off"} · {triggerLabel(m)}
+              </span>
             </button>
           );
         })}
@@ -120,7 +128,7 @@ export function MacroEditor({ saved }: { saved: Macro }) {
             aria-label="Macro name"
             value={draft.name}
             onChange={(e) => update({ name: e.target.value })}
-            className="field-sizing-content min-w-[4ch] rounded-lg border-2 border-transparent bg-transparent px-1 font-heading text-[30px] font-extrabold tracking-[-0.02em] text-ink hover:border-border"
+            className="field-sizing-content min-w-[4ch] rounded-[6px] border-[1.5px] border-transparent bg-transparent px-1 font-heading text-[30px] font-bold tracking-[-0.02em] text-ink hover:border-border focus:border-ink"
           />
           <span className="rounded-full bg-chip px-2.5 py-1 text-[13px] text-muted">{triggerLabel(draft)}</span>
           <div className="ml-auto flex flex-wrap items-center gap-2.5">
@@ -134,7 +142,7 @@ export function MacroEditor({ saved }: { saved: Macro }) {
             <button
               type="button"
               onClick={() => void doSave()}
-              className="min-h-11 cursor-pointer rounded-[10px] border-2 border-lens bg-lens px-[18px] font-ui text-sm font-bold text-surface"
+              className="min-h-11 cursor-pointer rounded-[6px] border-2 border-ink bg-ink px-[18px] font-ui text-sm font-semibold text-surface disabled:border-off disabled:bg-off disabled:text-muted"
             >
               Save changes
             </button>
@@ -153,14 +161,14 @@ export function MacroEditor({ saved }: { saved: Macro }) {
           <Sentence parts={sentence(draft)} keySize="text-sm" />
         </p>
 
-        <div role="group" aria-label="View" className="flex gap-1 self-start rounded-xl bg-chip p-1">
+        <div role="group" aria-label="View" className="flex gap-1 self-start rounded-[6px] bg-chip p-1">
           {(["steps", "code"] as const).map((t) => (
             <button
               key={t}
               type="button"
               onClick={() => setTab(t)}
               aria-pressed={tab === t}
-              className={`min-h-10 cursor-pointer rounded-[9px] border-none px-[18px] font-ui text-sm font-bold text-ink ${tab === t ? "bg-surface shadow-[0_1px_3px_rgba(15,21,32,0.15)]" : "bg-transparent"}`}
+              className={`min-h-11 cursor-pointer rounded-[4px] border-none px-[18px] font-ui text-sm font-semibold text-ink ${tab === t ? "bg-surface shadow-[0_1px_3px_color-mix(in_srgb,var(--color-ink)_15%,transparent)]" : "bg-transparent"}`}
             >
               {t === "steps" ? "Steps" : "Code"}
             </button>
@@ -202,27 +210,31 @@ export function MacroEditor({ saved }: { saved: Macro }) {
                   </div>
                 ))}
                 <div aria-hidden="true" className="w-6" />
-                <div className="relative flex">
+                <div
+                  className="relative flex"
+                  onKeyDown={(e) => e.key === "Escape" && setAdding(false)}
+                  onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setAdding(false)}
+                >
                   <button
                     type="button"
                     onClick={() => setAdding((a) => !a)}
                     aria-expanded={adding}
-                    className="min-h-[120px] w-24 cursor-pointer rounded-xl border-2 border-dashed border-[#A6B0C0] bg-transparent font-ui text-sm font-bold text-muted"
+                    className="min-h-[120px] w-24 cursor-pointer rounded-[6px] border-2 border-dashed border-off bg-transparent font-ui text-sm font-semibold text-muted"
                   >
                     Add step
                   </button>
                   {adding && (
                     <div
-                      role="menu"
-                      className="absolute top-full left-0 z-10 mt-2 flex w-52 flex-col gap-1 rounded-xl border border-border bg-surface p-2 shadow-[0_8px_24px_rgba(15,21,32,0.15)]"
+                      role="group"
+                      aria-label="Step types"
+                      className="absolute top-full left-0 z-10 mt-2 flex w-52 flex-col gap-1 rounded-[6px] border border-border bg-surface p-2 shadow-[0_8px_24px_color-mix(in_srgb,var(--color-ink)_15%,transparent)]"
                     >
                       {NEW_STEPS.map((n) => (
                         <button
                           key={n.kind}
                           type="button"
-                          role="menuitem"
                           onClick={() => addStep(n.make())}
-                          className="flex min-h-10 cursor-pointer items-center gap-2 rounded-lg border-none bg-transparent px-2 text-left font-ui text-sm text-ink hover:bg-chip"
+                          className="flex min-h-11 cursor-pointer items-center gap-2 rounded-[6px] border-none bg-transparent px-2 text-left font-ui text-sm text-ink hover:bg-chip"
                         >
                           <span className="size-3 rounded-sm border" style={{ background: STEP_LOOK[n.kind].head, borderColor: STEP_LOOK[n.kind].line }} />
                           {n.label}
@@ -234,13 +246,13 @@ export function MacroEditor({ saved }: { saved: Macro }) {
               </div>
               {repeats && (
                 <div className="mx-[70px] flex flex-col">
-                  <div aria-hidden="true" className="h-[22px] rounded-b-[14px] border-2 border-t-0 border-dashed border-[#6B7487]" />
+                  <div aria-hidden="true" className="h-[22px] rounded-b-[14px] border-2 border-t-0 border-dashed border-muted" />
                   <span className="-mt-[11px] self-center bg-surface px-2.5 font-mono text-xs">repeats every {draft.loop?.every_ms} ms</span>
                 </div>
               )}
             </div>
 
-            <div className="flex flex-col gap-[18px] rounded-2xl border border-border bg-[#FAFBFC] px-[22px] py-5">
+            <div className="flex flex-col gap-[18px] border-t border-ink pt-6">
               {sel === "trigger" ? (
                 <TriggerSettings draft={draft} update={update} />
               ) : draft.steps[sel] ? (
@@ -270,7 +282,7 @@ export function MacroEditor({ saved }: { saved: Macro }) {
               </p>
             )}
             {lastError?.line && (
-              <p role="alert" className="m-0 rounded-xl bg-highlight px-4 py-2 font-mono text-sm text-ink">
+              <p role="alert" className="m-0 rounded-[6px] bg-danger-soft px-4 py-2 font-mono text-sm font-semibold text-danger">
                 Line {lastError.line}: {lastError.message}
               </p>
             )}
@@ -287,13 +299,13 @@ export function MacroEditor({ saved }: { saved: Macro }) {
         )}
 
         {tested && (traces?.length || lastError) && !isRunning ? (
-          <div role="status" className="flex flex-col gap-1 rounded-xl bg-lens-soft px-4 py-3 text-sm text-lens-ink">
-            <span className="font-bold">{lastError ? "Test run stopped" : "Test run finished"}</span>
+          <div role="status" className="flex flex-col gap-1 rounded-[6px] bg-lens-soft px-4 py-3 text-sm text-lens-ink">
+            <span className="font-semibold">{lastError ? "Test run stopped" : "Test run finished"}</span>
             {(traces ?? []).map((t, i) => (
               <span key={i}>{t}</span>
             ))}
             {lastError && (
-              <span className="font-bold">
+              <span className="font-semibold">
                 {lastError.line ? `Line ${lastError.line}: ` : ""}
                 {lastError.message}
               </span>
@@ -301,12 +313,15 @@ export function MacroEditor({ saved }: { saved: Macro }) {
           </div>
         ) : null}
         {status && (
-          <div role={status.ok ? "status" : "alert"} className="rounded-xl bg-lens-soft px-4 py-3 text-sm font-bold text-lens-ink">
+          <div
+            role={status.ok ? "status" : "alert"}
+            className={`rounded-[6px] px-4 py-3 text-sm font-semibold ${status.ok ? "bg-lens-soft text-lens-ink" : "bg-danger-soft text-danger"}`}
+          >
             {status.text}
           </div>
         )}
         {notice && (
-          <div role="status" className="rounded-xl bg-highlight px-4 py-3 text-sm font-bold text-ink">
+          <div role="status" className="rounded-[6px] bg-highlight px-4 py-3 text-sm font-semibold text-ink">
             {notice}
           </div>
         )}
@@ -322,7 +337,7 @@ function ManualBanner({ onReset }: { onReset: () => void }) {
       <button
         type="button"
         onClick={onReset}
-        className="min-h-10 cursor-pointer rounded-[10px] border border-off bg-surface px-3.5 font-ui text-[13px] font-bold text-ink"
+        className="min-h-11 cursor-pointer rounded-[6px] border border-off bg-surface px-3.5 font-ui text-[13px] font-semibold text-ink"
       >
         Reset to steps
       </button>
@@ -330,7 +345,7 @@ function ManualBanner({ onReset }: { onReset: () => void }) {
   );
 }
 
-const outlineBtn = "min-h-11 cursor-pointer rounded-[10px] border-2 border-ink bg-surface px-4 font-ui text-sm font-bold text-ink";
+const outlineBtn = "min-h-11 cursor-pointer rounded-[6px] border-2 border-ink bg-surface px-4 font-ui text-sm font-semibold text-ink";
 
 const modeWord = (m: HotkeyMode) => ({ toggle: "Toggle", hold: "Hold", once: "Once" })[m];
 
@@ -414,16 +429,15 @@ function StepCard(props: {
       onClick={props.onPick}
       aria-pressed={props.selected}
       aria-label={`Step ${props.num}: ${props.title}`}
-      className={`flex flex-[0_0_142px] cursor-pointer flex-col overflow-hidden rounded-xl border-2 bg-surface p-0 text-left font-ui text-ink ${props.selected ? "border-lens shadow-[0_0_0_4px_#C7D4FF]" : "border-ink shadow-[0_4px_0_rgba(15,21,32,0.08)]"}`}
+      className={`flex flex-[0_0_142px] cursor-pointer flex-col overflow-hidden rounded-[6px] border-2 bg-surface p-0 text-left font-ui text-ink ${props.selected ? "border-[3px] border-ink" : "border-border hover:border-ink"}`}
     >
       <span
-        className="box-border w-full border-b px-2.5 py-1.5 font-mono text-[11px] tracking-[0.03em]"
+        className="box-border w-full border-b px-2.5 py-1.5 text-sm leading-tight font-semibold"
         style={{ background: look.head, color: look.ink, borderColor: look.line }}
       >
-        {look.label}
+        {props.title}
       </span>
       <span className="box-border flex w-full flex-col gap-2 p-2.5">
-        <span className="text-sm leading-tight font-bold">{props.title}</span>
         <span className="text-xs leading-snug break-words text-muted">{props.detail}</span>
       </span>
     </button>

@@ -1,27 +1,40 @@
 @import "tailwindcss";
 
-/* PLAN.md §7 tokens. Don't add colours or fonts here without updating the plan. */
+/* PLAN.md §7 tokens (bitmap world, 2026-12 redesign). Don't add colours or fonts here
+   without updating the plan and DESIGN.md. */
 @theme {
-  --color-ground: #f4f6f9;
+  --color-ground: #f1f1f4;
   --color-surface: #ffffff;
-  --color-ink: #0f1520;
-  --color-muted: #3f4859;
-  --color-border: #dde2ea;
-  --color-lens: #2b59ff;
-  --color-lens-soft: #eef2ff;
-  --color-lens-ink: #1b3fd6;
+  --color-ink: #0b0b0f;
+  /* 7.2:1 on surface, 6.4:1 on ground */
+  --color-muted: #55555f;
+  --color-border: #e3e3e8;
+  /* Pictures the macro finds, and selected states. */
+  --color-lens: #3355ff;
+  --color-lens-soft: #eef1ff;
+  --color-lens-ink: #1e3bd6;
+  /* Text the macro reads (a highlighter), and the code caret. */
   --color-highlight: #ffe14d;
-  --color-off: #c9d0db;
-  --color-chip: #f0f2f6;
+  /* Live: running macros, focus, drop targets. Ink text on it is 6.0:1. */
+  --color-hot: #ff2e7e;
+  --color-hot-soft: #ffe8f1;
+  --color-off: #c6c6cf;
+  --color-chip: #f1f1f4;
+  /* Errors only (ADR 0013): text #c4122f on #fff0f2 is 5.9:1. */
+  --color-danger: #c4122f;
+  --color-danger-soft: #fff0f2;
 
-  --color-step-watch: #e9edf3;
-  --color-step-find: #2b59ff;
+  --color-step-watch: #e3e3e8;
+  --color-step-find: #3355ff;
   --color-step-read: #ffe14d;
-  --color-step-do: #0f1520;
+  --color-step-do: #0b0b0f;
 
-  --font-heading: "Schibsted Grotesk", sans-serif;
-  --font-ui: "Atkinson Hyperlegible", system-ui, sans-serif;
-  --font-mono: "Fragment Mono", monospace;
+  --font-heading: "Geist Variable", system-ui, sans-serif;
+  --font-ui: "Geist Variable", system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", monospace;
+  /* The machine's voice: keys it listens for and sends, text it reads. Whole pixels only:
+     8px, 16px, 32px, 48px. */
+  --font-pixel: "Silkscreen", monospace;
 }
 
 body {
@@ -29,24 +42,43 @@ body {
   background: var(--color-ground);
   color: var(--color-ink);
   font-family: var(--font-ui);
+  font-feature-settings: "ss01";
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-pixel {
+  -webkit-font-smoothing: none;
+  font-smooth: never;
+  letter-spacing: 0;
 }
 
 :focus-visible {
-  outline: 3px solid var(--color-lens);
+  outline: 3px solid var(--color-hot);
   outline-offset: 2px;
 }
 
-/* From the mockup: the pulsing dot on a running macro, and the flowing step arrows. */
-@keyframes ping {
+::selection {
+  background: var(--color-highlight);
+  color: var(--color-ink);
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-off) transparent;
+  caret-color: var(--color-hot);
+}
+
+/* A running macro: its mark pulses pink. (Not "ping": Tailwind has its own.) */
+@keyframes live-ping {
   0% {
-    box-shadow: 0 0 0 0 rgba(43, 89, 255, 0.45);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-hot) 55%, transparent);
   }
   100% {
-    box-shadow: 0 0 0 10px rgba(43, 89, 255, 0);
+    box-shadow: 0 0 0 9px transparent;
   }
 }
 .live-dot {
-  animation: ping 1.6s ease-out infinite;
+  animation: live-ping 1.6s cubic-bezier(0.16, 1, 0.3, 1) infinite;
 }
 @keyframes flow {
   from {
@@ -57,10 +89,24 @@ body {
   }
 }
 .flow {
-  background-image: repeating-linear-gradient(90deg, var(--color-lens) 0 7px, transparent 7px 10px);
+  background-image: repeating-linear-gradient(90deg, var(--color-hot) 0 7px, transparent 7px 10px);
   background-size: 20px 2px;
   background-repeat: repeat-x;
   animation: flow 0.6s linear infinite;
+}
+
+/* Stop all: the whole window inverts for one frame, so you see that it happened. */
+@keyframes stopped {
+  0%,
+  60% {
+    filter: invert(1);
+  }
+  100% {
+    filter: none;
+  }
+}
+.stopped {
+  animation: stopped 0.18s steps(1, end);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -69,5 +115,9 @@ body {
   *::after {
     animation: none !important;
     transition: none !important;
+  }
+  /* Still say "running" without the pulse. */
+  .live-dot {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-hot) 55%, transparent);
   }
 }

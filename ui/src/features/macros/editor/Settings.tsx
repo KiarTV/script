@@ -5,15 +5,19 @@ import { placeName } from "../sentence";
 import type { Action, ActionName, Area, DoStep, HotkeyMode, IfMissing, Macro, Preset, Step, StepKind } from "../types";
 import { CaptureModal } from "./CaptureModal";
 
+// Step colours (PLAN.md §7) as token references, so changing a token reaches the cards.
+const ink = "var(--color-ink)";
+const white = "var(--color-surface)";
 export const STEP_LOOK: Record<StepKind | "hotkey", { label: string; head: string; ink: string; line: string }> = {
-  hotkey: { label: "HOTKEY", head: "#0F1520", ink: "#FFFFFF", line: "#0F1520" },
-  watch_area: { label: "WATCH AREA", head: "#E9EDF3", ink: "#0F1520", line: "#C9D0DB" },
-  find_image: { label: "FIND PICTURE", head: "#2B59FF", ink: "#FFFFFF", line: "#2B59FF" },
-  read_text: { label: "READ TEXT", head: "#FFE14D", ink: "#0F1520", line: "#E8C93A" },
-  do: { label: "DO", head: "#0F1520", ink: "#FFFFFF", line: "#0F1520" },
-  wait: { label: "WAIT", head: "#FFFFFF", ink: "#0F1520", line: "#DDE2EA" },
-  luau: { label: "CODE", head: "#0F1520", ink: "#FFFFFF", line: "#0F1520" },
-  unsupported: { label: "UNKNOWN", head: "#FFFFFF", ink: "#0F1520", line: "#DDE2EA" },
+  hotkey: { label: "HOTKEY", head: ink, ink: white, line: ink },
+  watch_area: { label: "WATCH AREA", head: "var(--color-step-watch)", ink, line: "var(--color-off)" },
+  find_image: { label: "FIND PICTURE", head: "var(--color-step-find)", ink: white, line: "var(--color-step-find)" },
+  // The yellow head needs a darker edge to show on white.
+  read_text: { label: "READ TEXT", head: "var(--color-step-read)", ink, line: "color-mix(in srgb, var(--color-step-read) 80%, var(--color-ink))" },
+  do: { label: "DO", head: "var(--color-step-do)", ink: white, line: "var(--color-step-do)" },
+  wait: { label: "WAIT", head: white, ink, line: "var(--color-border)" },
+  luau: { label: "CODE", head: ink, ink: white, line: ink },
+  unsupported: { label: "UNKNOWN", head: white, ink, line: "var(--color-border)" },
 };
 
 export const NEW_STEPS: { kind: StepKind; label: string; make: () => Step }[] = [
@@ -133,7 +137,7 @@ export function TriggerSettings({ draft, update }: { draft: Macro; update: (p: P
                 aria-label="Light colour"
                 value={draft.light.color}
                 onChange={(e) => update({ light: { key: draft.light?.key ?? "", color: e.target.value } })}
-                className="box-border min-h-11 w-14 cursor-pointer rounded-[10px] border-2 border-off bg-surface p-1"
+                className="box-border min-h-11 w-14 cursor-pointer rounded-[6px] border-2 border-off bg-surface p-1"
               />
             )}
           </div>
@@ -203,7 +207,7 @@ export function StepSettings(props: StepProps) {
             value={step.code}
             onChange={(e) => props.onChange({ ...step, code: e.target.value })}
             rows={8}
-            className="rounded-[10px] border-2 border-off bg-surface p-3 font-mono text-sm text-ink"
+            className="rounded-[6px] border-2 border-off bg-surface p-3 font-mono text-sm text-ink"
           />
         </Field>
       )}
@@ -211,7 +215,7 @@ export function StepSettings(props: StepProps) {
       <button
         type="button"
         onClick={props.onRemove}
-        className="min-h-10 cursor-pointer self-start rounded-[10px] border border-off bg-surface px-3.5 font-ui text-[13px] font-bold text-ink"
+        className="min-h-11 cursor-pointer self-start rounded-[6px] border border-off bg-surface px-3.5 font-ui text-[13px] font-semibold text-ink"
       >
         Remove step
       </button>
@@ -254,19 +258,19 @@ function FindImageSettings(props: StepProps & { step: Extract<Step, { kind: "fin
     <>
       <div className="flex flex-wrap items-center gap-3.5">
         {thumbUrl ? (
-          <img src={thumbUrl} alt={step.template} className="max-h-16 max-w-40 rounded-[10px] border border-border bg-ground object-contain" />
+          <img src={thumbUrl} alt={step.template} className="max-h-16 max-w-40 rounded-[6px] border border-border bg-ground object-contain" />
         ) : (
-          <span className="flex size-16 items-center justify-center rounded-[10px] bg-chip text-xs text-muted">No picture</span>
+          <span className="flex size-16 items-center justify-center rounded-[6px] bg-chip text-xs text-muted">No picture</span>
         )}
         <span className="font-mono text-sm">{step.template || "—"}</span>
         <button
           type="button"
           onClick={() => setCapturing(true)}
-          className="min-h-11 cursor-pointer rounded-[10px] border-2 border-lens bg-surface px-3.5 font-ui text-sm font-bold text-lens-ink"
+          className="min-h-11 cursor-pointer rounded-[6px] border-2 border-lens bg-surface px-3.5 font-ui text-sm font-semibold text-lens-ink"
         >
           Capture from screen
         </button>
-        <label className="flex min-h-11 cursor-pointer items-center rounded-[10px] border border-off bg-surface px-3.5 font-ui text-sm text-ink focus-within:outline-3 focus-within:outline-lens">
+        <label className="flex min-h-11 cursor-pointer items-center rounded-[6px] border border-off bg-surface px-3.5 font-ui text-sm text-ink focus-within:outline-3 focus-within:outline-lens">
           Upload picture
           <input
             type="file"
@@ -280,7 +284,7 @@ function FindImageSettings(props: StepProps & { step: Extract<Step, { kind: "fin
         </label>
       </div>
       {error && (
-        <p role="alert" className="m-0 text-sm font-bold text-lens-ink">
+        <p role="alert" className="m-0 text-sm font-semibold text-danger">
           {error}
         </p>
       )}
@@ -428,19 +432,14 @@ function AreaPicker(props: { area: Area | null; draft: Macro; allowWatched?: boo
   );
 }
 
-const smallBtn = "min-h-10 cursor-pointer rounded-[10px] border border-off bg-surface px-3.5 font-ui text-[13px] font-bold text-ink";
+const smallBtn = "min-h-11 cursor-pointer rounded-[6px] border border-off bg-surface px-3.5 font-ui text-[13px] font-semibold text-ink";
 
 export function Heading({ kind, title }: { kind: StepKind | "hotkey"; title: string }) {
   const look = STEP_LOOK[kind];
   return (
     <div className="flex items-center gap-2.5">
-      <span
-        className="rounded border px-2 py-[3px] font-mono text-[11px]"
-        style={{ background: look.head, color: look.ink, borderColor: look.line }}
-      >
-        {look.label}
-      </span>
-      <h3 className="m-0 font-heading text-xl font-bold">{title}</h3>
+      <span aria-hidden="true" className="size-3 flex-none border" style={{ background: look.head, borderColor: look.line }} />
+      <h3 className="m-0 font-heading text-xl font-semibold">{title}</h3>
     </div>
   );
 }
@@ -452,7 +451,7 @@ function Grid({ children }: { children: React.ReactNode }) {
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="flex flex-col gap-2">
-      <span className="text-[13px] font-bold text-muted">{label}</span>
+      <span className="text-[13px] font-semibold text-muted">{label}</span>
       {children}
     </div>
   );
@@ -466,7 +465,7 @@ function TextInput(props: { label: string; value: string; placeholder?: string; 
       value={props.value}
       placeholder={props.placeholder}
       onChange={(e) => props.onChange(e.target.value)}
-      className="box-border min-h-11 rounded-[10px] border-2 border-off bg-surface px-3 font-mono text-sm text-ink"
+      className="box-border min-h-11 rounded-[6px] border-2 border-off bg-surface px-3 font-mono text-sm text-ink"
     />
   );
 }
@@ -477,7 +476,7 @@ function Pill({ on, label, onPick }: { on: boolean; label: string; onPick: () =>
       type="button"
       onClick={onPick}
       aria-pressed={on}
-      className={`min-h-10 cursor-pointer rounded-full border-2 px-3 font-ui text-[13px] font-bold ${on ? "border-ink bg-ink text-surface" : "border-off bg-surface text-ink"}`}
+      className={`min-h-11 cursor-pointer rounded-full border-2 px-3 font-ui text-[13px] font-semibold ${on ? "border-ink bg-ink text-surface" : "border-off bg-surface text-ink"}`}
     >
       {label}
     </button>

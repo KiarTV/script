@@ -13,9 +13,10 @@ decisions: **PLAN.md** (read it first, every session).
 - When a decision isn't in PLAN.md, write a short ADR in `docs/decisions/NNNN-title.md`
   and continue. Ask Kiar only for the "Open decisions" in PLAN.md §10 or anything
   irreversible.
-- UI work follows `docs/design/macros-studio-mockup.html` and the tokens in
-  PLAN.md §7. Use the frontend-design skill for new screens. Don't invent new colours
-  or fonts.
+- UI work follows DESIGN.md and the tokens in PLAN.md §7 (2026-12 redesign, ADR 0014;
+  the old `docs/design/macros-studio-mockup.html` is history). Use the frontend-design
+  skill for new screens. Don't invent new colours or fonts. Look at UI changes in
+  `ui/preview.html` (mocked backend) with a screenshot before handing them over.
 
 ## Commands (PowerShell, from the repo root)
 - `pnpm install`: install UI deps

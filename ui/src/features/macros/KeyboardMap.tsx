@@ -1,31 +1,37 @@
 // The keyboard on the Macros page (ADR 0006), after the assignments view of Logitech's
-// keyboard software: bound keys light up, and a line runs from each to a label with its
-// macro's name, left of the board for the left letter keys and above it for the rest.
+// keyboard software: keys with a macro turn black, and a line runs from each to a label with
+// its macro's name, left of the board for the left letter keys and above it for the rest.
 // Macros are dropped on keys to bind them (ADR 0008); M1–M3 pick the G-key bank shown.
+// Friends don't own a G910 (ADR 0014): the drawn board is a generic full-size keyboard, with
+// the G-key column only when G HUB is there or a macro already sits on a G-key.
 import type { CSSProperties, PointerEvent } from "react";
 import {
   BANK_KEYS,
   BOARD_H,
   BOARD_W,
   KEYS,
-  LIGHT_BAR,
+  SHIFT_X,
+  SHIFT_Y,
   WHEEL,
   droppable,
+  gkeyOf,
   keyCenter,
   keyTop,
   parseHotkey,
   placeLabels,
   placeLeft,
   sideOf,
+  keyLabel,
 } from "./keyboard";
+import { PixelIcon } from "./parts";
 import type { Backlight } from "./api";
 import type { Macro } from "./types";
 
 const PAD = 0.45; // case around the keys
-const LABEL_W = 3.4;
-const ROW_H = 1.4;
-const GLOW = "rgba(43, 89, 255, 0.6)"; // lens blue, as in the ping keyframe
-const PALM = 1.5; // palm rest below the drawn case
+const LABEL_W = 4.2;
+const ROW_H = 1.7; // a callout: name over its key chip
+const CROSS = ["........", ".##..##.", "..####..", "...##...", "..####..", ".##..##.", "........", "........"];
+const GLOW = "color-mix(in srgb, var(--color-hot) 60%, transparent)";
 
 /*
  * Kiar's photo of the G910, if it's on this PC (`local/` is gitignored: it's Logitech's
@@ -40,8 +46,7 @@ const lightSrc = photos["./local/g910-light.png"];
 const PHOTO = photoSrc
   ? { src: photoSrc, x0: 38.9, y0: 69.7, unit: 32.4, w: 846, h: 416, pad: { l: 1.2, t: 0.21, r: 1, b: 3.08 } }
   : null;
-/** Shades between ink and muted, for the case and keycaps. */
-const shade = (muted: number) => `color-mix(in srgb, var(--color-muted) ${muted}%, var(--color-ink))`;
+const isGkey = (id: string | null) => !!id && /^G[1-9]$/.test(id);
 
 interface Props {
   macros: Macro[];
@@ -74,6 +79,10 @@ export function KeyboardMap(props: Props) {
     if (id && m.light && running.includes(m.id)) keyLight.set(id, m.light.color);
   }
   const baseLight = backlight && backlight.base !== "#000000" ? backlight.base : null;
+  // G-keys only where they exist: Kiar's G910 photo, G HUB found, or a macro already on one.
+  const gkeys =
+    !!PHOTO || !!backlight || macros.some((m) => m.trigger.kind === "hotkey" && gkeyOf(m.trigger.keys));
+  const keys = KEYS.filter((key) => (PHOTO || !key.extra) && (gkeys || !isGkey(key.id)));
   // Banks with a running G-key macro: their M-key pulses, even while another bank is shown.
   const liveBanks = new Set(
     macros.flatMap((m) => {
@@ -85,12 +94,14 @@ export function KeyboardMap(props: Props) {
   const byKey = new Map<string, Macro[]>();
   for (const m of macros) {
     const hk = hotkeyOf(m);
-    if (hk && (hk.bank ?? bank) === bank) byKey.set(hk.main, [...(byKey.get(hk.main) ?? []), m]);
+    if (hk && (hk.bank ?? bank) === bank && (gkeys || !isGkey(hk.main)))
+      byKey.set(hk.main, [...(byKey.get(hk.main) ?? []), m]);
   }
   const groups = [...byKey].flatMap(([id, ms]) => {
     const c = keyCenter(id);
     const t = keyTop(id);
-    return c && t ? [{ id, ms, c, t, side: sideOf(id) }] : [];
+    // The drawn board keeps every callout above it, like G HUB; the photo needs side ones.
+    return c && t ? [{ id, ms, c, t, side: PHOTO ? sideOf(id) : ("top" as const) }] : [];
   });
   const top = groups.filter((g) => g.side === "top");
   const left = groups.filter((g) => g.side === "left");
@@ -103,17 +114,19 @@ export function KeyboardMap(props: Props) {
   const bandH = rows ? rows * ROW_H + 0.6 : 0.2;
   const leftW = left.length ? LABEL_W + 1.2 : 0;
   const pad = PHOTO?.pad ?? { l: PAD, t: PAD, r: PAD, b: PAD };
-  const keysX = leftW + pad.l;
-  const keysY = bandH + pad.t;
+  // Without G-keys the board starts where the standard keys do.
+  const cut = { x: gkeys ? 0 : SHIFT_X, y: gkeys ? 0 : SHIFT_Y };
+  const keysX = leftW + pad.l - cut.x;
+  const keysY = bandH + pad.t - cut.y;
   const leftYs = placeLeft(
     left.map((g) => keysY + g.t.y),
     ROW_H,
   );
 
-  const slabW = BOARD_W + pad.l + pad.r;
-  const slabH = BOARD_H + pad.t + pad.b;
+  const slabW = BOARD_W - cut.x + pad.l + pad.r;
+  const slabH = BOARD_H - cut.y + pad.t + pad.b;
   const W = Math.max(leftW + slabW, ...topPlaced.map((p) => keysX + p.x + LABEL_W));
-  const H = Math.max(bandH + slabH + (PHOTO ? 0 : PALM), ...leftYs.map((y) => y + 0.3));
+  const H = Math.max(bandH + slabH + (PHOTO ? 0 : 0.5), ...leftYs.map((y) => y + 0.3));
   const box = (x: number, y: number, w: number, h: number): CSSProperties => ({
     left: `${(x / W) * 100}%`,
     top: `${(y / H) * 100}%`,
@@ -129,15 +142,21 @@ export function KeyboardMap(props: Props) {
     return new Set(hk ? [hk.main, ...hk.mods] : []);
   })();
   /**
-   * A sculpted keycap: light catching the top edge, a darker front lip, backlit legend.
-   * Shading sits in the background so the running pulse (a box-shadow) doesn't erase it.
+   * A sculpted keycap: a skirt whose sides catch the light, and an inset, dished top face
+   * that carries the legend. Shading is background, so the running glow (a box-shadow)
+   * never erases it.
    */
-  const cap = (face: string, legend: string, glow?: string): CSSProperties => ({
-    background: `linear-gradient(to bottom, rgba(255,255,255,0.16) 0 1px, transparent 1px), linear-gradient(to top, rgba(0,0,0,0.42) 0 ${u(0.1, 2)}, transparent ${u(0.1, 2)}), ${face}`,
-    color: legend,
-    textShadow: `0 0 ${u(0.1)} ${legend}`,
-    boxShadow: glow ?? `0 ${u(0.05, 1)} ${u(0.08, 1)} rgba(0,0,0,0.65)`,
-  });
+  const SKIRT = {
+    light: "linear-gradient(to bottom, #ececf0, #cfcfd6 78%, #c3c3cb)",
+    dark: "linear-gradient(to bottom, #2a2a32, #111116 78%, #08080b)",
+    off: "linear-gradient(to bottom, #d9d9df, #b4b4be 78%, #a9a9b4)",
+  };
+  const FACE = {
+    light: "radial-gradient(120% 90% at 50% 28%, #ffffff, #f4f4f7 55%, #e9e9ee)",
+    dark: "radial-gradient(120% 90% at 50% 28%, #2e2e36, #1d1d23 60%, #16161b)",
+    off: "radial-gradient(120% 90% at 50% 28%, #ececf0, #dcdce2 60%, #d2d2d9)",
+  };
+  const drop = `0 ${u(0.02, 1)} 0 rgba(11,11,15,0.22), 0 ${u(0.06, 2)} ${u(0.1, 3)} -1px rgba(11,11,15,0.24)`;
   /**
    * On the photo a lit key is light shining through it: a colour-dodge blend brightens the
    * legend and the cap's edges far more than the dark cap, like a real backlit key. A plain
@@ -168,21 +187,19 @@ export function KeyboardMap(props: Props) {
       />
     );
   };
-  const darkCap = `linear-gradient(to bottom, ${shade(50)}, ${shade(22)})`;
-  const litCap = "linear-gradient(to bottom, var(--color-lens), var(--color-lens-ink))";
   const isOn = (ms: Macro[]) => ms.some((m) => m.enabled);
   const isLive = (ms: Macro[]) => ms.some((m) => running.includes(m.id));
 
   /** A label whose underline runs from `x` at height `y`; it grows upward with its text. */
   const label = (g: (typeof groups)[number], x: number, y: number) => {
     const on = isOn(g.ms);
-    const only = g.ms.length === 1 ? g.ms[0] : null;
-    const combo = only?.trigger.kind === "hotkey" && hotkeyOf(only)?.mods.length ? only.trigger.keys : null;
     return (
       <div
         key={g.id}
-        className={`absolute box-border flex flex-col justify-end border-b-2 pb-[0.15em] ${on ? "border-lens" : "border-muted"}`}
-        style={{ left: `${(x / W) * 100}%`, width: `${(LABEL_W / W) * 100}%`, bottom: `${((H - y) / H) * 100}%` }}
+        className={`absolute box-border flex flex-col justify-end border-b-[1.5px] pb-[0.2em] ${
+          isLive(g.ms) ? "border-hot" : on ? "border-ink" : "border-off"
+        }`}
+        style={{ left: `${(x / W) * 100}%`, width: `${(LABEL_W / W) * 100}%`, bottom: `${((H - y) / H) * 100}%`, paddingLeft: u(0.2) }}
       >
         {g.ms.slice(0, 2).map((m) => (
           <div key={m.id} className="group flex min-w-0 items-center gap-[0.3em]">
@@ -195,17 +212,11 @@ export function KeyboardMap(props: Props) {
               onFocus={() => setHot(m.id)}
               onBlur={() => setHot(null)}
               aria-label={`Edit ${m.name}`}
-              className={`flex min-w-0 cursor-pointer items-center gap-[0.4em] border-none bg-transparent p-0 text-left font-heading leading-tight font-bold ${
+              className={`flex min-w-0 cursor-pointer items-center gap-[0.4em] border-none bg-transparent p-0 text-left font-heading leading-tight font-semibold ${
                 m.enabled ? "text-ink" : "text-muted"
               }`}
               style={{ fontSize: u(0.36, 11) }}
             >
-              <span
-                aria-hidden="true"
-                className={`size-[0.7em] flex-none rounded-[2px] ${m.enabled ? "bg-lens" : "bg-off"} ${
-                  running.includes(m.id) ? "live-dot" : ""
-                }`}
-              />
               <span className={`truncate ${hot === m.id ? "underline decoration-2 underline-offset-2" : ""}`}>{m.name}</span>
             </button>
             <button
@@ -213,21 +224,69 @@ export function KeyboardMap(props: Props) {
               onClick={() => onRemove(m.id)}
               aria-label={`Take ${m.name} off its key`}
               title="Take it off this key"
-              className="flex-none cursor-pointer rounded border-none bg-transparent px-[0.2em] font-ui leading-none text-muted opacity-0 group-hover:opacity-100 hover:text-ink focus-visible:opacity-100"
-              style={{ fontSize: u(0.36, 12) }}
+              className="flex size-6 flex-none cursor-pointer items-center justify-center rounded border-none bg-transparent p-0 font-ui leading-none text-muted opacity-0 group-hover:opacity-100 hover:text-ink focus-visible:opacity-100"
             >
-              ×
+              <PixelIcon rows={CROSS} />
             </button>
           </div>
         ))}
-        {combo && (
-          <span className="truncate pl-[1.45em] font-mono leading-tight text-muted" style={{ fontSize: u(0.27, 10) }}>
-            {combo}
-          </span>
-        )}
+        {/* The key it sits on, in the machine's voice: pink while it runs. */}
+        <span
+          className={`mt-[0.3em] self-start truncate rounded-[3px] px-[5px] py-[3px] font-pixel text-[8px] leading-none @min-[880px]:text-[16px] ${
+            isLive(g.ms) ? "live-dot bg-hot text-ink" : on ? "bg-ink text-surface" : "border border-off text-muted"
+          }`}
+        >
+          {keyLabel(g.ms[0].trigger.kind === "hotkey" ? g.ms[0].trigger.keys : g.id)}
+        </span>
       </div>
     );
   };
+
+  // On the drawn board the lines sit under the caps: visible in the gaps, never over a legend.
+  const lines = (
+    <svg className="pointer-events-none absolute inset-0 h-full w-full" viewBox={`0 0 ${W} ${H}`} aria-hidden="true">
+          <defs>
+            <clipPath id="keyboard-case">
+              {/* The photo's case curves in at the sides */}
+              <rect x={leftW + (PHOTO ? 0.4 : 0)} y={bandH} width={slabW - (PHOTO ? 0.8 : 0)} height={slabH} />
+            </clipPath>
+          </defs>
+          {[
+            ...top.map((g, i) => {
+              const x = keysX + g.c.x;
+              const from = bandH - topPlaced[i].row * ROW_H - 0.3;
+              // Stop at the cap's top edge, so the end mark never sits on its legend.
+              return { g, pts: `${x},${from} ${x},${keysY + g.t.y}` };
+            }),
+            ...left.map((g, i) => {
+              // Angle outside the case, then along the gap above the key's row, so the line
+              // never runs across a keycap.
+              const gap = keysY + g.t.y;
+              const dotX = keysX + g.t.x + Math.min(0.35, g.c.x - g.t.x);
+              return { g, pts: `${LABEL_W + 0.1},${leftYs[i]} ${leftW - 0.15},${gap} ${dotX},${gap}` };
+            }),
+          ].map(({ g, pts }) => {
+            const on = isOn(g.ms);
+            const stroke = isLive(g.ms) ? "stroke-hot" : on ? (PHOTO ? "stroke-surface" : "stroke-ink") : "stroke-off";
+            const thick = g.ms.some((m) => m.id === hot) ? 0.07 : 0.035;
+            const [x, y] = pts.split(" ").at(-1)?.split(",").map(Number) ?? [0, 0];
+            return (
+              <g key={g.id}>
+                {/* Halo so a line stays readable where it crosses the case */}
+                <polyline
+                  points={pts}
+                  fill="none"
+                  className={PHOTO ? "stroke-ink" : "stroke-surface"}
+                  strokeWidth={thick + 0.08}
+                  clipPath="url(#keyboard-case)"
+                />
+                <polyline points={pts} fill="none" strokeWidth={thick} className={stroke} />
+                <rect x={x - 0.09} y={y - 0.09} width={0.18} height={0.18} className={`fill-surface ${stroke}`} strokeWidth={0.035} />
+              </g>
+            );
+          })}
+        </svg>
+  );
 
   return (
     <div className="@container relative w-full" style={{ aspectRatio: `${W} / ${H}` }}>
@@ -236,15 +295,38 @@ export function KeyboardMap(props: Props) {
           src={PHOTO.src}
           alt=""
           draggable={false}
-          className="pointer-events-none absolute max-w-none drop-shadow-[0_14px_22px_rgba(15,21,32,0.35)] select-none"
+          className="pointer-events-none absolute max-w-none drop-shadow-[0_14px_22px_color-mix(in_srgb,var(--color-ink)_35%,transparent)] select-none"
           style={box(keysX - PHOTO.x0 / PHOTO.unit, keysY - PHOTO.y0 / PHOTO.unit, PHOTO.w / PHOTO.unit, PHOTO.h / PHOTO.unit)}
         />
       ) : (
-        <Case x={leftW} y={bandH} w={slabW} h={slabH} keysX={keysX} keysY={keysY} W={W} H={H} />
+        <>
+          {/* Matte light case with a recessed plate: a keyboard, not any one product. */}
+          <div
+            aria-hidden="true"
+            className="absolute"
+            style={{
+              ...box(leftW, bandH, slabW, slabH),
+              borderRadius: u(0.42),
+              background: "linear-gradient(to bottom, #f6f6f8, #e4e4e9)",
+              boxShadow: `inset 0 1.5px 0 #fff, inset 0 -2px 0 #c9c9d1, 0 1px 1px rgba(11,11,15,0.08), 0 ${u(0.5)} ${u(0.8)} -${u(0.25)} rgba(11,11,15,0.3), 0 ${u(1.2)} ${u(1.6)} -${u(0.8)} rgba(11,11,15,0.25)`,
+            }}
+          />
+          <div
+            aria-hidden="true"
+            className="absolute"
+            style={{
+              ...box(leftW + pad.l - 0.12, bandH + pad.t - 0.12, slabW - pad.l - pad.r + 0.24, slabH - pad.t - pad.b + 0.24),
+              borderRadius: u(0.2),
+              background: "#d6d6dc",
+              boxShadow: "inset 0 2px 3px rgba(11,11,15,0.18), inset 0 -1px 0 rgba(255,255,255,0.7)",
+            }}
+          />
+        </>
       )}
       {baseLight && lightLayer(baseLight)}
+      {!PHOTO && lines}
 
-      {KEYS.map((key, i) => {
+      {keys.map((key, i) => {
         if (PHOTO && !key.id) return null; // the photo already shows it
         if (key.legend === WHEEL)
           return (
@@ -254,16 +336,20 @@ export function KeyboardMap(props: Props) {
               className="absolute rounded-full"
               style={{
                 ...box(keysX + key.x, keysY + key.y, key.w, key.h),
-                background: `linear-gradient(to bottom, rgba(255,255,255,0.18), transparent 45%, rgba(0,0,0,0.5)), repeating-linear-gradient(90deg, ${shade(60)} 0 2px, var(--color-ink) 2px 5px)`,
+                background: "linear-gradient(to bottom, rgba(255,255,255,0.18), transparent 45%, rgba(0,0,0,0.5)), repeating-linear-gradient(90deg, #3a3a44 0 2px, #0b0b0f 2px 5px)",
                 boxShadow: "inset 0 0 0 1px var(--color-ink), 0 1px 2px rgba(0,0,0,0.65)",
               }}
             />
           );
         const ms = (key.id && byKey.get(key.id)) || [];
         const on = isOn(ms);
-        const glow = isLive(ms) ? undefined : `0 0 ${u(PHOTO ? 0.15 : 0.35)} ${GLOW}`;
-        // Its own light: G HUB's colour or a running macro's; without G HUB, lens when it has a macro.
-        const own = (key.id && keyLight.get(key.id)) || (!backlight && on ? "var(--color-lens)" : null);
+        const live = isLive(ms);
+        const glow = live ? undefined : `0 0 ${u(PHOTO ? 0.15 : 0.35)} ${GLOW}`;
+        // Its own light: G HUB's colour or a running macro's; without G HUB, hot when it has a macro.
+        const own = (key.id && keyLight.get(key.id)) || (!backlight && on ? "var(--color-hot)" : null);
+        const kind = ms.length === 0 ? "light" : on ? "dark" : "off";
+        // On the drawn board, the keyboard's own lighting shows as light under the cap's edge.
+        const under = key.id ? keyLight.get(key.id) : undefined;
         const capBox = { x: keysX + key.x + 0.06, y: keysY + key.y + 0.06, w: key.w - 0.12, h: key.h - 0.12 };
         const look = PHOTO
           ? own
@@ -271,11 +357,17 @@ export function KeyboardMap(props: Props) {
               ? { overflow: "hidden", boxShadow: backlight ? undefined : glow }
               : photoLight(glow)
             : {}
-          : ms.length === 0
-            ? cap(darkCap, own ?? baseLight ?? "var(--color-off)")
-            : on
-              ? cap(litCap, "var(--color-surface)", glow)
-              : cap(darkCap, "var(--color-surface)");
+          : {
+              background: SKIRT[kind],
+              color: kind === "dark" ? (live ? "var(--color-hot)" : "var(--color-surface)") : "#3a3a44",
+              boxShadow: [
+                drop,
+                live && `0 0 0 2px var(--color-hot), 0 0 ${u(0.45)} ${u(0.04)} ${GLOW}`,
+                under && `0 ${u(0.06)} ${u(0.18)} ${under}`,
+              ]
+                .filter(Boolean)
+                .join(", "),
+            };
         return (
           <div
             key={i}
@@ -286,30 +378,44 @@ export function KeyboardMap(props: Props) {
             onMouseLeave={ms[0] ? () => setHot(null) : undefined}
             onClick={ms[0] ? () => onOpen(ms[0].id) : undefined}
             onPointerDown={ms[0] ? (e) => onGrab(e, ms[0].id) : undefined}
-            className={`absolute box-border flex items-start justify-start rounded-[5px] font-mono leading-none ${
-              ms.length && !on ? "ring-[1.5px] ring-off ring-inset" : ""
-            } ${isLive(ms) ? "live-dot" : ""
-            } ${
+            className={`absolute box-border leading-none ${PHOTO && live ? "live-dot" : ""} ${
               key.id && key.id === dropTarget
-                ? "outline-3 outline-offset-1 outline-highlight"
+                ? "outline-3 outline-offset-2 outline-hot"
                 : key.id && hotKeys.has(key.id)
-                  ? "outline-2 outline-offset-1 outline-surface"
+                  ? `outline-2 outline-offset-2 ${PHOTO ? "outline-surface" : "outline-ink"}`
                   : ""
             } ${ms[0] ? "cursor-grab" : ""}`}
             style={{
               ...box(capBox.x, capBox.y, capBox.w, capBox.h),
               ...look,
-              padding: `${u(0.24)} ${u(0.14)} 0`, // clear of lines running along the row gaps
-              fontSize: u(0.26, 8),
+              borderRadius: PHOTO ? 5 : u(0.12, 4),
             }}
           >
-            {!PHOTO && key.legend}
+            {!PHOTO && (
+              <span
+                className={`absolute flex items-start justify-start overflow-hidden ${
+                  // Bound keys speak pixel, at whole-pixel sizes only (16px for short legends once a cap is ~28px wide).
+                  !ms.length ? "font-ui" : key.legend.length <= 2 ? "font-pixel text-[8px] @min-[720px]:text-[16px]" : "font-pixel text-[8px]"
+                }`}
+                style={{
+                  // The dished top face sits inside the skirt, lower lip thicker than the sides.
+                  inset: `${u(0.05)} ${u(0.09)} ${u(0.17)} ${u(0.09)}`,
+                  borderRadius: u(0.09, 3),
+                  background: FACE[kind],
+                  boxShadow: `inset 0 1px 0 ${kind === "dark" ? "rgba(255,255,255,0.12)" : "#fff"}, 0 0 0 0.5px rgba(11,11,15,0.08)`,
+                  padding: `${u(0.07)} ${u(0.09)}`, // clear of lines running along the row gaps
+                  fontSize: ms.length ? undefined : u(0.22, 8),
+                }}
+              >
+                {key.legend}
+              </span>
+            )}
             {PHOTO && own && lightLayer(own, capBox)}
           </div>
         );
       })}
 
-      {BANK_KEYS.map((b) => (
+      {gkeys && BANK_KEYS.map((b) => (
         <button
           key={b.bank}
           type="button"
@@ -321,10 +427,16 @@ export function KeyboardMap(props: Props) {
           // bank gets a thin outline; the M-keys aren't lit (the keyboard's own LEDs are).
           className={`absolute box-border flex cursor-pointer items-start justify-start rounded-[4px] border-none font-mono leading-none before:absolute before:-inset-[4px] before:content-[''] ${
             liveBanks.has(b.bank) ? "live-dot" : ""
-          } ${bank === b.bank ? "ring-2 ring-surface/80" : PHOTO ? "hover:ring-2 hover:ring-surface/40" : ""} ${PHOTO ? "bg-transparent" : ""}`}
+          } ${bank === b.bank ? (PHOTO ? "ring-2 ring-surface/80" : "ring-2 ring-ink") : PHOTO ? "hover:ring-2 hover:ring-surface/40" : "hover:ring-2 hover:ring-off"} ${PHOTO ? "bg-transparent" : ""}`}
           style={{
             ...box(keysX + b.x + 0.03, keysY + b.y + 0.03, b.w - 0.06, b.h - 0.06),
-            ...(PHOTO ? {} : cap(darkCap, bank === b.bank ? "var(--color-surface)" : "var(--color-off)")),
+            ...(PHOTO
+              ? {}
+              : {
+                  background: bank === b.bank ? SKIRT.dark : SKIRT.light,
+                  color: bank === b.bank ? "var(--color-surface)" : "#3a3a44",
+                  boxShadow: drop,
+                }),
             padding: `${u(0.1)} ${u(0.06)} 0`,
             fontSize: u(0.2, 7),
           }}
@@ -333,103 +445,10 @@ export function KeyboardMap(props: Props) {
         </button>
       ))}
 
-      <svg className="pointer-events-none absolute inset-0 h-full w-full" viewBox={`0 0 ${W} ${H}`} aria-hidden="true">
-        <defs>
-          <clipPath id="keyboard-case">
-            {/* The photo's case curves in at the sides */}
-            <rect x={leftW + (PHOTO ? 0.4 : 0)} y={bandH} width={slabW - (PHOTO ? 0.8 : 0)} height={slabH} />
-          </clipPath>
-        </defs>
-        {[
-          ...top.map((g, i) => {
-            const x = keysX + g.c.x;
-            const from = bandH - topPlaced[i].row * ROW_H - 0.3;
-            return { g, pts: `${x},${from} ${x},${keysY + g.t.y + 0.15}` };
-          }),
-          ...left.map((g, i) => {
-            // Angle outside the case, then along the gap above the key's row, so the line
-            // never runs across a keycap.
-            const gap = keysY + g.t.y;
-            const dotX = keysX + g.t.x + Math.min(0.35, g.c.x - g.t.x);
-            return { g, pts: `${LABEL_W + 0.1},${leftYs[i]} ${leftW - 0.15},${gap} ${dotX},${gap}` };
-          }),
-        ].map(({ g, pts }) => {
-          const on = isOn(g.ms);
-          const thick = g.ms.some((m) => m.id === hot) ? 0.09 : 0.05;
-          const [x, y] = pts.split(" ").at(-1)?.split(",").map(Number) ?? [0, 0];
-          return (
-            <g key={g.id}>
-              {/* Ink halo so a line stays readable where it crosses keycaps */}
-              <polyline points={pts} fill="none" className="stroke-ink" strokeWidth={thick + 0.1} clipPath="url(#keyboard-case)" />
-              <polyline points={pts} fill="none" strokeWidth={thick} className={on ? "stroke-lens" : "stroke-off"} />
-              <circle cx={x} cy={y} r={0.12} className={`fill-surface ${on ? "stroke-lens" : "stroke-off"}`} strokeWidth={0.04} />
-            </g>
-          );
-        })}
-      </svg>
+      {PHOTO && lines}
 
       {top.map((g, i) => label(g, keysX + g.c.x, bandH - topPlaced[i].row * ROW_H - 0.3))}
       {left.map((g, i) => label(g, 0.1, leftYs[i]))}
     </div>
-  );
-}
-
-interface CaseProps {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  keysX: number;
-  keysY: number;
-  W: number;
-  H: number;
-}
-
-/**
- * The G910's body, drawn by us: palm rest, case with a raised back deck holding the light
- * bar and lock LEDs, and the plate the keys float over. Same units as the keys.
- */
-function Case({ x, y, w, h, keysX, keysY, W, H }: CaseProps) {
-  const deckH = keysY - y + 1.15; // down to just above the F-row
-  const palmTop = y + h - 0.3;
-  const palm = `M ${x + 0.5} ${palmTop} H ${x + w - 0.5} L ${x + w - 1.3} ${palmTop + PALM - 0.35} Q ${x + w - 1.4} ${palmTop + PALM} ${x + w - 1.9} ${palmTop + PALM} H ${x + 1.9} Q ${x + 1.4} ${palmTop + PALM} ${x + 1.3} ${palmTop + PALM - 0.35} Z`;
-  const stop = (offset: string, color: string) => <stop offset={offset} style={{ stopColor: color }} />;
-  return (
-    <svg
-      className="pointer-events-none absolute inset-0 h-full w-full drop-shadow-[0_14px_22px_rgba(15,21,32,0.35)]"
-      viewBox={`0 0 ${W} ${H}`}
-      aria-hidden="true"
-    >
-      <defs>
-        <linearGradient id="case-body" x1="0" y1="0" x2="0" y2="1">
-          {stop("0", shade(34))}
-          {stop("0.08", shade(16))}
-          {stop("1", "var(--color-ink)")}
-        </linearGradient>
-        <linearGradient id="case-deck" x1="0" y1="0" x2="0" y2="1">
-          {stop("0", shade(40))}
-          {stop("1", shade(14))}
-        </linearGradient>
-        <linearGradient id="case-palm" x1="0" y1="0" x2="0" y2="1">
-          {stop("0", shade(8))}
-          {stop("0.25", shade(26))}
-          {stop("1", "var(--color-ink)")}
-        </linearGradient>
-        <filter id="light-glow" x="-20%" y="-300%" width="140%" height="700%">
-          <feGaussianBlur stdDeviation="0.12" />
-        </filter>
-      </defs>
-      <path d={palm} fill="url(#case-palm)" />
-      <rect x={x + w * 0.2} y={palmTop + 0.35} width={2.2} height={0.35} rx={0.08} style={{ fill: shade(6) }} />
-      <rect x={x} y={y} width={w} height={h} rx={0.55} fill="url(#case-body)" strokeWidth={0.04} style={{ stroke: "rgba(255,255,255,0.1)" }} />
-      <rect x={x + 0.04} y={y + 0.04} width={w - 0.08} height={deckH} rx={0.5} fill="url(#case-deck)" />
-      <line x1={x + 0.4} x2={x + w - 0.4} y1={y + 0.06} y2={y + 0.06} strokeWidth={0.03} style={{ stroke: "rgba(255,255,255,0.22)" }} />
-      <rect x={x + 0.18} y={y + deckH + 0.1} width={w - 0.36} height={h - deckH - 0.28} rx={0.3} style={{ fill: shade(10) }} />
-      <rect x={keysX + LIGHT_BAR.x} y={y + 0.12} width={LIGHT_BAR.w} height={0.2} rx={0.08} className="fill-lens" filter="url(#light-glow)" />
-      <rect x={keysX + LIGHT_BAR.x + 0.1} y={y + 0.16} width={LIGHT_BAR.w - 0.2} height={0.1} rx={0.05} style={{ fill: "color-mix(in srgb, var(--color-lens) 45%, var(--color-surface))" }} />
-      {[0, 1, 2].map((i) => (
-        <circle key={i} cx={keysX + LIGHT_BAR.ledsX} cy={keysY + 0.25 + i * 0.25} r={0.05} className="fill-lens" />
-      ))}
-    </svg>
   );
 }

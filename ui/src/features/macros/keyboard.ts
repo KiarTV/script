@@ -10,6 +10,8 @@ export interface Key {
   y: number;
   w: number;
   h: number;
+  /** G910-only parts (media keys, game mode, wheel…): drawn only over Kiar's photo. */
+  extra?: boolean;
 }
 
 const k = (id: string | null, legend: string, x: number, y: number, w = 1, h = 1): Key => ({ id, legend, x, y, w, h });
@@ -23,8 +25,8 @@ const shown = (legends: string[], x: number, y: number): Key[] => legends.map((l
  * numbers (see `PHOTO` in KeyboardMap.tsx).
  */
 /** The G-keys sit left of and above the standard board, which is shifted by this much. */
-const SHIFT_X = 1.21;
-const SHIFT_Y = 1.26;
+export const SHIFT_X = 1.21;
+export const SHIFT_Y = 1.26;
 const NUM = 1.26; // number row, below the F-row
 const NAV = 15.34; // Ins/Del/arrows column
 const PAD_X = 18.67; // numpad
@@ -105,14 +107,16 @@ const TOP = 0.23; // M-keys and G6–G9 sit a little below the media keys
 export const KEYS: Key[] = [
   ...[1, 2, 3, 4, 5].map((n) => k(`G${n}`, `G${n}`, 0, SHIFT_Y + NUM + n - 1)),
   ...[6, 7, 8, 9].map((n) => k(`G${n}`, `G${n}`, SHIFT_X + 1.69 + n - 6, TOP)),
-  k(null, "MR", 1.98, TOP, 0.62, 0.6),
-  // G910 extras, drawn only: game mode over Prt, backlight over Pause, media keys over the
-  // numpad, mute and the volume roller beside the F-row. The light bar is part of the case.
-  k(null, "Game", SHIFT_X + NAV - 0.15, 0, 1.05, 0.55),
-  k(null, "Light", SHIFT_X + NAV + 1.82, 0, 1.05, 0.55),
-  ...["◀◀", "▶", "■", "▶▶"].map((l, i) => k(null, l, SHIFT_X + 18.5 + i, 0, 1, 0.55)),
-  k(null, "◁×", SHIFT_X + 18.94, SHIFT_Y + 0.12, 1.04, 0.62),
-  k(null, WHEEL, SHIFT_X + 20.6, SHIFT_Y + 0.12, 1.8, 0.72),
+  // G910 extras: MR, game mode over Prt, backlight over Pause, media keys over the numpad,
+  // mute and the volume roller beside the F-row. The light bar is part of the case.
+  ...[
+    k(null, "MR", 1.98, TOP, 0.62, 0.6),
+    k(null, "Game", SHIFT_X + NAV - 0.15, 0, 1.05, 0.55),
+    k(null, "Light", SHIFT_X + NAV + 1.82, 0, 1.05, 0.55),
+    ...["◀◀", "▶", "■", "▶▶"].map((l, i) => k(null, l, SHIFT_X + 18.5 + i, 0, 1, 0.55)),
+    k(null, "◁×", SHIFT_X + 18.94, SHIFT_Y + 0.12, 1.04, 0.62),
+    k(null, WHEEL, SHIFT_X + 20.6, SHIFT_Y + 0.12, 1.8, 0.72),
+  ].map((key) => ({ ...key, extra: true })),
   ...STANDARD.map((key) => ({ ...key, x: key.x + SHIFT_X, y: key.y + SHIFT_Y })),
 ];
 
