@@ -38,7 +38,21 @@ test("a running macro: row with its key and tooltip, lit key with its callout, l
   expect(screen.getAllByText("Ctrl+Alt+C")).toHaveLength(2); // list + callout combo
   expect(document.querySelector<HTMLElement>('[data-key="C"]')?.dataset.state).toBe("on");
   expect(screen.queryByRole("button", { name: "Auto-click is on" })).toBeNull(); // on because it's on a key
-  expect(screen.getByText("Running")).toBeTruthy();
+  expect(screen.getByRole("region", { name: "Running" }).textContent).toContain("Auto-clickRunning");
+});
+
+test("the list groups by state, and a click on a key shows only the macros on it", () => {
+  useMacros.setState({ macros: [autoClick, { ...fish, enabled: false }] });
+  render(<MacroList />);
+  expect(screen.getByRole("region", { name: "On" }).textContent).toContain("Auto-click");
+  expect(screen.getByRole("region", { name: "Off" }).textContent).toContain("Auto-fish");
+  const key = document.querySelector<HTMLElement>('[data-key="C"]');
+  if (!key) throw new Error("no C key");
+  fireEvent.click(key);
+  expect(screen.queryByRole("region", { name: "Off" })).toBeNull();
+  expect(screen.getByText("Macros on").textContent).toContain("C");
+  fireEvent.click(screen.getByRole("button", { name: "Show all" }));
+  expect(screen.getByRole("region", { name: "Off" })).toBeTruthy();
 });
 
 test("search filters the list by name or hotkey, the keyboard keeps every macro", () => {

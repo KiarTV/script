@@ -115,7 +115,7 @@ export function Page({
 }) {
   return (
     <main className="box-border flex min-h-0 w-full flex-1 flex-col overflow-y-auto">
-      <header className="flex flex-none flex-wrap items-end gap-x-6 gap-y-3 border-b border-ink px-8 pt-7 pb-4">
+      <header data-tauri-drag-region className="flex flex-none flex-wrap items-end gap-x-6 gap-y-3 border-b border-ink px-8 pt-10 pb-4">
         <h1 className={pageTitle}>{title}</h1>
         {actions && <div className="ml-auto flex flex-wrap items-center gap-2">{actions}</div>}
       </header>

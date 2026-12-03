@@ -46,10 +46,13 @@ export function Rail({ pages }: { pages: { id: PageId; label: string }[] }) {
 
   return (
     <nav
+      data-tauri-drag-region
       aria-label="Main"
       className="box-border flex w-[216px] flex-none flex-col gap-1 bg-ink px-3 pt-6 pb-4 text-surface max-md:w-[184px]"
     >
-      <span className="px-3 pb-6 font-pixel text-base leading-none">MACRO TOOL</span>
+      <span data-tauri-drag-region className="px-3 pb-6 font-pixel text-base leading-none">
+        MACRO TOOL
+      </span>
       {pages.map((p) => (
         <button
           key={p.id}

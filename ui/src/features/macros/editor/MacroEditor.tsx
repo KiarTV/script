@@ -121,9 +121,9 @@ export function MacroEditor({ saved }: { saved: Macro }) {
 
       <section
         aria-label={`Edit ${draft.name}`}
-        className="box-border flex min-w-0 flex-[999_1_640px] flex-col gap-5 px-9 pt-[26px] pb-9"
+        className="box-border flex min-w-0 flex-[999_1_640px] flex-col gap-5 px-9 pt-11 pb-9"
       >
-        <div className="flex flex-wrap items-center gap-3">
+        <div data-tauri-drag-region className="flex flex-wrap items-center gap-3">
           <input
             aria-label="Macro name"
             value={draft.name}

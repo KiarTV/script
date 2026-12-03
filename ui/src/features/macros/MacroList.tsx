@@ -9,7 +9,7 @@ import { useMacros } from "./store";
 import { sentence } from "./sentence";
 import { Dialog, ErrorNote, Switch, field, outlineBtn, pageTitle, primaryBtn } from "./parts";
 import { KeyboardMap } from "./KeyboardMap";
-import { hotkeyFor, keyLabel } from "./keyboard";
+import { hotkeyFor, keyLabel, parseHotkey } from "./keyboard";
 import { api, type Backlight } from "./api";
 import type { Macro } from "./types";
 
@@ -41,6 +41,8 @@ export function MacroList() {
   const { create, open, assignKey, unassign } = useMacros.getState();
   const [hot, setHot] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  /** A key clicked on the board: the list shows only the macros on it, in every bank. */
+  const [picked, setPicked] = useState<string | null>(null);
   const [backlight, setBacklight] = useState<Backlight | null>(null);
   // The board shows the keyboard's real colours; read again on focus, after a change in G HUB.
   useEffect(() => {
@@ -60,16 +62,20 @@ export function MacroList() {
   const dragged = useRef(false);
 
   const q = query.trim().toLowerCase();
+  const onKey = (m: Macro) => (m.trigger.kind === "hotkey" ? parseHotkey(m.trigger.keys)?.main : undefined);
   const shown = macros.filter(
     (m) =>
-      m.name.toLowerCase().includes(q) ||
-      (m.trigger.kind === "hotkey" && keyLabel(m.trigger.keys).toLowerCase().includes(q)) ||
-      (m.trigger.kind === "hotkey" && m.trigger.keys.toLowerCase().includes(q)),
+      (!picked || onKey(m) === picked) &&
+      (m.name.toLowerCase().includes(q) ||
+        (m.trigger.kind === "hotkey" && keyLabel(m.trigger.keys).toLowerCase().includes(q)) ||
+        (m.trigger.kind === "hotkey" && m.trigger.keys.toLowerCase().includes(q))),
   );
 
-  // The board ranks what matters now: running, then on a key, then the rest.
+  // The board groups what matters now: running, then on, then off (list order inside each).
   const rank = (m: Macro) => (running.includes(m.id) ? 0 : m.enabled ? 1 : 2);
-  const ordered = shown.map((m, i) => ({ m, i })).sort((x, y) => rank(x.m) - rank(y.m) || x.i - y.i);
+  const groups = ["Running", "On", "Off"]
+    .map((title, r) => ({ title, ms: shown.filter((m) => rank(m) === r) }))
+    .filter((g) => g.ms.length > 0);
 
   const fail = (id: string, e: unknown) =>
     useMacros.setState({ lastError: { id, message: String(e), line: null } });
@@ -131,12 +137,17 @@ export function MacroList() {
   };
 
   const draggedMacro = drag && macros.find((m) => m.id === drag.id);
+  const smallBtn =
+    "min-h-11 cursor-pointer rounded-[6px] border-[1.5px] border-border bg-surface px-3 font-ui text-[13px] font-semibold text-ink hover:border-ink";
 
   return (
     <main
       className={`flex min-w-0 flex-1 flex-col overflow-hidden ${drag ? "cursor-grabbing select-none" : ""}`}
     >
-      <header className="flex flex-none flex-wrap items-end gap-x-6 gap-y-3 border-b border-ink bg-surface px-8 pt-7 pb-4">
+      <header
+        data-tauri-drag-region
+        className="flex flex-none flex-wrap items-end gap-x-6 gap-y-3 border-b border-ink bg-surface px-8 pt-10 pb-4"
+      >
         <h1 className={pageTitle}>Macros</h1>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {macros.length > 0 && (
@@ -182,22 +193,47 @@ export function MacroList() {
                 key. Start with New macro.
               </p>
             </div>
-          ) : ordered.length === 0 ? (
-            <p className="m-0 px-6 py-8 text-[15px] text-muted">No macro matches “{query.trim()}”.</p>
           ) : (
-            <ul className="m-0 flex list-none flex-col p-0">
-              {ordered.map(({ m }) => (
-                <MacroRow
-                  key={m.id}
-                  m={m}
-                  isRunning={running.includes(m.id)}
-                  isHot={hot === m.id || drag?.id === m.id}
-                  setHot={setHot}
-                  onOpen={openUnlessDragged}
-                  onGrab={grab("list")}
-                />
-              ))}
-            </ul>
+            <>
+              {picked && (
+                <p className="m-0 flex min-h-14 flex-none items-center gap-2 border-b border-ink bg-ground px-5 text-[13px] font-semibold">
+                  Macros on
+                  <kbd className="rounded-[3px] bg-ink px-1.5 py-1 font-pixel text-[16px] leading-none font-normal text-surface">
+                    {picked}
+                  </kbd>
+                  <button type="button" onClick={() => setPicked(null)} className={`ml-auto ${smallBtn}`}>
+                    Show all
+                  </button>
+                </p>
+              )}
+              {groups.length === 0 ? (
+                <p className="m-0 px-6 py-8 text-[15px] text-muted">
+                  {q ? `No macro matches “${query.trim()}”.` : `Nothing is on ${picked} yet. Drag a macro onto it.`}
+                </p>
+              ) : (
+                groups.map((g) => (
+                  <section key={g.title} aria-label={g.title}>
+                    <h2 className="sticky top-0 z-10 m-0 flex items-baseline gap-2 border-b border-border bg-surface px-5 pt-4 pb-1.5 font-ui text-[13px] font-semibold text-muted">
+                      {g.title}
+                      <span className="font-normal">{g.ms.length}</span>
+                    </h2>
+                    <ul className="m-0 flex list-none flex-col p-0">
+                      {g.ms.map((m) => (
+                        <MacroRow
+                          key={m.id}
+                          m={m}
+                          isRunning={running.includes(m.id)}
+                          isHot={hot === m.id || drag?.id === m.id}
+                          setHot={setHot}
+                          onOpen={openUnlessDragged}
+                          onGrab={grab("list")}
+                        />
+                      ))}
+                    </ul>
+                  </section>
+                ))
+              )}
+            </>
           )}
         </section>
 
@@ -214,6 +250,10 @@ export function MacroList() {
             onGrab={grab("key")}
             onRemove={takeOff}
             backlight={backlight}
+            picked={picked}
+            onPickKey={(id) => {
+              if (!dragged.current) setPicked((p) => (p === id ? null : id));
+            }}
           />
           <p className="m-0 max-w-[62ch] text-sm leading-snug text-muted">
             Drag a macro onto a key to turn it on, and off the board to turn it off. Hold Ctrl, Alt or Shift while you

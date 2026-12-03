@@ -65,12 +65,17 @@ interface Props {
   onRemove: (id: string) => void;
   /** The keyboard's real colours from G HUB; null = unknown, then keys with a macro light up. */
   backlight?: Backlight | null;
+  /** A click on a key: the list shows only the macros on it (every bank). */
+  onPickKey: (id: string) => void;
+  /** The key the list is filtered to. */
+  picked: string | null;
 }
 
 const hotkeyOf = (m: Macro) => (m.trigger.kind === "hotkey" ? parseHotkey(m.trigger.keys) : null);
 
 export function KeyboardMap(props: Props) {
-  const { macros, running, hot, setHot, onOpen, bank, setBank, dropTarget, onGrab, onRemove, backlight } = props;
+  const { macros, running, hot, setHot, onOpen, bank, setBank, dropTarget, onGrab, onRemove, backlight, onPickKey, picked } =
+    props;
   // The board's width in px: callout text has a minimum size, so their spacing can't be in key units alone.
   const ref = useRef<HTMLDivElement>(null);
   const [px, setPx] = useState(0);
@@ -393,15 +398,17 @@ export function KeyboardMap(props: Props) {
             data-state={ms.length ? (on ? "on" : "off") : undefined}
             onMouseEnter={ms[0] ? () => setHot(ms[0].id) : undefined}
             onMouseLeave={ms[0] ? () => setHot(null) : undefined}
-            onClick={ms[0] ? () => onOpen(ms[0].id) : undefined}
+            onClick={droppable(key.id) ? () => onPickKey(key.id as string) : undefined}
             onPointerDown={ms[0] ? (e) => onGrab(e, ms[0].id) : undefined}
             className={`absolute box-border leading-none ${PHOTO && live ? "live-dot" : ""} ${
               key.id && key.id === dropTarget
                 ? "outline-3 outline-offset-2 outline-hot"
-                : key.id && hotKeys.has(key.id)
+                : key.id && key.id === picked
+                  ? `outline-3 outline-offset-2 ${PHOTO ? "outline-surface" : "outline-ink"}`
+                  : key.id && hotKeys.has(key.id)
                   ? `outline-2 outline-offset-2 ${PHOTO ? "outline-surface" : "outline-ink"}`
                   : ""
-            } ${ms[0] ? "cursor-grab" : ""}`}
+            } ${ms[0] ? "cursor-grab" : droppable(key.id) ? "cursor-pointer" : ""}`}
             style={{
               ...box(capBox.x, capBox.y, capBox.w, capBox.h),
               ...look,
