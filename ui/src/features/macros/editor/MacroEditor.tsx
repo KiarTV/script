@@ -1,4 +1,5 @@
 // Full-screen editor from docs/design/macros-studio-mockup.html (open view).
+import { WindowControls } from "../../shell/WindowControls";
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { useMacros } from "../store";
@@ -121,7 +122,7 @@ export function MacroEditor({ saved }: { saved: Macro }) {
 
       <section
         aria-label={`Edit ${draft.name}`}
-        className="box-border flex min-w-0 flex-[999_1_640px] flex-col gap-5 px-9 pt-11 pb-9"
+        className="box-border flex min-w-0 flex-[999_1_640px] flex-col gap-5 px-9 pt-5 pb-9"
       >
         <div data-tauri-drag-region className="flex flex-wrap items-center gap-3">
           <input
@@ -154,6 +155,7 @@ export function MacroEditor({ saved }: { saved: Macro }) {
             >
               {confirmDelete ? "Click again to delete" : "Delete"}
             </button>
+            <WindowControls />
           </div>
         </div>
 

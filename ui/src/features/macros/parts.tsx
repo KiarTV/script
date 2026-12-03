@@ -1,6 +1,7 @@
 // Small pieces shared by the list and the editor, styled after the mockup.
 import { useEffect, useRef, type ReactNode } from "react";
 import type { Part } from "./sentence";
+import { WindowControls } from "../shell/WindowControls";
 
 export function Sentence({ parts, keySize = "text-[17px]" }: { parts: Part[]; keySize?: string }) {
   return (
@@ -81,15 +82,6 @@ export function Switch({
 }
 
 // Shared looks (DESIGN.md): use these instead of re-typing class strings.
-/** An 8×8 pixel icon on the bitmap type's grid ("#" is a lit pixel), drawn at 16px. */
-export function PixelIcon({ rows }: { rows: string[] }) {
-  return (
-    <svg width="16" height="16" viewBox="0 0 8 8" shapeRendering="crispEdges" aria-hidden="true" className="flex-none">
-      {rows.flatMap((r, y) => [...r].map((c, x) => (c === "#" ? <rect key={`${x}-${y}`} x={x} y={y} width="1" height="1" fill="currentColor" /> : null)))}
-    </svg>
-  );
-}
-
 export const primaryBtn =
   "min-h-11 flex-none cursor-pointer rounded-[6px] border-none bg-ink px-[18px] font-ui text-[15px] font-semibold whitespace-nowrap text-surface hover:bg-[color-mix(in_srgb,var(--color-ink)_82%,var(--color-muted))] disabled:cursor-default disabled:bg-off disabled:text-muted";
 export const outlineBtn =
@@ -98,6 +90,8 @@ export const card = "box-border flex w-full flex-col gap-4 rounded-[10px] border
 export const field =
   "min-h-11 rounded-[6px] border-[1.5px] border-border bg-surface px-3 font-ui text-[15px] text-ink outline-none placeholder:text-muted hover:border-off focus:border-ink";
 /** Page titles are the machine's voice: whole-pixel bitmap, 48px. */
+/** Every page's top: short, a hairline under it, and it drags the window (ADR 0015). */
+export const pageHeader = "flex flex-none flex-wrap items-end gap-x-6 gap-y-3 border-b border-border px-8 pt-5 pb-3";
 export const pageTitle = "m-0 font-pixel text-[48px] leading-[0.8] font-normal uppercase";
 export const sectionTitle = "m-0 font-heading text-[17px] font-bold";
 
@@ -115,9 +109,12 @@ export function Page({
 }) {
   return (
     <main className="box-border flex min-h-0 w-full flex-1 flex-col overflow-y-auto">
-      <header data-tauri-drag-region className="flex flex-none flex-wrap items-end gap-x-6 gap-y-3 border-b border-ink px-8 pt-10 pb-4">
+      <header data-tauri-drag-region className={pageHeader}>
         <h1 className={pageTitle}>{title}</h1>
-        {actions && <div className="ml-auto flex flex-wrap items-center gap-2">{actions}</div>}
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {actions}
+          <WindowControls />
+        </div>
       </header>
       <div className={`box-border w-full ${width} px-8 pb-10`}>{children}</div>
     </main>

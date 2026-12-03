@@ -1,6 +1,6 @@
 // The app frame's left rail: pages, what's running, and Stop all (always one key away).
 import { create } from "zustand";
-import { PixelIcon } from "../macros/parts";
+import { PixelIcon } from "./PixelIcon";
 import { useMacros } from "../macros/store";
 
 export type PageId = "macros" | "send" | "account" | "settings";

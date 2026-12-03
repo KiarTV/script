@@ -1,7 +1,8 @@
-// The window has no Windows title bar (ADR 0015): page headers and the rail drag it, and
-// these three buttons sit small in the top-right corner of every page.
+// The window has no Windows title bar (ADR 0015). Only close shows, at the end of each
+// header's buttons; holding the pointer on it (or tabbing to it) slides out minimize and
+// maximize to its left.
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { PixelIcon } from "../macros/parts";
+import { PixelIcon } from "./PixelIcon";
 
 const ICONS = {
   minimize: ["........", "........", "........", "........", "........", "........", "########", "........"],
@@ -9,29 +10,24 @@ const ICONS = {
   close: ["##....##", ".##..##.", "..####..", "...##...", "..####..", ".##..##.", "##....##", "........"],
 };
 
+const btn = "flex size-11 flex-none cursor-pointer items-center justify-center rounded-[6px] border-none bg-transparent p-0";
+
 export function WindowControls() {
-  // Closing hides to the tray (src-tauri on_window_event), same as the old title bar.
-  const buttons = [
-    { id: "minimize", label: "Minimize", run: () => getCurrentWindow().minimize() },
-    { id: "maximize", label: "Maximize or restore", run: () => getCurrentWindow().toggleMaximize() },
-    { id: "close", label: "Close to the tray", run: () => getCurrentWindow().close() },
-  ] as const;
   return (
-    <div className="fixed top-0 right-0 z-40 flex">
-      {buttons.map((b) => (
-        <button
-          key={b.id}
-          type="button"
-          aria-label={b.label}
-          title={b.label}
-          onClick={() => void b.run()}
-          className={`flex h-8 w-11 cursor-pointer items-center justify-center border-none bg-transparent p-0 text-muted ${
-            b.id === "close" ? "hover:bg-hot hover:text-ink" : "hover:bg-ground hover:text-ink"
-          }`}
-        >
-          <PixelIcon rows={ICONS[b.id]} />
+    <div role="group" aria-label="Window" className="group flex items-center">
+      {/* Hidden until a held hover (0.45s) or focus; they fold away at once when you leave. */}
+      <div className="flex w-0 overflow-hidden opacity-0 transition-[width,opacity] duration-150 group-focus-within:w-[88px] group-focus-within:opacity-100 group-hover:w-[88px] group-hover:opacity-100 group-hover:delay-[450ms]">
+        <button type="button" aria-label="Minimize" title="Minimize" onClick={() => void getCurrentWindow().minimize()} className={`${btn} text-muted hover:bg-ground hover:text-ink`}>
+          <PixelIcon rows={ICONS.minimize} />
         </button>
-      ))}
+        <button type="button" aria-label="Maximize or restore" title="Maximize or restore" onClick={() => void getCurrentWindow().toggleMaximize()} className={`${btn} text-muted hover:bg-ground hover:text-ink`}>
+          <PixelIcon rows={ICONS.maximize} />
+        </button>
+      </div>
+      {/* Closing hides to the tray (src-tauri on_window_event), as the old title bar did. */}
+      <button type="button" aria-label="Close to the tray" title="Close to the tray" onClick={() => void getCurrentWindow().close()} className={`${btn} text-muted hover:bg-hot hover:text-ink`}>
+        <PixelIcon rows={ICONS.close} />
+      </button>
     </div>
   );
 }

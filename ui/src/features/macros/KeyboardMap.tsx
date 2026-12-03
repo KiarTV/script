@@ -23,7 +23,7 @@ import {
   sideOf,
   keyLabel,
 } from "./keyboard";
-import { PixelIcon } from "./parts";
+import { PixelIcon } from "../shell/PixelIcon";
 import type { Backlight } from "./api";
 import type { Macro } from "./types";
 

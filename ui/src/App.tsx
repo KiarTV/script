@@ -8,7 +8,6 @@ import { startSync } from "./features/cloud/sync";
 import { Admin } from "./features/admin/Admin";
 import { AppSettings } from "./features/settings/AppSettings";
 import { FirstRun } from "./features/settings/FirstRun";
-import { WindowControls } from "./features/shell/WindowControls";
 import { Rail, useNav, type PageId } from "./features/shell/Rail";
 
 export function App() {
@@ -52,7 +51,6 @@ export function App() {
       ) : (
         <MacroList />
       )}
-      <WindowControls />
       <FirstRun />
     </div>
   );
