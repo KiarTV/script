@@ -4,7 +4,7 @@
 // Macros are dropped on keys to bind them (ADR 0008); M1–M3 pick the G-key bank shown.
 // Friends don't own a G910 (ADR 0014): the drawn board is a generic full-size keyboard, with
 // the G-key column only when G HUB is there or a macro already sits on a G-key.
-import type { CSSProperties, PointerEvent } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import {
   BANK_KEYS,
   BOARD_H,
@@ -71,6 +71,16 @@ const hotkeyOf = (m: Macro) => (m.trigger.kind === "hotkey" ? parseHotkey(m.trig
 
 export function KeyboardMap(props: Props) {
   const { macros, running, hot, setHot, onOpen, bank, setBank, dropTarget, onGrab, onRemove, backlight } = props;
+  // The board's width in px: callout text has a minimum size, so their spacing can't be in key units alone.
+  const ref = useRef<HTMLDivElement>(null);
+  const [px, setPx] = useState(0);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(([e]) => setPx(e.contentRect.width));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   // Keys lit in another colour than the base, as on the real board: G HUB's per-key colours,
   // then the light of each running macro (engine `Macro.light`).
   const keyLight = new Map(Object.entries(backlight?.keys ?? {}));
@@ -110,22 +120,29 @@ export function KeyboardMap(props: Props) {
     top.map((g) => g.c.x),
     LABEL_W,
   );
-  const rows = top.length ? Math.max(...topPlaced.map((p) => p.row)) + 1 : 0;
-  const bandH = rows ? rows * ROW_H + 0.6 : 0.2;
   const leftW = left.length ? LABEL_W + 1.2 : 0;
   const pad = PHOTO?.pad ?? { l: PAD, t: PAD, r: PAD, b: PAD };
   // Without G-keys the board starts where the standard keys do.
   const cut = { x: gkeys ? 0 : SHIFT_X, y: gkeys ? 0 : SHIFT_Y };
   const keysX = leftW + pad.l - cut.x;
-  const keysY = bandH + pad.t - cut.y;
-  const leftYs = placeLeft(
-    left.map((g) => keysY + g.t.y),
-    ROW_H,
-  );
-
   const slabW = BOARD_W - cut.x + pad.l + pad.r;
   const slabH = BOARD_H - cut.y + pad.t + pad.b;
   const W = Math.max(leftW + slabW, ...topPlaced.map((p) => keysX + p.x + LABEL_W));
+
+  // A callout's real height (names over a key chip, with the text's minimum sizes), in key units.
+  const perKey = px / W;
+  const names = Math.min(2, Math.max(1, ...groups.map((g) => g.ms.length)));
+  const chip = px >= 880 ? 16 : 8;
+  const needPx = names * Math.max(11, 0.36 * perKey) * 1.25 + chip * 1.6 + 15;
+  const rowH = perKey ? Math.max(ROW_H, needPx / perKey) : ROW_H;
+
+  const rows = top.length ? Math.max(...topPlaced.map((p) => p.row)) + 1 : 0;
+  const bandH = rows ? rows * rowH + 0.6 : 0.2;
+  const keysY = bandH + pad.t - cut.y;
+  const leftYs = placeLeft(
+    left.map((g) => keysY + g.t.y),
+    rowH,
+  );
   const H = Math.max(bandH + slabH + (PHOTO ? 0 : 0.5), ...leftYs.map((y) => y + 0.3));
   const box = (x: number, y: number, w: number, h: number): CSSProperties => ({
     left: `${(x / W) * 100}%`,
@@ -254,7 +271,7 @@ export function KeyboardMap(props: Props) {
           {[
             ...top.map((g, i) => {
               const x = keysX + g.c.x;
-              const from = bandH - topPlaced[i].row * ROW_H - 0.3;
+              const from = bandH - topPlaced[i].row * rowH - 0.3;
               // Stop at the cap's top edge, so the end mark never sits on its legend.
               return { g, pts: `${x},${from} ${x},${keysY + g.t.y}` };
             }),
@@ -289,7 +306,7 @@ export function KeyboardMap(props: Props) {
   );
 
   return (
-    <div className="@container relative w-full" style={{ aspectRatio: `${W} / ${H}` }}>
+    <div ref={ref} className="@container relative w-full" style={{ aspectRatio: `${W} / ${H}` }}>
       {PHOTO ? (
         <img
           src={PHOTO.src}
@@ -447,7 +464,7 @@ export function KeyboardMap(props: Props) {
 
       {PHOTO && lines}
 
-      {top.map((g, i) => label(g, keysX + g.c.x, bandH - topPlaced[i].row * ROW_H - 0.3))}
+      {top.map((g, i) => label(g, keysX + g.c.x, bandH - topPlaced[i].row * rowH - 0.3))}
       {left.map((g, i) => label(g, 0.1, leftYs[i]))}
     </div>
   );

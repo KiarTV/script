@@ -307,7 +307,7 @@ function MacroRow({
       }}
       onMouseLeave={() => setHot(null)}
       onPointerDown={(e) => onGrab(e, m.id)}
-      className={`grid min-h-[62px] cursor-grab touch-none grid-cols-[116px_1fr_auto] items-center gap-x-4 border-b border-border px-5 select-none ${tone}`}
+      className={`grid min-h-12 cursor-grab touch-none grid-cols-[116px_1fr_auto] items-center gap-x-4 border-b border-border px-5 select-none ${tone}`}
     >
       {keys === null ? (
         <span className={`text-[13px] ${isRunning ? "text-off" : "text-muted"}`}>
@@ -337,16 +337,14 @@ function MacroRow({
         <span className={`truncate font-ui text-[15px] font-semibold ${!m.enabled && !isRunning ? "text-muted" : ""}`}>
           {m.name}
         </span>
-        <span className={`truncate text-[13px] ${isRunning ? "text-off" : "text-muted"}`}>
-          {change ? (
-            <span className={isRunning ? "text-surface" : "font-semibold text-ink"}>
-              <span aria-hidden="true" className="mr-1.5 inline-block size-2 bg-hot align-[1px]" />
-              {change.running ? "Started" : "Stopped"} at {clock(change.at)}
-            </span>
-          ) : (
-            summary
-          )}
-        </span>
+        {/* One line per macro so a long list stays scannable; what it does is in the tooltip.
+            A fresh start/stop adds a second line until you look. */}
+        {change && (
+          <span className={`truncate text-[13px] ${isRunning ? "text-surface" : "font-semibold text-ink"}`}>
+            <span aria-hidden="true" className="mr-1.5 inline-block size-2 bg-hot align-[1px]" />
+            {change.running ? "Started" : "Stopped"} at {clock(change.at)}
+          </span>
+        )}
       </button>
       {keys === null ? (
         // Not a hotkey macro: it has no key to sit on, so it keeps its switch.
