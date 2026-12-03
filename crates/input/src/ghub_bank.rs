@@ -5,7 +5,7 @@
 //! list to find the G910, its `mstate` (the bank), and the `mstate/changed` notice.
 //! No G HUB = we retry every few seconds and nothing else happens.
 use serde_json::{Value, json};
-use std::{thread, time::Duration};
+use std::{net::TcpStream, thread, time::Duration};
 use tungstenite::{ClientRequestBuilder, Message, http::Uri};
 
 const URL: &str = "ws://127.0.0.1:9010";
@@ -28,12 +28,19 @@ pub fn watch_ghub_bank(on_bank: impl Fn(u8) + Send + 'static) {
     }
 }
 
-fn follow(on_bank: &impl Fn(u8)) -> Result<(), tungstenite::Error> {
+pub(crate) type Socket = tungstenite::WebSocket<tungstenite::stream::MaybeTlsStream<TcpStream>>;
+
+/// Connects to G HUB's agent the way its own window does.
+pub(crate) fn connect() -> Result<Socket, tungstenite::Error> {
     let uri: Uri = URL.parse().map_err(tungstenite::http::Error::from)?;
     let request = ClientRequestBuilder::new(uri)
         .with_header("Origin", "file://")
         .with_sub_protocol("json");
-    let (mut ws, _) = tungstenite::connect(request)?;
+    Ok(tungstenite::connect(request)?.0)
+}
+
+fn follow(on_bank: &impl Fn(u8)) -> Result<(), tungstenite::Error> {
+    let mut ws = connect()?;
     ws.send(text(get("devices", "/devices/list")))?;
     ws.send(text(
         json!({ "msgId": "changed", "verb": "SUBSCRIBE", "path": "/input/mstate/changed" }),
@@ -54,11 +61,11 @@ fn follow(on_bank: &impl Fn(u8)) -> Result<(), tungstenite::Error> {
     }
 }
 
-fn text(m: Value) -> Message {
+pub(crate) fn text(m: Value) -> Message {
     Message::text(m.to_string())
 }
 
-fn get(id: &str, path: &str) -> Value {
+pub(crate) fn get(id: &str, path: &str) -> Value {
     json!({ "msgId": id, "verb": "GET", "path": path })
 }
 

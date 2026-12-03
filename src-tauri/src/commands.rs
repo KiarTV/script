@@ -235,12 +235,50 @@ pub fn import_ghub(app: AppHandle, state: State<AppState>) -> CmdResult<engine::
     let scratch = app.path().temp_dir().map_err(msg)?.join("macro-tool-ghub");
     let json = engine::ghub::read_settings(&lghub, &scratch).map_err(msg)?;
     let existing = state.engine.list().into_iter().map(|m| m.id).collect();
-    let report = engine::ghub::import(&json, &existing).map_err(msg)?;
+    let mut report = engine::ghub::import(&json, &existing).map_err(msg)?;
     for m in &report.imported {
         state.storage.save(m).map_err(msg)?;
         state.engine.upsert(m.clone()).map_err(msg)?;
     }
+    // Every G-key with a macro, also ones imported before: importing again is how to get back
+    // to "Set them in G HUB", the one-time G910 setup (ADR 0011).
+    report.g_hub_keys = engine::gkeys::slots_of(&state.engine.list())
+        .into_iter()
+        .filter_map(|(g, bank)| {
+            Some((
+                format!("G{g} · M{bank}"),
+                engine::gkeys::gkey_hotkey(g, bank)?,
+            ))
+        })
+        .collect();
     Ok(report)
+}
+
+/// Sets every G-key in G HUB (G1–G9, M1–M3) to send its Macro tool hotkey (ADR 0011), macro
+/// or not: Macro tool fully replaces G HUB's macros and actions. G HUB's settings are backed
+/// up first. Returns (G-keys set, backup folder).
+#[tauri::command]
+pub async fn set_ghub_gkeys(app: AppHandle) -> CmdResult<(usize, String)> {
+    let slots: Vec<(u8, u8)> = (1..=3)
+        .flat_map(|bank| (1..=9).map(move |g| (g, bank)))
+        .collect();
+    let lghub = app.path().local_data_dir().map_err(msg)?.join("LGHUB");
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(msg)?
+        .as_secs();
+    let backup = app
+        .path()
+        .app_data_dir()
+        .map_err(msg)?
+        .join("ghub-backup")
+        .join(secs.to_string());
+    engine::ghub::copy_settings(&lghub, &backup).map_err(msg)?;
+    let n = tauri::async_runtime::spawn_blocking(move || input::set_ghub_gkeys(&slots))
+        .await
+        .map_err(msg)?
+        .map_err(msg)?;
+    Ok((n, backup.display().to_string()))
 }
 
 /// The G910's backlight as G HUB has it set, so the Macros page can show the real colours.

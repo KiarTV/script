@@ -245,6 +245,9 @@ for anything decided along the way.
   works and Undo goes back to v2.
 
 ### Phase 5 — Ship
+- **First, right after Phase 4:** a Settings screen holding "Import from G HUB" and its
+  one-time G-key setup "Set them in G HUB" (`ui/src/features/macros/GhubImport.tsx`,
+  ADR 0011). Both were taken off the Macros page; until then they aren't shown anywhere.
 - Tauri updater, NSIS installer, code signing (look at options/costs first), crash
   logs stored locally only, first-run onboarding (panic key, ban warning).
 

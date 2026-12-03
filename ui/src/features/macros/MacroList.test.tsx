@@ -8,7 +8,6 @@ import type { Macro } from "./types";
 vi.mock("./api", () => ({
   api: {
     saveMacro: vi.fn(async (m: Macro) => m),
-    importGhub: vi.fn(),
     ghubBacklight: vi.fn(async () => null),
     gkeyBank: vi.fn(async () => 0),
   },
@@ -24,11 +23,10 @@ afterEach(() => {
 const fish: Macro = { ...autoClick, id: "2", name: "Auto-fish", trigger: { kind: "hotkey", keys: "F16", mode: "toggle" } };
 
 
-test("empty list shows the empty state and the ban warning", () => {
+test("empty list shows the empty state", () => {
   render(<MacroList />);
   expect(screen.getByText(/No macros yet/)).toBeTruthy();
   expect(screen.getByText("Nothing is running.")).toBeTruthy();
-  expect(screen.getByText(/get accounts banned/)).toBeTruthy();
 });
 
 test("a running macro: row with its key and tooltip, lit key with its callout, live state", () => {
@@ -101,19 +99,4 @@ test("the board shows the bank G HUB reports, and a running bank's M-key pulses"
   expect(screen.getAllByRole("button", { name: "Edit Bank three" })).toHaveLength(2); // row + callout
   act(() => useMacros.setState({ bank: 1, running: ["m3"] }));
   expect(m3Key.className).toContain("live-dot");
-});
-
-test("import shows what came over and which keystrokes to set in G HUB", async () => {
-  vi.mocked(api.importGhub).mockResolvedValue({
-    imported: [{ ...fish, enabled: true }],
-    skipped: [["Password", "it looks like it types a password; it stays in G HUB"]],
-    g_hub_keys: [["G4 · M1", "F16"]],
-  });
-  render(<MacroList />);
-  fireEvent.click(screen.getByRole("button", { name: "Import from G HUB" }));
-  const dialog = await screen.findByRole("dialog", { name: "Import from G HUB" });
-  expect(dialog.textContent).toContain("1 macro imported, 1 of them already on their G-key.");
-  expect(dialog.textContent).toContain("G4 · M1 → F16");
-  expect(dialog.textContent).toContain("Password: it looks like it types a password");
-  expect(useMacros.getState().macros.map((m) => m.name)).toEqual(["Auto-fish"]);
 });

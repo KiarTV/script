@@ -23,10 +23,38 @@ pub fn gkey_of(hotkey: &str) -> Option<(u8, u8)> {
         .find(|&(g, bank)| gkey_hotkey(g, bank).is_some_and(|h| h.eq_ignore_ascii_case(hotkey)))
 }
 
+/// The (G-key, bank) slots these macros sit on, once each, bank by bank.
+pub fn slots_of(macros: &[crate::Macro]) -> Vec<(u8, u8)> {
+    let mut slots: Vec<(u8, u8)> = macros
+        .iter()
+        .filter_map(|m| match &m.trigger {
+            crate::model::Trigger::Hotkey { keys, .. } => gkey_of(keys),
+            _ => None,
+        })
+        .collect();
+    slots.sort_by_key(|&(g, bank)| (bank, g));
+    slots.dedup();
+    slots
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::hotkey::Hotkey;
+
+    #[test]
+    fn slots_of_lists_each_g_key_once() {
+        let on = |keys: &str| {
+            let mut m = crate::Macro::new("m");
+            m.trigger = crate::model::Trigger::Hotkey {
+                keys: keys.into(),
+                mode: crate::model::HotkeyMode::Toggle,
+            };
+            m
+        };
+        let ms = [on("Ctrl+F13"), on("F16"), on("F8"), on("F16"), on("")];
+        assert_eq!(slots_of(&ms), [(4, 1), (1, 2)]);
+    }
 
     #[test]
     fn table_round_trips_and_parses() {

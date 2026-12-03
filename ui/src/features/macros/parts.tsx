@@ -70,9 +70,39 @@ export function Switch({
       className="flex min-h-11 flex-none cursor-pointer items-center gap-2.5 border-none bg-transparent p-0 font-ui text-sm font-bold text-ink"
     >
       <span className={`relative block rounded-full ${track} ${on ? "bg-lens" : "bg-off"}`}>
-        <span className={`absolute top-[3px] ${shift} ${knob} rounded-full bg-surface shadow-[0_1px_3px_rgba(15,21,32,0.3)]`} />
+        <span
+          className={`absolute top-[3px] ${shift} ${knob} rounded-full bg-surface shadow-[0_1px_3px_rgba(15,21,32,0.3)]`}
+        />
       </span>
       {!quiet && (on ? "On" : "Off")}
     </button>
+  );
+}
+
+export const outlineBtn =
+  "min-h-11 flex-none cursor-pointer rounded-[10px] border-2 border-border bg-surface px-[18px] font-ui text-[15px] font-bold text-ink hover:border-ink";
+
+export function Dialog({
+  label,
+  onClose,
+  children,
+}: {
+  label: string;
+  onClose: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={label}
+      onKeyDown={(e) => e.key === "Escape" && onClose()}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-ink/60 p-6"
+    >
+      <div className="flex max-h-full w-full max-w-[560px] flex-col gap-4 overflow-y-auto rounded-2xl bg-surface p-6">
+        <h2 className="m-0 font-heading text-[22px] font-extrabold">{label}</h2>
+        {children}
+      </div>
+    </div>
   );
 }

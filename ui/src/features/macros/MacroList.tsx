@@ -3,14 +3,14 @@
 // mockup (docs/design/macros-studio-mockup.html).
 //
 // Drag a macro onto a key to put it there; a macro on a key is on (ADR 0008). Drag it off
-// the board or use × to take it off. G HUB macros come in with "Import from G HUB".
+// the board or use × to take it off.
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useMacros } from "./store";
 import { sentence } from "./sentence";
-import { Switch } from "./parts";
+import { Dialog, Switch, outlineBtn } from "./parts";
 import { KeyboardMap } from "./KeyboardMap";
 import { hotkeyFor, keyLabel } from "./keyboard";
-import { api, type Backlight, type GhubReport } from "./api";
+import { api, type Backlight } from "./api";
 import type { Macro } from "./types";
 
 interface Drag {
@@ -34,14 +34,11 @@ const keyAt = (x: number, y: number) =>
 const sameKeys = (m: Macro, keys: string) =>
   m.trigger.kind === "hotkey" && m.trigger.keys.trim() !== "" && m.trigger.keys.toLowerCase() === keys.toLowerCase();
 
-const outlineBtn =
-  "min-h-11 flex-none cursor-pointer rounded-[10px] border-2 border-border bg-surface px-[18px] font-ui text-[15px] font-bold text-ink hover:border-ink";
-
 export function MacroList() {
   const macros = useMacros((s) => s.macros);
   const running = useMacros((s) => s.running);
   const lastError = useMacros((s) => s.lastError);
-  const { create, stopAll, open, assignKey, unassign, importGhub } = useMacros.getState();
+  const { create, stopAll, open, assignKey, unassign } = useMacros.getState();
   const [hot, setHot] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [backlight, setBacklight] = useState<Backlight | null>(null);
@@ -59,8 +56,6 @@ export function MacroList() {
   const [drag, setDrag] = useState<Drag | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
-  const [report, setReport] = useState<GhubReport | string | null>(null);
-  const [importing, setImporting] = useState(false);
   /** True for the click that ends a drag, so dropping doesn't also open the editor. */
   const dragged = useRef(false);
 
@@ -130,17 +125,6 @@ export function MacroList() {
     if (!dragged.current) open(id);
   };
 
-  const runImport = async () => {
-    setImporting(true);
-    try {
-      setReport(await importGhub());
-    } catch (e) {
-      setReport(String(e));
-    } finally {
-      setImporting(false);
-    }
-  };
-
   const draggedMacro = drag && macros.find((m) => m.id === drag.id);
 
   return (
@@ -160,13 +144,10 @@ export function MacroList() {
           >
             Write a new macro
           </button>
-          <button type="button" onClick={() => void runImport()} disabled={importing} className={outlineBtn}>
-            {importing ? "Importing…" : "Import from G HUB"}
-          </button>
         </div>
         {macros.length === 0 ? (
           <p className="m-0 py-6 text-center text-[15px] text-muted">
-            No macros yet. Write one, or bring yours over from G HUB.
+            No macros yet. Write one to get started.
           </p>
         ) : (
           <>
@@ -242,10 +223,6 @@ export function MacroList() {
             backlight={backlight}
           />
         </div>
-        <p className="m-0 text-[13px] text-muted">
-          G-keys show bank M{bank}; switch with M1–M3 on the board. Macros in online games can break the game's rules
-          and get accounts banned.
-        </p>
       </section>
 
       {drag && draggedMacro && (
@@ -290,84 +267,7 @@ export function MacroList() {
         </Dialog>
       )}
 
-      {report !== null && (
-        <Dialog label="Import from G HUB" onClose={() => setReport(null)}>
-          <ImportResult report={report} />
-          <div className="flex justify-end">
-            <button
-              type="button"
-              autoFocus
-              onClick={() => setReport(null)}
-              className="min-h-11 cursor-pointer rounded-[10px] border-none bg-lens px-[18px] font-ui text-[15px] font-bold text-surface"
-            >
-              Done
-            </button>
-          </div>
-        </Dialog>
-      )}
     </main>
-  );
-}
-
-function Dialog({ label, onClose, children }: { label: string; onClose: () => void; children: React.ReactNode }) {
-  return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={label}
-      onKeyDown={(e) => e.key === "Escape" && onClose()}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-ink/60 p-6"
-    >
-      <div className="flex max-h-full w-full max-w-[560px] flex-col gap-4 overflow-y-auto rounded-2xl bg-surface p-6">
-        <h2 className="m-0 font-heading text-[22px] font-extrabold">{label}</h2>
-        {children}
-      </div>
-    </div>
-  );
-}
-
-function ImportResult({ report }: { report: GhubReport | string }) {
-  if (typeof report === "string") {
-    return <p className="m-0 text-[15px] font-bold text-lens-ink">The import didn't work: {report}</p>;
-  }
-  const n = report.imported.length;
-  const onKeys = report.imported.filter((m) => m.enabled).length;
-  return (
-    <>
-      <p className="m-0 text-[15px] text-ink">
-        {n === 0
-          ? "Nothing new to import."
-          : `${n} ${n === 1 ? "macro" : "macros"} imported${onKeys ? `, ${onKeys} of them already on their G-key` : ""}.`}
-      </p>
-      {report.g_hub_keys.length > 0 && (
-        <div className="flex flex-col gap-2">
-          <h3 className="m-0 font-heading text-[16px] font-bold">One step left in G HUB</h3>
-          <p className="m-0 text-sm text-muted">
-            In G HUB, give each of these G-keys the keystroke next to it (instead of the old macro). Then pressing the
-            G-key reaches Macro tool.
-          </p>
-          <ul className="m-0 grid list-none grid-cols-2 gap-x-6 gap-y-1 p-0 font-mono text-sm sm:grid-cols-3">
-            {report.g_hub_keys.map(([key, stroke]) => (
-              <li key={key}>
-                {key} → <b>{stroke}</b>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {report.skipped.length > 0 && (
-        <div className="flex flex-col gap-1">
-          <h3 className="m-0 font-heading text-[16px] font-bold">Left out</h3>
-          <ul className="m-0 flex list-none flex-col gap-1 p-0 text-sm text-muted">
-            {report.skipped.map(([name, why]) => (
-              <li key={name}>
-                <b className="text-ink">{name}</b>: {why}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-    </>
   );
 }
 

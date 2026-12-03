@@ -14,7 +14,7 @@ reads them.
 | M3   | Shift+F13 … Shift+F21 |
 
 The app shows these hotkeys as "G4 · M1", not "F16". It lists the keystrokes to set in G HUB
-for the G-keys that have macros.
+for the G-keys that have macros, and "Set G-keys in G HUB" sets them (ADR 0011).
 
 **Hook change:** the keyboard hook used to skip every injected key, so G HUB's keystrokes
 never arrived. Now our own input carries a marker (`OUR_MARKER` in `dwExtraInfo`, set through

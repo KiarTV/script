@@ -25,20 +25,7 @@ pub struct Report {
 
 /// Reads the G HUB settings JSON from a copy of its database (G HUB keeps the file open).
 pub fn read_settings(lghub_dir: &Path, scratch: &Path) -> Result<String> {
-    let db = lghub_dir.join("settings.db");
-    if !db.exists() {
-        return Err(Error::Step(format!(
-            "no G HUB settings at {} (is G HUB installed?)",
-            db.display()
-        )));
-    }
-    std::fs::create_dir_all(scratch)?;
-    for name in ["settings.db", "settings.db-wal", "settings.db-shm"] {
-        let from = lghub_dir.join(name);
-        if from.exists() {
-            std::fs::copy(&from, scratch.join(name))?;
-        }
-    }
+    copy_settings(lghub_dir, scratch)?;
     let sql = |e: rusqlite::Error| Error::Step(format!("G HUB settings could not be read: {e}"));
     let conn = rusqlite::Connection::open(scratch.join("settings.db")).map_err(sql)?;
     let blob: Vec<u8> = conn
@@ -49,6 +36,26 @@ pub fn read_settings(lghub_dir: &Path, scratch: &Path) -> Result<String> {
     drop(conn);
     let _ = std::fs::remove_dir_all(scratch);
     String::from_utf8(blob).map_err(|e| Error::Step(format!("G HUB settings aren't text: {e}")))
+}
+
+/// Copies G HUB's settings database (with its WAL files) into `to`: for reading, and as the
+/// backup taken before we change G-key assignments (ADR 0011).
+pub fn copy_settings(lghub_dir: &Path, to: &Path) -> Result<()> {
+    let db = lghub_dir.join("settings.db");
+    if !db.exists() {
+        return Err(Error::Step(format!(
+            "no G HUB settings at {} (is G HUB installed?)",
+            db.display()
+        )));
+    }
+    std::fs::create_dir_all(to)?;
+    for name in ["settings.db", "settings.db-wal", "settings.db-shm"] {
+        let from = lghub_dir.join(name);
+        if from.exists() {
+            std::fs::copy(&from, to.join(name))?;
+        }
+    }
+    Ok(())
 }
 
 /// Macros that type secrets stay in G HUB (Kiar's call): our files can be shared later.

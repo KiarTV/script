@@ -51,6 +51,8 @@ export const api = {
   templateUrl: (id: string, name: string) => invoke<string>("template_url", { id, name }),
   importGhub: () => invoke<GhubReport>("import_ghub"),
   ghubBacklight: () => invoke<Backlight | null>("ghub_backlight"),
+  /** G HUB sends our hotkey on every G-key with a macro (ADR 0011): [keys set, backup folder]. */
+  setGhubGkeys: () => invoke<[number, string]>("set_ghub_gkeys"),
   /** The G910's G-key bank (1–3) from G HUB; 0 = not known. */
   gkeyBank: () => invoke<number>("gkey_bank"),
 };
