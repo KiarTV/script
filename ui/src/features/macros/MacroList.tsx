@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useMacros } from "./store";
 import { sentence } from "./sentence";
-import { Dialog, ErrorNote, Switch, field, outlineBtn, pageHeader, pageTitle, primaryBtn } from "./parts";
+import { Dialog, ErrorNote, Switch, field, outlineBtn, headerRow, pageHeader, pageTitle, primaryBtn } from "./parts";
 import { WindowControls } from "../shell/WindowControls";
 import { KeyboardMap } from "./KeyboardMap";
 import { hotkeyFor, keyLabel, parseHotkey } from "./keyboard";
@@ -149,6 +149,7 @@ export function MacroList() {
         data-tauri-drag-region
         className={`${pageHeader} bg-surface`}
       >
+        <div data-tauri-drag-region className={headerRow}>
         <h1 className={pageTitle}>Macros</h1>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {macros.length > 0 && (
@@ -170,8 +171,9 @@ export function MacroList() {
           <button type="button" onClick={() => void create()} className={primaryBtn}>
             New macro
           </button>
-          <WindowControls />
         </div>
+        </div>
+        <WindowControls />
       </header>
 
       {lastError && (

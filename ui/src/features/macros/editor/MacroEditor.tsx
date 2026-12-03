@@ -124,7 +124,8 @@ export function MacroEditor({ saved }: { saved: Macro }) {
         aria-label={`Edit ${draft.name}`}
         className="box-border flex min-w-0 flex-[999_1_640px] flex-col gap-5 pt-5 pr-8 pb-9 pl-9"
       >
-        <div data-tauri-drag-region className="flex flex-wrap items-center gap-3">
+        <div data-tauri-drag-region className="flex items-start gap-3">
+        <div data-tauri-drag-region className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
           <input
             aria-label="Macro name"
             value={draft.name}
@@ -155,8 +156,9 @@ export function MacroEditor({ saved }: { saved: Macro }) {
             >
               {confirmDelete ? "Click again to delete" : "Delete"}
             </button>
-            <WindowControls />
           </div>
+        </div>
+        <WindowControls />
         </div>
 
         <p className="m-0 font-heading text-lg leading-[1.6] font-semibold text-ink">

@@ -91,7 +91,9 @@ export const field =
   "min-h-11 rounded-[6px] border-[1.5px] border-border bg-surface px-3 font-ui text-[15px] text-ink outline-none placeholder:text-muted hover:border-off focus:border-ink";
 /** Page titles are the machine's voice: whole-pixel bitmap, 48px. */
 /** Every page's top: short, a hairline under it, and it drags the window (ADR 0015). */
-export const pageHeader = "flex flex-none flex-wrap items-end gap-x-6 gap-y-3 border-b border-border px-8 pt-5 pb-3";
+export const pageHeader = "flex flex-none items-start gap-3 border-b border-border px-8 pt-5 pb-3";
+/** What wraps inside a header on a narrow window; the window's × stays outside it, top right. */
+export const headerRow = "flex min-w-0 flex-1 flex-wrap items-end gap-x-6 gap-y-3";
 export const pageTitle = "m-0 font-pixel text-[48px] leading-[0.8] font-normal uppercase";
 export const sectionTitle = "m-0 font-heading text-[17px] font-bold";
 
@@ -110,11 +112,11 @@ export function Page({
   return (
     <main className="box-border flex min-h-0 w-full flex-1 flex-col overflow-y-auto">
       <header data-tauri-drag-region className={pageHeader}>
-        <h1 className={pageTitle}>{title}</h1>
-        <div className="ml-auto flex flex-wrap items-center gap-2">
-          {actions}
-          <WindowControls />
+        <div data-tauri-drag-region className={headerRow}>
+          <h1 className={pageTitle}>{title}</h1>
+          {actions && <div className="ml-auto flex flex-wrap items-center gap-2">{actions}</div>}
         </div>
+        <WindowControls />
       </header>
       <div className={`box-border w-full ${width} px-8 pb-10`}>{children}</div>
     </main>
