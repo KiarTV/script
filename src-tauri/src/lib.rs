@@ -74,6 +74,7 @@ pub fn run() -> tauri::Result<()> {
             commands::set_ghub_gkeys,
             commands::ghub_backlight,
             commands::gkey_bank,
+            commands::device_name,
         ])
         .run(tauri::generate_context!())
 }
