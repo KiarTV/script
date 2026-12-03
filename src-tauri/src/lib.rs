@@ -61,6 +61,7 @@ pub fn run() -> tauri::Result<()> {
             commands::running_ids,
             commands::create_macro,
             commands::save_macro,
+            commands::put_macro,
             commands::delete_macro,
             commands::set_enabled,
             commands::run_macro,

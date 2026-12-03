@@ -51,10 +51,10 @@ export type Database = {
         Relationships: Rel[];
       };
       macros: {
-        Row: { deleted: boolean; latest_version: number; local_id: string; name: string; owner: string; uid: string; updated_at: string };
+        Row: { deleted: boolean; latest_hash: string | null; latest_version: number; local_id: string; name: string; owner: string; uid: string; updated_at: string };
         ComputedFields: never;
-        Insert: { deleted?: boolean; latest_version?: number; local_id: string; name: string; owner?: string; uid?: string; updated_at?: string };
-        Update: { deleted?: boolean; latest_version?: number; local_id?: string; name?: string; owner?: string; uid?: string; updated_at?: string };
+        Insert: { deleted?: boolean; latest_hash?: string | null; latest_version?: number; local_id: string; name: string; owner?: string; uid?: string; updated_at?: string };
+        Update: { deleted?: boolean; latest_hash?: string | null; latest_version?: number; local_id?: string; name?: string; owner?: string; uid?: string; updated_at?: string };
         Relationships: Rel[];
       };
       profiles: {

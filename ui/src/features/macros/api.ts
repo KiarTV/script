@@ -38,6 +38,8 @@ export const api = {
   runningIds: () => invoke<string[]>("running_ids"),
   createMacro: (name: string) => invoke<Macro>("create_macro", { name }),
   saveMacro: (m: Macro) => invoke<Macro>("save_macro", { m }),
+  /** Writes a macro and its pictures (name, PNG bytes) from the cloud. */
+  putMacro: (m: Macro, assets: [string, number[]][]) => invoke<Macro>("put_macro", { m, assets }),
   deleteMacro: (id: string) => invoke<null>("delete_macro", { id }),
   setEnabled: (id: string, enabled: boolean) => invoke<Macro>("set_enabled", { id, enabled }),
   runMacro: (id: string) => invoke<null>("run_macro", { id }),

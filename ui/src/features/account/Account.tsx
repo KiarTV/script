@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { outlineBtn } from "../macros/parts";
 import { useAccount } from "./store";
+import { syncNow, useSync } from "../cloud/sync";
 
 const card = "box-border flex w-full flex-col gap-4 rounded-2xl border border-border bg-surface p-6";
 const field =
@@ -107,6 +108,7 @@ function SignedIn({ email, pending }: { email: string; pending: boolean }) {
             {error}
           </p>
         )}
+        {!pending && <SyncStatus />}
         <button type="button" onClick={() => void signOut()} className={`${outlineBtn} self-start`}>
           Sign out
         </button>
@@ -128,5 +130,27 @@ function SignedIn({ email, pending }: { email: string; pending: boolean }) {
         </section>
       )}
     </>
+  );
+}
+
+function SyncStatus() {
+  const { syncing, at, error } = useSync();
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-3">
+        <p className="m-0 flex-1 text-[15px] text-muted">
+          Your macros sync to all your PCs.{" "}
+          {syncing ? "Syncing…" : at ? `Last synced ${new Date(at).toLocaleTimeString()}.` : ""}
+        </p>
+        <button type="button" disabled={syncing} onClick={() => void syncNow()} className={outlineBtn}>
+          Sync now
+        </button>
+      </div>
+      {error && (
+        <p role="alert" className="m-0 rounded-xl bg-lens-soft px-4 py-3 text-sm font-bold whitespace-pre-line text-lens-ink">
+          Some macros didn't sync: {error}
+        </p>
+      )}
+    </div>
   );
 }

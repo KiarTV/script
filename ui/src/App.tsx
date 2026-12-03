@@ -4,6 +4,7 @@ import { MacroEditor } from "./features/macros/editor/MacroEditor";
 import { useMacros } from "./features/macros/store";
 import { Account } from "./features/account/Account";
 import { useAccount } from "./features/account/store";
+import { startSync } from "./features/cloud/sync";
 
 const PAGES = ["Macros", "Account"] as const;
 type Page = (typeof PAGES)[number];
@@ -16,10 +17,12 @@ export function App() {
     const { load, listen } = useMacros.getState();
     void load();
     const off = listen();
+    const offSync = startSync();
     const offAccount = useAccount.getState().init();
     return () => {
       void off.then((f) => f());
       offAccount();
+      offSync();
     };
   }, []);
 

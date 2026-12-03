@@ -42,6 +42,26 @@ pub fn save_macro(state: State<AppState>, mut m: Macro) -> CmdResult<Macro> {
     Ok(m)
 }
 
+/// Writes a macro with its pictures as they came from the cloud (sync, ADR 0012). The id and
+/// picture names are checked like any other, pictures must decode, then it's saved as above.
+#[tauri::command]
+pub fn put_macro(
+    state: State<AppState>,
+    m: Macro,
+    assets: Vec<(String, Vec<u8>)>,
+) -> CmdResult<Macro> {
+    for (name, bytes) in &assets {
+        let img = image::load_from_memory(bytes)
+            .map_err(|e| format!("picture {name}: {e}"))?
+            .to_rgba8();
+        state
+            .storage
+            .save_template(&m.id, name, &img)
+            .map_err(msg)?;
+    }
+    save_macro(state, m)
+}
+
 #[tauri::command]
 pub fn delete_macro(state: State<AppState>, id: String) -> CmdResult<()> {
     state.storage.delete(&id).map_err(msg)?;
