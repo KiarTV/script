@@ -13,9 +13,12 @@ use std::sync::{
 };
 use windows::Win32::{
     Foundation::{LPARAM, LRESULT, WPARAM},
-    UI::WindowsAndMessaging::{
-        CallNextHookEx, DispatchMessageW, GetMessageW, HC_ACTION, KBDLLHOOKSTRUCT, LLKHF_UP, MSG,
-        SetWindowsHookExW, TranslateMessage, WH_KEYBOARD_LL,
+    UI::{
+        Input::KeyboardAndMouse::GetAsyncKeyState,
+        WindowsAndMessaging::{
+            CallNextHookEx, DispatchMessageW, GetMessageW, HC_ACTION, KBDLLHOOKSTRUCT, LLKHF_UP,
+            MSG, SetWindowsHookExW, TranslateMessage, WH_KEYBOARD_LL,
+        },
     },
 };
 
@@ -88,6 +91,13 @@ unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -
                     (h.panic)();
                 }
             } else {
+                // Windows sometimes skips this hook, so a key-up can go missing (seen with G1)
+                // and the key would look held, its next press taken for auto-repeat. The async
+                // state here is still from before this event: up means a fresh press, say so first.
+                // SAFETY: plain state query.
+                if down && unsafe { GetAsyncKeyState(i32::from(vk)) } >= 0 {
+                    let _ = h.keys.send((vk, false));
+                }
                 let _ = h.keys.send((vk, down));
             }
         }
