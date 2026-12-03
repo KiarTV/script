@@ -5,13 +5,16 @@ import { useMacros } from "./features/macros/store";
 import { Account } from "./features/account/Account";
 import { useAccount } from "./features/account/store";
 import { startSync } from "./features/cloud/sync";
-
-const PAGES = ["Macros", "Account"] as const;
-type Page = (typeof PAGES)[number];
+import { Admin } from "./features/admin/Admin";
 
 export function App() {
   const open = useMacros((s) => s.macros.find((m) => m.id === s.openId));
-  const [page, setPage] = useState<Page>("Macros");
+  const [page, setPage] = useState("Macros");
+  const role = useAccount((s) => s.role);
+  const canShare = useAccount((s) => s.canShare);
+  // Admins get the Admin page; others only when the admin lets everyone send.
+  const sendPage = canShare ? (role === "admin" ? "Admin" : "Send") : null;
+  const pages = sendPage ? ["Macros", sendPage, "Account"] : ["Macros", "Account"];
 
   useEffect(() => {
     const { load, listen } = useMacros.getState();
@@ -34,7 +37,7 @@ export function App() {
       >
         <span className="font-heading text-lg font-extrabold">Macro tool</span>
         <div className="flex gap-1">
-          {PAGES.map((p) => (
+          {pages.map((p) => (
             <button
               key={p}
               type="button"
@@ -49,7 +52,15 @@ export function App() {
           ))}
         </div>
       </nav>
-      {page === "Account" ? <Account /> : open ? <MacroEditor key={open.id} saved={open} /> : <MacroList />}
+      {page === "Account" ? (
+        <Account />
+      ) : page === sendPage ? (
+        <Admin />
+      ) : open ? (
+        <MacroEditor key={open.id} saved={open} />
+      ) : (
+        <MacroList />
+      )}
     </div>
   );
 }

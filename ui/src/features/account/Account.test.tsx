@@ -15,7 +15,7 @@ const { supabase } = await import("../cloud/client");
 
 afterEach(() => {
   cleanup();
-  useAccount.setState({ userId: null, email: null, role: null, devices: [], deviceId: null, error: null });
+  useAccount.setState({ userId: null, email: null, role: null, canShare: false, devices: [], deviceId: null, error: null });
 });
 
 test("email, then the 6-digit code, signs in", async () => {

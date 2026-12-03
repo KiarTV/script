@@ -74,6 +74,10 @@ export type Database = {
     };
     Views: { [_ in never]: never };
     Functions: {
+      admin_users: {
+        Args: Record<PropertyKey, never>;
+        Returns: { id: string; email: string; display_name: string; role: Database["public"]["Enums"]["user_role"]; created_at: string }[];
+      };
       can_share: { Args: Record<PropertyKey, never>; Returns: boolean };
       set_role: { Args: { new_role: Database["public"]["Enums"]["user_role"]; target: string }; Returns: undefined };
     };

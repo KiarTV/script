@@ -41,6 +41,7 @@ do $$ begin
   assert private.can_read_asset('00000000-0000-0000-0000-00000000000a', 'sha-a'), 'b can read the shared picture';
   assert not private.can_read_asset('00000000-0000-0000-0000-00000000000a', 'sha-other'), 'b cannot read other pictures';
   assert not public.can_share(), 'b cannot share in admin_only';
+  assert (select count(*) from public.admin_users()) = 0, 'b cannot list emails';
 end $$;
 insert into public.macros (uid, local_id, name) values ('00000000-0000-0000-0000-0000000000b1', 'mine', 'Mine');
 insert into public.macro_versions (macro_uid, version, body, hash)
@@ -138,6 +139,9 @@ end $$;
 
 -- a switches to everyone: now b can share its own macro.
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-00000000000a","role":"authenticated"}', true);
+do $$ begin
+  assert (select count(*) from public.admin_users() where email like '%@rls.test') = 5, 'admin lists everyone';
+end $$;
 update public.app_settings set sharing_mode = 'everyone';
 select public.set_role('00000000-0000-0000-0000-00000000000d', 'user');
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-00000000000b","role":"authenticated"}', true);
