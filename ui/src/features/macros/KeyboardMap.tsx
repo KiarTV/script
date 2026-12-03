@@ -26,6 +26,7 @@ import {
 import { PixelIcon } from "../shell/PixelIcon";
 import type { Backlight } from "./api";
 import type { Macro } from "./types";
+import { PHOTO_FILE, lightSrc, useBoardPrefs } from "./photo";
 
 const PAD = 0.45; // case around the keys
 const LABEL_W = 4.2;
@@ -33,19 +34,6 @@ const ROW_H = 1.7; // a callout: name over its key chip
 const CROSS = ["........", ".##..##.", "..####..", "...##...", "..####..", ".##..##.", "........", "........"];
 const GLOW = "color-mix(in srgb, var(--color-hot) 60%, transparent)";
 
-/*
- * Kiar's photo of the G910, if it's on this PC (`local/` is gitignored: it's Logitech's
- * render, so it never goes in the repo or anything shared). Without it the board is drawn.
- * Pixel numbers are measured on that image: where key x/y 0 is, one key's width, and how
- * far the case reaches past the keys on each side, in keys.
- */
-const photos = import.meta.glob<string>("./local/g910*.png", { eager: true, query: "?url", import: "default" });
-const photoSrc = photos["./local/g910.png"];
-/** The backlight alone (lit photo minus dark, as alpha): painted in any colour over the photo. */
-const lightSrc = photos["./local/g910-light.png"];
-const PHOTO = photoSrc
-  ? { src: photoSrc, x0: 38.9, y0: 69.7, unit: 32.4, w: 846, h: 416, pad: { l: 1.2, t: 0.21, r: 1, b: 3.08 } }
-  : null;
 const isGkey = (id: string | null) => !!id && /^G[1-9]$/.test(id);
 
 interface Props {
@@ -76,6 +64,9 @@ const hotkeyOf = (m: Macro) => (m.trigger.kind === "hotkey" ? parseHotkey(m.trig
 export function KeyboardMap(props: Props) {
   const { macros, running, hot, setHot, onOpen, bank, setBank, dropTarget, onGrab, onRemove, backlight, onPickKey, picked } =
     props;
+  // Kiar's photo when it's on this PC and Settings says to show it; else the drawn board.
+  const showPhoto = useBoardPrefs((st) => st.photo);
+  const PHOTO = showPhoto ? PHOTO_FILE : null;
   // The board's width in px: callout text has a minimum size, so their spacing can't be in key units alone.
   const ref = useRef<HTMLDivElement>(null);
   const [px, setPx] = useState(0);
