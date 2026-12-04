@@ -143,6 +143,9 @@ else localStorage.setItem("macro-tool:first-run-seen", "1");
 // ?board=us-60: a drawn board in that language and size, photo off (else the saved choice).
 const board = params.get("board")?.split("-");
 if (board) localStorage.setItem("macro-tool:board", JSON.stringify({ photo: false, lang: board[0], size: board[1] }));
+// ?theme=light|dark|system: the Settings choice (else the saved one).
+const theme = params.get("theme");
+if (theme) localStorage.setItem("macro-tool:theme", theme);
 if (params.get("ghub") === "0") {
   ghub = false;
   // A friend's PC: the G-key macros live on ordinary keys.
@@ -165,10 +168,12 @@ setTimeout(() => useMacros.setState({ changed: { click: { running: false, at: Da
 
 const open = params.get("open");
 if (open) {
-  const unsub = useMacros.subscribe((st) => {
-    if (st.macros.some((m) => m.id === open)) {
-      unsub();
-      st.open(open);
-    }
-  });
+  const tryOpen = (st: ReturnType<typeof useMacros.getState>) => {
+    if (!st.macros.some((m) => m.id === open)) return false;
+    st.open(open);
+    return true;
+  };
+  if (!tryOpen(useMacros.getState())) {
+    const unsub = useMacros.subscribe((st) => tryOpen(st) && unsub());
+  }
 }

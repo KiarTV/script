@@ -102,7 +102,7 @@ export function CaptureModal(props: Props) {
       role="dialog"
       aria-modal="true"
       aria-label={props.mode === "picture" ? "Capture a picture" : "Mark an area"}
-      className="fixed inset-0 z-50 flex flex-col gap-3 bg-ink/80 p-6"
+      className="fixed inset-0 z-50 flex flex-col gap-3 bg-shade/80 p-6"
     >
       <div className="flex flex-wrap items-center gap-3 rounded-[6px] bg-surface px-4 py-3">
         <p className="m-0 flex-1 text-sm font-semibold text-ink">

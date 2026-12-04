@@ -4,11 +4,13 @@ import { Page, Pills, Section, Switch, outlineBtn } from "../macros/parts";
 import { LANGS, SIZES, type Lang, type Size } from "../macros/layouts";
 import { PHOTO_FILE, useBoardPrefs } from "../macros/boardPrefs";
 import { useFirstRun } from "./FirstRun";
+import { useTheme, type Theme } from "./theme";
 
 export function AppSettings() {
   const show = useFirstRun((s) => s.show);
   const { photo, lang, size, detected, set } = useBoardPrefs();
   const detectedName = LANGS.find((l) => l.value === detected)?.label ?? "";
+  const { theme, set: setTheme } = useTheme();
   return (
     <Page title="Settings">
       <Section
@@ -16,6 +18,17 @@ export function AppSettings() {
         hint="For keyboards with G-keys and Logitech G HUB. Do this once per PC: your G HUB macros come over, and G HUB learns which key to send for each G-key."
       >
         <GhubImport />
+      </Section>
+      <Section title="Look" hint="Light or dark. Like Windows follows the app mode in Windows' colour settings.">
+        <Pills<Theme>
+          value={theme}
+          options={[
+            { value: "system", label: "Like Windows" },
+            { value: "light", label: "Light" },
+            { value: "dark", label: "Dark" },
+          ]}
+          onPick={setTheme}
+        />
       </Section>
       <Section
         title="Keyboard"

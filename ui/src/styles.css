@@ -6,6 +6,8 @@
   --color-ground: #f1f1f4;
   --color-surface: #ffffff;
   --color-ink: #0b0b0f;
+  /* Shadows and scrims: ink's value, but it stays dark in the dark theme too. */
+  --color-shade: #0b0b0f;
   /* 7.2:1 on surface, 6.4:1 on ground */
   --color-muted: #55555f;
   --color-border: #e3e3e8;
@@ -18,6 +20,8 @@
   /* Live: running macros, focus, drop targets. Ink text on it is 6.0:1. */
   --color-hot: #ff2e7e;
   --color-hot-soft: #ffe8f1;
+  /* Pink text on the running row's plate (5.5:1 on ink). */
+  --color-hot-ink: #ff2e7e;
   --color-off: #c6c6cf;
   --color-chip: #f1f1f4;
   /* Errors only (ADR 0013): text #c4122f on #fff0f2 is 5.9:1. */
@@ -35,6 +39,90 @@
   /* The machine's voice: keys it listens for and sends, text it reads. Whole pixels only:
      8px, 16px, 32px, 48px. */
   --font-pixel: "Silkscreen", monospace;
+}
+
+/* Dark (ADR 0018): the exact negative. Paper is light mode's ink, ink is near-white, so a
+   reversed plate is a white plate. Pink and yellow don't change. */
+[data-theme="dark"] {
+  --color-ground: #141419;
+  --color-surface: #0b0b0f;
+  --color-ink: #f5f5f7;
+  /* 6.0:1 on surface, 5.6:1 on ground */
+  --color-muted: #8e8e9a;
+  --color-border: #25252c;
+  /* 5.6:1 on surface: #3355ff is too dark to read on black. */
+  --color-lens: #7088ff;
+  --color-lens-soft: #141a36;
+  --color-lens-ink: #b3c0ff;
+  /* Pink text on the white running plate: #ff2e7e is only 3.1:1 there, this is 4.8:1. */
+  --color-hot-ink: #d6005a;
+  --color-hot-soft: #2a0d1a;
+  --color-off: #45454f;
+  --color-chip: #1c1c22;
+  /* 6.5:1 on danger-soft */
+  --color-danger: #ff6b80;
+  --color-danger-soft: #2e0e14;
+  --color-step-watch: #25252c;
+  --color-step-find: #7088ff;
+  --color-step-do: #f5f5f7;
+}
+
+/* The drawn keyboard's materials (KeyboardMap.tsx). It depicts a physical object, so its
+   shading uses literal greys (the Mixed-Token Rule's one exception). */
+:root {
+  --kb-shadow: #0b0b0f;
+  --kb-case: linear-gradient(to bottom, #f6f6f8, #e4e4e9);
+  --kb-case-edge: inset 0 1.5px 0 #fff, inset 0 -2px 0 #c9c9d1;
+  --kb-plate: #d6d6dc;
+  --kb-plate-edge: inset 0 2px 3px rgba(11, 11, 15, 0.18), inset 0 -1px 0 rgba(255, 255, 255, 0.7);
+  --kb-skirt-empty: linear-gradient(to bottom, #ececf0, #cfcfd6 78%, #c3c3cb);
+  --kb-face-empty: radial-gradient(120% 90% at 50% 28%, #ffffff, #f4f4f7 55%, #e9e9ee);
+  --kb-legend-empty: #3a3a44;
+  --kb-rim-empty: #fff;
+  --kb-skirt-bound: linear-gradient(to bottom, #2a2a32, #111116 78%, #08080b);
+  --kb-face-bound: radial-gradient(120% 90% at 50% 28%, #2e2e36, #1d1d23 60%, #16161b);
+  --kb-legend-bound: #ffffff;
+  --kb-rim-bound: rgba(255, 255, 255, 0.12);
+  --kb-skirt-off: linear-gradient(to bottom, #d9d9df, #b4b4be 78%, #a9a9b4);
+  --kb-face-off: radial-gradient(120% 90% at 50% 28%, #ececf0, #dcdce2 60%, #d2d2d9);
+  --kb-legend-off: #3a3a44;
+  --kb-rim-off: #fff;
+  --kb-legend-live: var(--color-hot);
+}
+/* Dark: a dark board. A shadow can't lift it off a dark page, so its case edges catch
+   light instead. The caps that hold a macro turn white (the plate, reversed). */
+[data-theme="dark"] {
+  --kb-shadow: #000000;
+  /* A black keyboard, like most real ones: case, plate and keys are one black material.
+     Its form comes only from light on the edges; it reads against the ground as a dark
+     silhouette, like the G910 photo. */
+  --kb-case: linear-gradient(to bottom, #111114, #0a0a0c);
+  --kb-case-edge: inset 0 1px 0 rgba(255, 255, 255, 0.12), inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+  --kb-plate: #050506;
+  --kb-plate-edge: inset 0 2px 3px rgba(0, 0, 0, 0.6), inset 0 -1px 0 rgba(255, 255, 255, 0.05);
+  --kb-skirt-empty: linear-gradient(to bottom, #1d1d21, #0f0f12 72%, #08080a);
+  --kb-face-empty: radial-gradient(120% 90% at 50% 25%, #1a1a1e, #141417 55%, #111114);
+  --kb-legend-empty: #a3a3ae;
+  --kb-rim-empty: rgba(255, 255, 255, 0.1);
+  --kb-skirt-bound: linear-gradient(to bottom, #ececf0, #cfcfd6 78%, #c3c3cb);
+  --kb-face-bound: radial-gradient(120% 90% at 50% 28%, #ffffff, #f4f4f7 55%, #e9e9ee);
+  --kb-legend-bound: #0b0b0f;
+  --kb-rim-bound: #fff;
+  --kb-skirt-off: linear-gradient(to bottom, #5a5a64, #46464f 78%, #3c3c45);
+  --kb-face-off: radial-gradient(120% 90% at 50% 28%, #5e5e68, #50505a 60%, #494952);
+  --kb-legend-off: #d6d6dc;
+  --kb-rim-off: rgba(255, 255, 255, 0.16);
+  /* Pink on a white cap: the deeper hot-ink, as on the running row. */
+  --kb-legend-live: var(--color-hot-ink);
+}
+
+/* Kept light in either theme: the photo keyboard, and dark text on pink or yellow. */
+.stay-light {
+  --color-ink: #0b0b0f;
+  --color-surface: #ffffff;
+  --color-muted: #55555f;
+  --color-off: #c6c6cf;
+  --color-lens: #3355ff;
 }
 
 body {
@@ -59,7 +147,7 @@ body {
 
 ::selection {
   background: var(--color-highlight);
-  color: var(--color-ink);
+  color: var(--color-shade);
 }
 
 * {
@@ -121,3 +209,4 @@ body {
     box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-hot) 55%, transparent);
   }
 }
+

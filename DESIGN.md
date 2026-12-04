@@ -5,10 +5,12 @@ colors:
   ground: "#F1F1F4"
   surface: "#FFFFFF"
   ink: "#0B0B0F"
+  shade: "#0B0B0F"
   muted: "#55555F"
   border: "#E3E3E8"
   hot: "#FF2E7E"
   hot-soft: "#FFE8F1"
+  hot-ink: "#FF2E7E"
   lens: "#3355FF"
   lens-soft: "#EEF1FF"
   lens-ink: "#1E3BD6"
@@ -158,8 +160,8 @@ Rules:
 - The Two Voices Rule. Silkscreen is for what the machine listens for, sends or reads.
 - The Plate Not Shadow Rule. To lift the one current or live thing, reverse it to an ink
 Elevation:
-- Dialog: 0 24px 60px -12px color-mix(in srgb, var(--color-ink) 45%, transparent)
-- Drag ghost: 0 10px 24px -6px color-mix(in srgb, var(--color-ink) 45%, transparent)
+- Dialog: 0 24px 60px -12px color-mix(in srgb, var(--color-shade) 45%, transparent)
+- Drag ghost: 0 10px 24px -6px color-mix(in srgb, var(--color-shade) 45%, transparent)
 - Switch knob: 0 1px 3px
 - Keycaps: sculpted shading in literal greys on the drawn keyboard only.
 Don't:
@@ -167,7 +169,8 @@ Don't:
 - Don't use red for "off" or "removed"; errors only (ADR 0013).
 - Don't stack cards or add shadows to separate content; use hairlines.
 - Don't add Logitech branding or G910 extras to the drawn keyboard, or ship Kiar's photo.
-- Don't add colours, fonts or a dark mode without updating PLAN.md §7 and this file.
+- Don't add colours or fonts without updating PLAN.md §7 and this file; every colour needs a dark value too (ADR 0018).
+Dark theme: the same world as a negative (ADR 0018, `[data-theme="dark"]` in styles.css); the ink rail stays (`.stay-light`), the drawn keyboard turns dark with white caps where macros sit (`--kb-*` in styles.css); the running row is a white plate with a hot-ink key; `.stay-light` also keeps light ink on pink, yellow and the G910 photo.
 Do:
 - Do say state in words ("Running", "On · F6", "Nothing is running"), not only with a mark.
 - Do set Silkscreen at 8 (keycaps only), 16, 32 or 48px only, for keys, read text and page titles.

@@ -203,9 +203,26 @@ A near-monochrome paper-and-ink world with four meaning colours, each owning one
 **The Live Pink Rule.** Hot pink appears only for running, focus, drop targets and the
 changed-state flag. If nothing is live, the only pink on screen is the focus ring.
 
-**The Mixed-Token Rule.** Shadows, washes and hovers are `color-mix()` of a token (ink at 45%,
+**The Mixed-Token Rule.** Shadows, washes and hovers are `color-mix()` of a token (shade at 45%,
 hot at 55%), never a new hex. The one exception is the drawn keyboard, whose keycap shading
 uses literal greys because it depicts a physical object.
+
+### Dark theme (ADR 0018)
+The same world printed as a negative, chosen in Settings → Look (default: like Windows). Only
+token values change, on `<html data-theme="dark">`: surface `#0B0B0F` (light mode's ink),
+ground `#141419`, ink `#F5F5F7`, muted `#8E8E9A` (6.0:1), border `#25252C`, off `#45454F`,
+chip `#1C1C22`, lens `#7088FF` on `#141A36` with lens-ink `#B3C0FF`, hot-soft `#2A0D1A`,
+danger `#FF6B80` on `#2E0E14`. Hot pink and highlighter don't change. A reversed plate is a
+white plate; the running row's pink key uses **hot-ink** (`#D6005A` in dark, 4.8:1 on white;
+`#FF2E7E` in light).
+- **Shade** (shade `#0B0B0F`): shadows, scrims and text on yellow. Dark in both themes.
+- **The rail stays the ink rail** in dark (white rail: too bright; graphite rail: generic), with a
+  `border` hairline on its edge so it doesn't merge with the black paper.
+- **The drawn keyboard turns black**: case, plate and keys one black material, form from edge
+  light only; white caps where a macro sits (`--kb-*` in styles.css). Light on the board only for a running macro; no backlit legends.
+- **`.stay-light`** keeps light-theme ink inside it: the rail, dark text on pink or yellow
+  fills, and everything on the keyboard (a physical
+  object with its own colours).
 
 ## Typography
 
@@ -259,11 +276,11 @@ Flat. Depth is tonal (paper on ground, ink plates on paper) and drawn with hairl
 only on things that float or that depict an object.
 
 ### Shadow Vocabulary
-- **Dialog** (`0 24px 60px -12px color-mix(in srgb, var(--color-ink) 45%, transparent)`,
-  backdrop ink 55%): modal dialogs.
-- **Drag ghost** (`0 10px 24px -6px color-mix(in srgb, var(--color-ink) 45%, transparent)`):
+- **Dialog** (`0 24px 60px -12px color-mix(in srgb, var(--color-shade) 45%, transparent)`,
+  backdrop shade 55%): modal dialogs.
+- **Drag ghost** (`0 10px 24px -6px color-mix(in srgb, var(--color-shade) 45%, transparent)`):
   the ink label that follows a dragged macro.
-- **Switch knob** (`0 1px 3px` ink 30%): the switch thumb.
+- **Switch knob** (`0 1px 3px` shade 30%): the switch thumb.
 - **Keycaps**: sculpted shading in literal greys on the drawn keyboard only.
 
 ### Named Rules
@@ -359,4 +376,5 @@ running mark becomes a still pink ring, so state stays visible.
 - **Don't** use red for "off" or "removed"; errors only (ADR 0013).
 - **Don't** stack cards or add shadows to separate content; use hairlines.
 - **Don't** add Logitech branding or G910 extras to the drawn keyboard, or ship Kiar's photo.
-- **Don't** add colours, fonts or a dark mode without updating PLAN.md §7 and this file.
+- **Don't** add colours or fonts without updating PLAN.md §7 and this file. Every new colour
+  needs a dark value too (ADR 0018); never hard-code `#0b0b0f` or `white` in UI code.

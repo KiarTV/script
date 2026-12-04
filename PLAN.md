@@ -185,6 +185,13 @@ Settings), what's running, and Stop all · Pause pinned at the bottom on every p
   `#FFE14D`, off `#C6C6CF`, errors only `#C4122F` on `#FFF0F2` (ADR 0013)
 - Step colors: watch area `#E3E3E8`, find picture `#3355FF`, read text `#FFE14D`,
   do `#0B0B0F`, check = white with border
+- Dark theme (ADR 0018, Settings → Look, default like Windows): the same world as a
+  negative. Surface `#0B0B0F`, ground `#141419`, ink `#F5F5F7`, muted `#8E8E9A`,
+  border `#25252C`, off `#45454F`, chip `#1C1C22`, lens `#7088FF` on `#141A36`
+  (ink `#B3C0FF`), hot-soft `#2A0D1A`, hot-ink `#D6005A` (pink key on the white running
+  plate), danger `#FF6B80` on `#2E0E14`. Pink and yellow don't change. The ink rail
+  stays; the drawn keyboard turns dark, white caps holding macros. `shade`
+  `#0B0B0F` (shadows, scrims) is dark in both
 - Type: Silkscreen (bitmap: page titles, keys, text the macro reads; whole pixels only),
   Geist (everything you write and all UI text), Geist Mono (code, values)
 - Touch targets ≥ 44px, visible focus ring (3px hot pink), respect

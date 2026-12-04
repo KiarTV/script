@@ -270,7 +270,7 @@ export function MacroList() {
       {drag && draggedMacro && (
         <div
           aria-hidden="true"
-          className="pointer-events-none fixed z-50 flex flex-col gap-1 rounded-[6px] bg-ink px-3 py-2 font-ui text-sm text-surface shadow-[0_10px_24px_-6px_color-mix(in_srgb,var(--color-ink)_45%,transparent)]"
+          className="pointer-events-none fixed z-50 flex flex-col gap-1 rounded-[6px] bg-ink px-3 py-2 font-ui text-sm text-surface shadow-[0_10px_24px_-6px_color-mix(in_srgb,var(--color-shade)_45%,transparent)]"
           style={{ left: drag.x + 14, top: drag.y + 14 }}
         >
           <span className="font-semibold">{draggedMacro.name}</span>
@@ -370,7 +370,7 @@ function MacroRow({
       ) : (
         <span
           className={`font-pixel text-[16px] leading-none ${
-            isRunning ? "text-hot" : keys.trim() && m.enabled ? "text-ink" : "text-muted"
+            isRunning ? "text-hot-ink" : keys.trim() && m.enabled ? "text-ink" : "text-muted"
           }`}
         >
           {keyLabel(keys)}

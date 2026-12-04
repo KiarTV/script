@@ -14,7 +14,8 @@ export const STEP_LOOK: Record<StepKind | "hotkey", { label: string; head: strin
   watch_area: { label: "WATCH AREA", head: "var(--color-step-watch)", ink, line: "var(--color-off)" },
   find_image: { label: "FIND PICTURE", head: "var(--color-step-find)", ink: white, line: "var(--color-step-find)" },
   // The yellow head needs a darker edge to show on white.
-  read_text: { label: "READ TEXT", head: "var(--color-step-read)", ink, line: "color-mix(in srgb, var(--color-step-read) 80%, var(--color-ink))" },
+  // Yellow is the same in both themes, so its text is always light-theme ink.
+  read_text: { label: "READ TEXT", head: "var(--color-step-read)", ink: "var(--color-shade)", line: "color-mix(in srgb, var(--color-step-read) 80%, var(--color-ink))" },
   do: { label: "DO", head: "var(--color-step-do)", ink: white, line: "var(--color-step-do)" },
   wait: { label: "WAIT", head: white, ink, line: "var(--color-border)" },
   luau: { label: "CODE", head: ink, ink: white, line: ink },

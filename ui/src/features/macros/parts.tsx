@@ -28,7 +28,7 @@ export function Sentence({ parts, keySize = "text-[17px]" }: { parts: Part[]; ke
             );
           case "read":
             return (
-              <mark key={i} className="bg-highlight px-1 font-pixel text-[0.95em] text-ink">
+              <mark key={i} className="stay-light bg-highlight px-1 font-pixel text-[0.95em] text-ink">
                 {p.t}
               </mark>
             );
@@ -73,7 +73,7 @@ export function Switch({
     >
       <span className={`relative block rounded-full ${track} ${on ? "bg-ink" : "bg-off"}`}>
         <span
-          className={`absolute top-[3px] ${shift} ${knob} rounded-full bg-surface shadow-[0_1px_3px_color-mix(in_srgb,var(--color-ink)_30%,transparent)]`}
+          className={`absolute top-[3px] ${shift} ${knob} rounded-full bg-surface shadow-[0_1px_3px_color-mix(in_srgb,var(--color-shade)_30%,transparent)]`}
         />
       </span>
       {!quiet && (on ? "On" : "Off")}
@@ -203,7 +203,7 @@ export function Dialog({ label, onClose, children }: { label: string; onClose: (
         e.preventDefault();
         onClose();
       }}
-      className="m-auto box-border max-h-[calc(100%-48px)] w-[calc(100%-48px)] max-w-[560px] overflow-y-auto rounded-[10px] border-none bg-surface p-7 text-ink shadow-[0_24px_60px_-12px_color-mix(in_srgb,var(--color-ink)_45%,transparent)] backdrop:bg-ink/55"
+      className="m-auto box-border max-h-[calc(100%-48px)] w-[calc(100%-48px)] max-w-[560px] overflow-y-auto rounded-[10px] border-none bg-surface p-7 text-ink shadow-[0_24px_60px_-12px_color-mix(in_srgb,var(--color-shade)_45%,transparent)] backdrop:bg-shade/55"
     >
       <div className="flex flex-col gap-4">
         <h2 className="m-0 font-heading text-[22px] font-bold tracking-[-0.01em]">{label}</h2>

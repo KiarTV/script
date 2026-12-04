@@ -37,6 +37,16 @@ const GLOW = "color-mix(in srgb, var(--color-hot) 60%, transparent)";
 
 const isGkey = (id: string | null) => !!id && /^G[1-9]$/.test(id);
 
+/**
+ * The drawn board's materials live in styles.css (`--kb-*`, one set per theme). A sculpted
+ * keycap is a skirt whose sides catch the light and an inset, dished top face that carries
+ * the legend; shading is background, so the running glow (a box-shadow) never erases it.
+ * Caps: `empty` = no macro, `bound` = holds a macro, `off` = holds one that's switched off.
+ */
+const CAP = { light: "empty", dark: "bound", off: "off" } as const;
+const kb = (name: string) => `var(--kb-${name})`;
+const shade = (pct: number) => `color-mix(in srgb, var(--kb-shadow) ${pct}%, transparent)`;
+
 interface Props {
   macros: Macro[];
   running: string[];
@@ -164,22 +174,7 @@ export function KeyboardMap(props: Props) {
     const hk = m && hotkeyOf(m);
     return new Set(hk ? [hk.main, ...hk.mods] : []);
   })();
-  /**
-   * A sculpted keycap: a skirt whose sides catch the light, and an inset, dished top face
-   * that carries the legend. Shading is background, so the running glow (a box-shadow)
-   * never erases it.
-   */
-  const SKIRT = {
-    light: "linear-gradient(to bottom, #ececf0, #cfcfd6 78%, #c3c3cb)",
-    dark: "linear-gradient(to bottom, #2a2a32, #111116 78%, #08080b)",
-    off: "linear-gradient(to bottom, #d9d9df, #b4b4be 78%, #a9a9b4)",
-  };
-  const FACE = {
-    light: "radial-gradient(120% 90% at 50% 28%, #ffffff, #f4f4f7 55%, #e9e9ee)",
-    dark: "radial-gradient(120% 90% at 50% 28%, #2e2e36, #1d1d23 60%, #16161b)",
-    off: "radial-gradient(120% 90% at 50% 28%, #ececf0, #dcdce2 60%, #d2d2d9)",
-  };
-  const drop = `0 ${u(0.02, 1)} 0 rgba(11,11,15,0.22), 0 ${u(0.06, 2)} ${u(0.1, 3)} -1px rgba(11,11,15,0.24)`;
+  const drop = `0 ${u(0.02, 1)} 0 ${shade(22)}, 0 ${u(0.06, 2)} ${u(0.1, 3)} -1px ${shade(24)}`;
   /**
    * On the photo a lit key is light shining through it: a colour-dodge blend brightens the
    * legend and the cap's edges far more than the dark cap, like a real backlit key. A plain
@@ -256,7 +251,7 @@ export function KeyboardMap(props: Props) {
         {/* The key it sits on, in the machine's voice: pink while it runs. */}
         <span
           className={`mt-[0.3em] self-start truncate rounded-[3px] px-[5px] py-[3px] font-pixel text-[8px] leading-none @min-[880px]:text-[16px] ${
-            isLive(g.ms) ? "live-dot bg-hot text-ink" : on ? "bg-ink text-surface" : "border border-off text-muted"
+            isLive(g.ms) ? "stay-light live-dot bg-hot text-ink" : on ? "bg-ink text-surface" : "border border-off text-muted"
           }`}
         >
           {keyLabel(g.ms[0].trigger.kind === "hotkey" ? g.ms[0].trigger.keys : g.id)}
@@ -267,7 +262,7 @@ export function KeyboardMap(props: Props) {
 
   // On the drawn board the lines sit under the caps: visible in the gaps, never over a legend.
   const lines = (
-    <svg className="pointer-events-none absolute inset-0 h-full w-full" viewBox={`0 0 ${W} ${H}`} aria-hidden="true">
+    <svg className={`pointer-events-none absolute inset-0 h-full w-full ${PHOTO ? "stay-light" : ""}`} viewBox={`0 0 ${W} ${H}`} aria-hidden="true">
           <defs>
             <clipPath id="keyboard-case">
               {/* The photo's case curves in at the sides */}
@@ -319,20 +314,20 @@ export function KeyboardMap(props: Props) {
           src={PHOTO.src}
           alt=""
           draggable={false}
-          className="pointer-events-none absolute max-w-none drop-shadow-[0_14px_22px_color-mix(in_srgb,var(--color-ink)_35%,transparent)] select-none"
+          className="stay-light pointer-events-none absolute max-w-none drop-shadow-[0_14px_22px_color-mix(in_srgb,var(--color-shade)_35%,transparent)] select-none"
           style={box(keysX - PHOTO.x0 / PHOTO.unit, keysY - PHOTO.y0 / PHOTO.unit, PHOTO.w / PHOTO.unit, PHOTO.h / PHOTO.unit)}
         />
       ) : (
         <>
-          {/* Matte light case with a recessed plate: a keyboard, not any one product. */}
+          {/* Matte case with a recessed plate: a keyboard, not any one product. */}
           <div
             aria-hidden="true"
             className="absolute"
             style={{
               ...box(leftW, bandH, slabW, slabH),
               borderRadius: u(0.42),
-              background: "linear-gradient(to bottom, #f6f6f8, #e4e4e9)",
-              boxShadow: `inset 0 1.5px 0 #fff, inset 0 -2px 0 #c9c9d1, 0 1px 1px rgba(11,11,15,0.08), 0 ${u(0.5)} ${u(0.8)} -${u(0.25)} rgba(11,11,15,0.3), 0 ${u(1.2)} ${u(1.6)} -${u(0.8)} rgba(11,11,15,0.25)`,
+              background: kb("case"),
+              boxShadow: `${kb("case-edge")}, 0 1px 1px ${shade(8)}, 0 ${u(0.5)} ${u(0.8)} -${u(0.25)} ${shade(30)}, 0 ${u(1.2)} ${u(1.6)} -${u(0.8)} ${shade(25)}`,
             }}
           />
           <div
@@ -341,8 +336,8 @@ export function KeyboardMap(props: Props) {
             style={{
               ...box(leftW + pad.l - 0.12, bandH + pad.t - 0.12, slabW - pad.l - pad.r + 0.24, slabH - pad.t - pad.b + 0.24),
               borderRadius: u(0.2),
-              background: "#d6d6dc",
-              boxShadow: "inset 0 2px 3px rgba(11,11,15,0.18), inset 0 -1px 0 rgba(255,255,255,0.7)",
+              background: kb("plate"),
+              boxShadow: kb("plate-edge"),
             }}
           />
         </>
@@ -350,6 +345,8 @@ export function KeyboardMap(props: Props) {
       {baseLight && lightLayer(baseLight)}
       {!PHOTO && lines}
 
+      {/* The photo has its own fixed colours: what sits on it keeps the light-theme ink. */}
+      <div className={`${PHOTO ? "stay-light" : ""} contents`}>
       {keys.map((key, i) => {
         if (PHOTO && !key.id) return null; // the photo already shows it
         if (key.legend === WHEEL)
@@ -382,8 +379,8 @@ export function KeyboardMap(props: Props) {
               : photoLight(glow)
             : {}
           : {
-              background: SKIRT[kind],
-              color: kind === "dark" ? (live ? "var(--color-hot)" : "var(--color-surface)") : "#3a3a44",
+              background: kb(`skirt-${CAP[kind]}`),
+              color: kb(live ? "legend-live" : `legend-${CAP[kind]}`),
               boxShadow: [
                 drop,
                 live && `0 0 0 2px var(--color-hot), 0 0 ${u(0.45)} ${u(0.04)} ${GLOW}`,
@@ -427,8 +424,8 @@ export function KeyboardMap(props: Props) {
                   // The dished top face sits inside the skirt, lower lip thicker than the sides.
                   inset: `${u(0.05)} ${u(0.09)} ${u(0.17)} ${u(0.09)}`,
                   borderRadius: u(0.09, 3),
-                  background: FACE[kind],
-                  boxShadow: `inset 0 1px 0 ${kind === "dark" ? "rgba(255,255,255,0.12)" : "#fff"}, 0 0 0 0.5px rgba(11,11,15,0.08)`,
+                  background: kb(`face-${CAP[kind]}`),
+                  boxShadow: `inset 0 1px 0 ${kb(`rim-${CAP[kind]}`)}, 0 0 0 0.5px ${shade(8)}`,
                   padding: `${u(0.07)} ${u(0.09)}`, // clear of lines running along the row gaps
                   fontSize: ms.length ? undefined : u(0.22, 8),
                 }}
@@ -459,8 +456,8 @@ export function KeyboardMap(props: Props) {
             ...(PHOTO
               ? {}
               : {
-                  background: bank === b.bank ? SKIRT.dark : SKIRT.light,
-                  color: bank === b.bank ? "var(--color-surface)" : "#3a3a44",
+                  background: kb(bank === b.bank ? "skirt-bound" : "skirt-empty"),
+                  color: kb(bank === b.bank ? "legend-bound" : "legend-empty"),
                   boxShadow: drop,
                 }),
             padding: `${u(0.1)} ${u(0.06)} 0`,
@@ -470,6 +467,7 @@ export function KeyboardMap(props: Props) {
           {!PHOTO && `M${b.bank}`}
         </button>
       ))}
+      </div>
 
       {PHOTO && lines}
 

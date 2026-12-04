@@ -175,7 +175,7 @@ export function MacroEditor({ saved }: { saved: Macro }) {
               type="button"
               onClick={() => setTab(t)}
               aria-pressed={tab === t}
-              className={`min-h-11 cursor-pointer rounded-[4px] border-none px-[18px] font-ui text-sm font-semibold text-ink ${tab === t ? "bg-surface shadow-[0_1px_3px_color-mix(in_srgb,var(--color-ink)_15%,transparent)]" : "bg-transparent"}`}
+              className={`min-h-11 cursor-pointer rounded-[4px] border-none px-[18px] font-ui text-sm font-semibold text-ink ${tab === t ? "bg-surface shadow-[0_1px_3px_color-mix(in_srgb,var(--color-shade)_15%,transparent)]" : "bg-transparent"}`}
             >
               {t === "steps" ? "Steps" : "Code"}
             </button>
@@ -234,7 +234,7 @@ export function MacroEditor({ saved }: { saved: Macro }) {
                     <div
                       role="group"
                       aria-label="Step types"
-                      className="absolute top-full left-0 z-10 mt-2 flex w-52 flex-col gap-1 rounded-[6px] border border-border bg-surface p-2 shadow-[0_8px_24px_color-mix(in_srgb,var(--color-ink)_15%,transparent)]"
+                      className="absolute top-full left-0 z-10 mt-2 flex w-52 flex-col gap-1 rounded-[6px] border border-border bg-surface p-2 shadow-[0_8px_24px_color-mix(in_srgb,var(--color-shade)_15%,transparent)]"
                     >
                       {NEW_STEPS.map((n) => (
                         <button
@@ -328,7 +328,7 @@ export function MacroEditor({ saved }: { saved: Macro }) {
           </div>
         )}
         {notice && (
-          <div role="status" className="rounded-[6px] bg-highlight px-4 py-3 text-sm font-semibold text-ink">
+          <div role="status" className="stay-light rounded-[6px] bg-highlight px-4 py-3 text-sm font-semibold text-ink">
             {notice}
           </div>
         )}
