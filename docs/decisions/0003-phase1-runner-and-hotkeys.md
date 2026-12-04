@@ -1,6 +1,6 @@
 # 0003: Phase 1 runner, hotkeys and editor model
 
-Status: accepted (2026-11-29)
+Status: accepted (2026-11-29). Point 1: the hook is now Raw Input (ADR 0017).
 
 1. **One low-level keyboard hook** (`WH_KEYBOARD_LL`) handles hotkeys, hold detection and
    the panic key. `tauri-plugin-global-shortcut` isn't used: hold mode needs the hook

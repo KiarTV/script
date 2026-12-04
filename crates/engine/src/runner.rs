@@ -199,7 +199,7 @@ impl Engine {
         Ok(m)
     }
 
-    /// Feeds one physical key event (from the keyboard hook) into the hotkey matcher.
+    /// Feeds one physical key event (from the key listener) into the hotkey matcher.
     pub fn key_event(&self, vk: u16, down: bool) {
         let Some(mods) = lock(&self.inner.keys).update(vk, down) else {
             return; // key repeat or a modifier: nothing to match
@@ -282,7 +282,7 @@ impl Engine {
         }
     }
 
-    /// The panic path: stops every running macro. Called straight from the keyboard hook.
+    /// The panic path: stops every running macro. Called straight from the key listener thread.
     pub fn stop_all(&self) {
         for (_, flag) in lock(&self.inner.running).drain() {
             flag.stop();

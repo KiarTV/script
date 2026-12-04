@@ -129,7 +129,7 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
 
     let keys = engine.clone();
     let panic = engine.clone();
-    input::start_keyboard_hook(
+    input::start_key_listener(
         move |vk, down| keys.key_event(vk, down),
         move || {
             panic.stop_all();

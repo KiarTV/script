@@ -1,5 +1,5 @@
 //! Hotkeys as text ("Ctrl+Alt+C") and as virtual-key codes. Windows VK numbers are plain
-//! data here; the platform hook lives in the `input` crate.
+//! data here; the key listener lives in the `input` crate.
 use crate::{Error, Result};
 
 /// The panic key. No macro may bind it (CLAUDE.md safety rules).
@@ -84,7 +84,7 @@ pub fn name_from_vk(vk: u16) -> Option<String> {
     }
 }
 
-/// Which modifier a VK code is, including the left/right variants the LL hook reports.
+/// Which modifier a VK code is, including the left/right variants the key listener reports.
 pub fn modifier_of(vk: u16) -> Option<fn(&mut Mods) -> &mut bool> {
     match vk {
         0x11 | 0xA2 | 0xA3 => Some(|m| &mut m.ctrl),
