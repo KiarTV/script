@@ -527,7 +527,7 @@ fn without_a_light_the_key_a_macro_is_on_pulses() {
             keys: keys.into(),
             mode: HotkeyMode::Toggle,
         };
-        run_light(&m).map(|(k, _)| k)
+        run_light(&m, 0, crate::light::RUN_COLOR).map(|(k, ..)| k)
     };
     assert_eq!(on("Ctrl+F16").as_deref(), Some("G4")); // G HUB's keystroke for G4 · M2
     assert_eq!(on("Ctrl+Alt+C").as_deref(), Some("C"));
@@ -538,8 +538,11 @@ fn without_a_light_the_key_a_macro_is_on_pulses() {
 fn macro_light_is_on_while_running_and_script_lights_are_given_back() {
     let r = rig("light");
     let mut m = macro_with(HotkeyMode::Toggle, None);
+    m.trigger = Trigger::Hotkey {
+        keys: "F16".into(), // G HUB's keystroke for G4 · M1
+        mode: HotkeyMode::Toggle,
+    };
     m.light = Some(crate::model::Light {
-        key: "g1".into(),
         color: "#2B59FF".into(),
     });
     m.code_manual = true;
@@ -559,15 +562,79 @@ wait(60000)"
     assert_eq!(
         lock(&r.lights.0).as_slice(),
         [
-            "pulse G1 43,89,255",
+            "pulse G4 43,89,255",
             "set F8 255,0,0",
             "clear F8",
             "set A 0,255,0",
             "clear A",
-            "clear G1",
+            "clear G4",
         ]
     );
     assert!(errors(&r).is_empty(), "{:?}", errors(&r));
+}
+
+#[test]
+fn a_g_key_running_on_another_bank_pulses_yellow_and_the_current_bank_wins() {
+    let r = rig("bank");
+    let on = |keys: &str, color: &str| {
+        let mut m = macro_with(HotkeyMode::Toggle, Some(10));
+        m.trigger = Trigger::Hotkey {
+            keys: keys.into(),
+            mode: HotkeyMode::Toggle,
+        };
+        m.light = Some(crate::model::Light {
+            color: color.into(),
+        });
+        let id = m.id.clone();
+        r.engine.upsert(m).unwrap();
+        id
+    };
+    let m2 = on("Ctrl+F16", "#FF0000"); // G4 · M2
+    let m1 = on("F16", "#00FF00"); // G4 · M1
+    let log = || lock(&r.lights.0).clone();
+    r.engine.set_bank(1);
+    r.engine.start(&m2, false).unwrap();
+    wait_until("yellow", || log().len() == 1);
+    r.engine.set_bank(2);
+    r.engine.start(&m1, false).unwrap(); // M2 is current: G4 stays red
+    r.engine.set_bank(1);
+    wait_until("green", || log().len() == 3);
+    r.engine.stop(&m1);
+    wait_until("back to yellow", || log().len() == 4);
+    r.engine.stop(&m2);
+    wait_until("off", || log().len() == 5);
+    assert_eq!(
+        log(),
+        [
+            "pulse G4 255,225,77",
+            "pulse G4 255,0,0",
+            "pulse G4 0,255,0",
+            "pulse G4 255,225,77",
+            "clear G4",
+        ]
+    );
+}
+
+#[test]
+fn the_settings_colour_is_for_macros_without_their_own() {
+    let r = rig("run-color");
+    let mut m = macro_with(HotkeyMode::Toggle, Some(10));
+    m.trigger = Trigger::Hotkey {
+        keys: "F16".into(),
+        mode: HotkeyMode::Toggle,
+    };
+    let id = m.id.clone();
+    r.engine.upsert(m).unwrap();
+    r.engine.set_run_color((1, 2, 3));
+    r.engine.start(&id, false).unwrap();
+    wait_until("pulse", || lock(&r.lights.0).len() == 1);
+    r.engine.set_run_color((4, 5, 6)); // changed in Settings while it runs
+    r.engine.stop(&id);
+    wait_until("off", || lock(&r.lights.0).len() == 3);
+    assert_eq!(
+        lock(&r.lights.0).as_slice(),
+        ["pulse G4 1,2,3", "pulse G4 4,5,6", "clear G4"]
+    );
 }
 
 #[test]
@@ -575,7 +642,6 @@ fn bad_lights_are_refused() {
     let r = rig("bad-light");
     let mut m = macro_with(HotkeyMode::Once, None);
     m.light = Some(crate::model::Light {
-        key: "G1".into(),
         color: "blue".into(),
     });
     assert!(r.engine.upsert(m.clone()).is_err());

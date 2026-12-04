@@ -89,10 +89,10 @@ impl From<MacroFile> for Macro {
     }
 }
 
-/// A key on an RGB keyboard and its colour, e.g. `G1` and `#2B59FF`.
+/// The colour the macro's own key pulses in while it runs, e.g. `#2B59FF` (ADR 0024).
+/// Older files also have a `key`; it's ignored now.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Light {
-    pub key: String,
     pub color: String,
 }
 
@@ -549,6 +549,16 @@ mod tests {
     }
 
     #[test]
+    fn an_old_light_with_a_key_keeps_only_its_colour() {
+        let m: Macro = serde_json::from_str(
+            r##"{ "id": "a", "name": "x", "trigger": { "kind": "always" },
+              "light": { "key": "G1", "color": "#FF0000" } }"##,
+        )
+        .unwrap();
+        assert_eq!(m.light.map(|l| l.color).as_deref(), Some("#FF0000"));
+    }
+
+    #[test]
     fn permissions_follow_the_steps() {
         let mut m = Macro::new("x");
         assert_eq!(m.permissions, vec!["input"]);
@@ -564,7 +574,6 @@ mod tests {
         m.derive_permissions();
         assert_eq!(m.permissions, vec!["input", "screen"]);
         m.light = Some(Light {
-            key: "G1".into(),
             color: "#2B59FF".into(),
         });
         m.derive_permissions();

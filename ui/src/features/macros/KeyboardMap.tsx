@@ -111,11 +111,18 @@ export function KeyboardMap(props: Props) {
     return () => ro.disconnect();
   }, []);
   // Keys lit in another colour than the base, as on the real board: G HUB's per-key colours,
-  // then the light of each running macro (engine `Macro.light`).
+  // then each running macro's key in its colour; a G-key running on another bank in yellow,
+  // and the current bank wins a shared G-key (engine `refresh_lights`, ADR 0024).
   const keyLight = new Map(Object.entries(backlight?.keys ?? {}));
+  const runColor = useBoardPrefs((st) => st.runColor);
+  const current = new Set<string>();
   for (const m of macros) {
-    const id = m.light && KEYS.find((k) => k.id?.toLowerCase() === m.light?.key.trim().toLowerCase())?.id;
-    if (id && m.light && running.includes(m.id)) keyLight.set(id, m.light.color);
+    const hk = hotkeyOf(m);
+    if (!hk || !running.includes(m.id)) continue;
+    const here = hk.bank === undefined || hk.bank === bank;
+    if (!here && current.has(hk.main)) continue;
+    keyLight.set(hk.main, here ? (m.light?.color ?? runColor) : "var(--color-highlight)");
+    if (here) current.add(hk.main);
   }
   const baseLight = backlight && backlight.base !== "#000000" ? backlight.base : null;
   // G-keys only where they exist: Kiar's G910 photo, G HUB found, or a macro already on one.

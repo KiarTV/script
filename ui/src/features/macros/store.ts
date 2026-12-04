@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { listen } from "@tauri-apps/api/event";
 import { api, type GhubReport, type MacroEvent } from "./api";
 import type { Macro } from "./types";
+import { useBoardPrefs } from "./boardPrefs";
 
 export interface MacroError {
   id: string;
@@ -116,7 +117,14 @@ export const useMacros = create<MacrosState>()((set) => ({
     ]);
     const bank = await api.gkeyBank().catch(() => 0);
     if (bank) set({ bank });
-    return () => offs.forEach((off) => off());
+    // The engine starts with blue: give it this PC's colour now and on every change.
+    const push = (color: string) => void api.setRunColor(color).catch(() => undefined);
+    push(useBoardPrefs.getState().runColor);
+    const offColor = useBoardPrefs.subscribe((p, was) => p.runColor !== was.runColor && push(p.runColor));
+    return () => {
+      offs.forEach((off) => off());
+      offColor();
+    };
   },
 
   open: (id) => set({ openId: id, lastError: null }),

@@ -2,6 +2,13 @@
 //! the `lighting` crate behind [`crate::LightingBackend`].
 use crate::hotkey::vk_from_name;
 
+/// A running macro's key pulses in the lens blue, unless Settings or the macro picks
+/// another colour.
+pub const RUN_COLOR: (u8, u8, u8) = (0x2B, 0x59, 0xFF);
+/// A G-key whose running macro is on another bank than the current one (the highlight
+/// yellow), so the LED doesn't say the current bank's macro runs (ADR 0024).
+pub const OTHER_BANK_COLOR: (u8, u8, u8) = (0xFF, 0xE1, 0x4D);
+
 /// `#RRGGBB` → (r, g, b).
 pub fn parse_color(s: &str) -> Option<(u8, u8, u8)> {
     let hex = s.trim().strip_prefix('#')?;

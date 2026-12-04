@@ -2,6 +2,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MacroList } from "./MacroList";
 import { useMacros } from "./store";
+import { useBoardPrefs } from "./boardPrefs";
 import { autoClick } from "./testMacro";
 import type { Macro } from "./types";
 
@@ -150,4 +151,14 @@ test("a macro that stopped stays flagged until you point at its row", () => {
   if (row) fireEvent.mouseEnter(row);
   expect(screen.queryByText(/^Stopped/)).toBeNull();
   expect(useMacros.getState().changed).toEqual({});
+});
+
+test("a running G-key macro glows in its colour on its bank, and yellow while another bank is on", () => {
+  useBoardPrefs.setState({ photo: false }); // the drawn board shows a key's light under its cap
+  useMacros.setState({ macros: [{ ...fish, light: { color: "#ff0000" } }], running: ["2"], bank: 2 });
+  render(<MacroList />);
+  const g4 = () => document.querySelector<HTMLElement>('[data-key="G4"]')?.style.boxShadow ?? "";
+  expect(g4()).toContain("var(--color-highlight)");
+  act(() => useMacros.setState({ bank: 1 }));
+  expect(g4()).toContain("#ff0000");
 });

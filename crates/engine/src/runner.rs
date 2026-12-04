@@ -9,7 +9,10 @@ use crate::{
 use std::{
     collections::HashMap,
     path::PathBuf,
-    sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
+    sync::{
+        Arc, Condvar, Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicU8, Ordering},
+    },
     thread,
     time::Duration,
 };
@@ -113,6 +116,12 @@ pub(crate) struct Inner {
     macros: Mutex<HashMap<String, Armed>>,
     running: Mutex<HashMap<String, Arc<StopFlag>>>,
     keys: Mutex<HotkeyState>,
+    /// G HUB's current G-key bank, 0 = unknown.
+    bank: AtomicU8,
+    /// The pulse colour for macros without their own (Settings).
+    run_color: Mutex<(u8, u8, u8)>,
+    /// Keys lit for running macros and their colours (`refresh_lights`).
+    run_lit: Mutex<HashMap<String, (u8, u8, u8)>>,
     pub(crate) backends: Backends,
     pub(crate) sink: Box<dyn Fn(EngineEvent) + Send + Sync>,
 }
@@ -138,6 +147,9 @@ impl Engine {
                 macros: Mutex::default(),
                 running: Mutex::default(),
                 keys: Mutex::default(),
+                bank: AtomicU8::new(0),
+                run_color: Mutex::new(crate::light::RUN_COLOR),
+                run_lit: Mutex::default(),
                 backends,
                 sink: Box::new(sink),
             }),
@@ -153,12 +165,11 @@ impl Engine {
             _ => None,
         };
         if let Some(l) = &m.light
-            && (!crate::light::is_light_key(&l.key)
-                || crate::light::parse_color(&l.color).is_none())
+            && crate::light::parse_color(&l.color).is_none()
         {
             return Err(Error::Step(format!(
-                "light needs a key like G1 and a colour like #2B59FF, not {:?} {:?}",
-                l.key, l.color
+                "the key colour must look like #2B59FF, not {:?}",
+                l.color
             )));
         }
         self.stop(&m.id);
@@ -290,6 +301,18 @@ impl Engine {
         }
     }
 
+    /// G HUB switched G-key bank (M1–M3): running G-key macros change colour (ADR 0024).
+    pub fn set_bank(&self, bank: u8) {
+        self.inner.bank.store(bank, Ordering::Relaxed);
+        refresh_lights(&self.inner);
+    }
+
+    /// The pulse colour for macros without their own (Settings, ADR 0024).
+    pub fn set_run_color(&self, rgb: (u8, u8, u8)) {
+        *lock(&self.inner.run_color) = rgb;
+        refresh_lights(&self.inner);
+    }
+
     pub fn is_running(&self, id: &str) -> bool {
         lock(&self.inner.running).contains_key(id)
     }
@@ -328,20 +351,64 @@ pub fn code_of(m: &Macro) -> String {
     }
 }
 
-/// The key that pulses while `m` runs: its own light, else the key it's on (a G-key's
-/// own LED for G HUB keystrokes), in the lens blue. None if that key can't light.
-fn run_light(m: &Macro) -> Option<(String, (u8, u8, u8))> {
-    if let Some(l) = &m.light {
-        return Some((l.key.clone(), crate::light::parse_color(&l.color)?));
-    }
+/// The key that pulses while `m` runs: the key it's on (a G-key's own LED for G HUB
+/// keystrokes), in its colour or `default`. A G-key on another bank than `bank` pulses
+/// yellow; the bool says it's on the current bank. None if that key can't light.
+fn run_light(m: &Macro, bank: u8, default: (u8, u8, u8)) -> Option<(String, (u8, u8, u8), bool)> {
     let Trigger::Hotkey { keys, .. } = &m.trigger else {
         return None;
     };
-    let key = match crate::gkeys::gkey_of(keys.trim()) {
-        Some((g, _)) => format!("G{g}"),
-        None => keys.rsplit('+').next()?.trim().to_owned(),
+    let (key, here) = match crate::gkeys::gkey_of(keys.trim()) {
+        Some((g, b)) => (format!("G{g}"), bank == 0 || b == bank),
+        None => (keys.rsplit('+').next()?.trim().to_ascii_uppercase(), true),
     };
-    crate::light::is_light_key(&key).then_some((key, (0x2B, 0x59, 0xFF)))
+    if !crate::light::is_light_key(&key) {
+        return None;
+    }
+    let rgb = if here {
+        m.light
+            .as_ref()
+            .and_then(|l| crate::light::parse_color(&l.color))
+            .unwrap_or(default)
+    } else {
+        crate::light::OTHER_BANK_COLOR
+    };
+    Some((key, rgb, here))
+}
+
+/// Pulses the key of every running macro and gives back keys no macro runs on any more.
+/// Where macros of two banks share a G-key, the current bank's colour wins.
+fn refresh_lights(inner: &Inner) {
+    let mut lit = lock(&inner.run_lit);
+    let ids: Vec<String> = lock(&inner.running).keys().cloned().collect();
+    let bank = inner.bank.load(Ordering::Relaxed);
+    let default = *lock(&inner.run_color);
+    let mut want: HashMap<String, (u8, u8, u8)> = HashMap::new();
+    let mut current = std::collections::HashSet::new();
+    {
+        let macros = lock(&inner.macros);
+        for a in ids.iter().filter_map(|id| macros.get(id)) {
+            let Some((key, rgb, here)) = run_light(&a.m, bank, default) else {
+                continue;
+            };
+            if here {
+                current.insert(key.clone());
+                want.insert(key, rgb);
+            } else if !current.contains(&key) {
+                want.insert(key, rgb);
+            }
+        }
+    }
+    let light = &inner.backends.lighting;
+    for (key, rgb) in &want {
+        if lit.get(key) != Some(rgb) {
+            light.pulse(key, *rgb);
+        }
+    }
+    for key in lit.keys().filter(|k| !want.contains_key(*k)) {
+        light.clear(key);
+    }
+    *lit = want;
 }
 
 fn work(inner: &Arc<Inner>, m: &Macro, flag: &Arc<StopFlag>, one_pass: bool) {
@@ -353,9 +420,7 @@ fn work(inner: &Arc<Inner>, m: &Macro, flag: &Arc<StopFlag>, one_pass: bool) {
         one_pass,
         0,
     ));
-    if let Some((key, rgb)) = run_light(m) {
-        host.pulse(&key, rgb);
-    }
+    refresh_lights(inner);
     if let Err(e) = script::run(&code_of(m), host.clone(), script::Options { one_pass }) {
         (inner.sink)(EngineEvent::Error {
             id: m.id.clone(),
@@ -371,6 +436,7 @@ fn work(inner: &Arc<Inner>, m: &Macro, flag: &Arc<StopFlag>, one_pass: bool) {
             running.remove(&m.id);
         }
     }
+    refresh_lights(inner);
     (inner.sink)(EngineEvent::Stopped { id: m.id.clone() });
 }
 

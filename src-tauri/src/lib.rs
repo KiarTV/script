@@ -69,6 +69,7 @@ pub fn run() -> tauri::Result<()> {
             commands::preview_code,
             commands::capture_window,
             commands::test_look,
+            commands::set_run_color,
             commands::save_template,
             commands::upload_template,
             commands::template_url,
@@ -139,9 +140,10 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     )?;
 
     let bank = Arc::new(AtomicU8::new(0));
-    let (seen, handle) = (bank.clone(), app.clone());
+    let (seen, handle, eng) = (bank.clone(), app.clone(), engine.clone());
     input::watch_ghub_bank(move |b| {
         seen.store(b, Ordering::Relaxed);
+        eng.set_bank(b);
         let _ = handle.emit("gkey-bank", b);
     });
 

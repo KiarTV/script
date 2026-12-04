@@ -5,6 +5,7 @@ import { placeName } from "../sentence";
 import { Pill, Pills } from "../parts";
 import type { Action, ActionName, Area, ClickAt, ClickStep, DoStep, HotkeyMode, IfMissing, Macro, Preset, Step, StepKind } from "../types";
 import { CaptureModal } from "./CaptureModal";
+import { useBoardPrefs } from "../boardPrefs";
 import { LookTest } from "./LookTest";
 
 // Step colours (PLAN.md §7) as token references, so changing a token reaches the cards.
@@ -79,6 +80,7 @@ const IF_MISSING: { value: IfMissing; label: string }[] = [
   { value: "continue", label: "Carry on" },
 ];
 
+
 const num = (v: string, fallback = 0) => {
   const n = Number.parseInt(v, 10);
   return Number.isFinite(n) && n >= 0 ? n : fallback;
@@ -86,6 +88,7 @@ const num = (v: string, fallback = 0) => {
 
 export function TriggerSettings({ draft, update }: { draft: Macro; update: (p: Partial<Macro>) => void }) {
   const t = draft.trigger;
+  const runColor = useBoardPrefs((s) => s.runColor);
   return (
     <>
       <Heading kind="hotkey" title="Step 1 · Hotkey" />
@@ -121,26 +124,25 @@ export function TriggerSettings({ draft, update }: { draft: Macro; update: (p: P
             onChange={(v) => update({ window: v.trim() ? { match: "process", value: v.trim() } : null })}
           />
         </Field>
-        <Field label="Light a key while running (G1–G9 or any key, empty = no light)">
-          <div className="flex gap-2">
-            <TextInput
-              label="Light key"
-              value={draft.light?.key ?? ""}
-              placeholder="G1"
-              onChange={(v) =>
-                update({ light: v.trim() ? { key: v.trim(), color: draft.light?.color ?? "#2B59FF" } : null })
-              }
+        <Field label="Key colour while it runs">
+          <div className="flex items-center gap-3">
+            <input
+              type="color"
+              aria-label="Key colour while it runs"
+              value={draft.light?.color ?? runColor}
+              onChange={(e) => update({ light: { color: e.target.value } })}
+              className="box-border min-h-11 w-14 cursor-pointer rounded-[6px] border-2 border-off bg-surface p-1"
             />
             {draft.light && (
-              <input
-                type="color"
-                aria-label="Light colour"
-                value={draft.light.color}
-                onChange={(e) => update({ light: { key: draft.light?.key ?? "", color: e.target.value } })}
-                className="box-border min-h-11 w-14 cursor-pointer rounded-[6px] border-2 border-off bg-surface p-1"
-              />
+              <button type="button" className={smallBtn} onClick={() => update({ light: null })}>
+                Use the default
+              </button>
             )}
           </div>
+          <p className="m-0 text-[13px] leading-snug text-muted">
+            Its key pulses in this colour on your keyboard. The default is in Settings. A G-key running on another M bank
+            pulses yellow.
+          </p>
         </Field>
       </Grid>
     </>

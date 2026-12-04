@@ -24,7 +24,11 @@ interface Prefs {
   photo: boolean;
   lang: Lang | "auto";
   size: Size;
+  /** The key colour of a running macro without its own (the engine's lens blue). */
+  runColor: string;
 }
+
+export const RUN_COLOR = "#2b59ff";
 
 /** Saved choices, checked value by value: anything unknown falls back to the default. */
 function load(): Prefs {
@@ -38,6 +42,7 @@ function load(): Prefs {
     photo: typeof saved.photo === "boolean" ? saved.photo : localStorage.getItem(OLD_PHOTO_KEY) !== "0",
     lang: LANGS.some((l) => l.value === saved.lang) ? (saved.lang as Lang) : "auto",
     size: SIZES.some((s) => s.value === saved.size) ? (saved.size as Size) : "100",
+    runColor: typeof saved.runColor === "string" && /^#[0-9a-f]{6}$/i.test(saved.runColor) ? saved.runColor : RUN_COLOR,
   };
 }
 
@@ -64,8 +69,8 @@ export const useBoardPrefs = create<Prefs & { detected: Lang; set: (p: Partial<P
   detected: guessLang(),
   set: (p) => {
     set(p);
-    const { photo, lang, size } = get();
-    localStorage.setItem(KEY, JSON.stringify({ photo, lang, size }));
+    const { photo, lang, size, runColor } = get();
+    localStorage.setItem(KEY, JSON.stringify({ photo, lang, size, runColor }));
   },
 }));
 void detectLang().then((detected) => useBoardPrefs.setState({ detected }));

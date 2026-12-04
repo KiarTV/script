@@ -209,6 +209,15 @@ pub async fn capture_window(
     Ok(frozen)
 }
 
+/// Settings: the pulse colour for macros without their own (ADR 0024).
+#[tauri::command]
+pub fn set_run_color(state: State<AppState>, color: String) -> CmdResult<()> {
+    let rgb = engine::light::parse_color(&color)
+        .ok_or_else(|| format!("{color:?} is not a colour like #2B59FF"))?;
+    state.engine.set_run_color(rgb);
+    Ok(())
+}
+
 #[derive(serde::Serialize)]
 pub struct Tested {
     frame: Frozen,

@@ -136,8 +136,7 @@ pub fn import(settings_json: &str, existing: &HashSet<String>) -> Result<Report>
         m.trigger = Trigger::Hotkey { keys, mode: kind };
         m.steps = vec![Step::Luau { code }];
         m.light = match (slot, macro_["color"]["hex"].as_str()) {
-            (Some((g, _)), Some(hex)) => Some(Light {
-                key: format!("G{g}"),
+            (Some(_), Some(hex)) => Some(Light {
                 color: hex.to_uppercase(),
             }),
             _ => None,
@@ -342,10 +341,7 @@ mod tests {
                 mode: HotkeyMode::Hold
             }
         );
-        assert_eq!(
-            e.light.as_ref().map(|l| (l.key.as_str(), l.color.as_str())),
-            Some(("G4", "#F82F25"))
-        );
+        assert_eq!(e.light.as_ref().map(|l| l.color.as_str()), Some("#F82F25"));
         assert_eq!(r.g_hub_keys, [("G4 · M1".to_owned(), "F16".to_owned())]);
         // Mouse G-keys aren't the keyboard's: not assigned, so off.
         assert!(!r.imported[1].enabled);

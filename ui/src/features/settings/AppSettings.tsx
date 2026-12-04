@@ -2,13 +2,13 @@
 import { GhubImport } from "../macros/GhubImport";
 import { Page, Pills, Section, Switch, outlineBtn } from "../macros/parts";
 import { LANGS, SIZES, type Lang, type Size } from "../macros/layouts";
-import { PHOTO_FILE, useBoardPrefs } from "../macros/boardPrefs";
+import { PHOTO_FILE, RUN_COLOR, useBoardPrefs } from "../macros/boardPrefs";
 import { useFirstRun } from "./FirstRun";
 import { useTheme, type Theme } from "./theme";
 
 export function AppSettings() {
   const show = useFirstRun((s) => s.show);
-  const { photo, lang, size, detected, set } = useBoardPrefs();
+  const { photo, lang, size, runColor, detected, set } = useBoardPrefs();
   const detectedName = LANGS.find((l) => l.value === detected)?.label ?? "";
   const { theme, set: setTheme } = useTheme();
   return (
@@ -46,6 +46,27 @@ export function AppSettings() {
           <div className="flex flex-col gap-2">
             <span className="text-[13px] font-semibold">Size</span>
             <Pills<Size> value={size} options={SIZES} onPick={(v) => set({ size: v })} />
+          </div>
+          <div className="flex flex-col gap-2">
+            <span className="text-[13px] font-semibold">Key colour while a macro runs</span>
+            <span className="text-[13px] text-muted">
+              The key a macro is on pulses in this colour, unless the macro picks its own. A G-key running on another M
+              bank pulses yellow.
+            </span>
+            <div className="flex items-center gap-3">
+              <input
+                type="color"
+                aria-label="Key colour while a macro runs"
+                value={runColor}
+                onChange={(e) => set({ runColor: e.target.value })}
+                className="box-border min-h-11 w-14 cursor-pointer rounded-[6px] border-2 border-off bg-surface p-1"
+              />
+              {runColor !== RUN_COLOR && (
+                <button type="button" className={outlineBtn} onClick={() => set({ runColor: RUN_COLOR })}>
+                  Back to blue
+                </button>
+              )}
+            </div>
           </div>
           {/* Only on a PC that has the photo: everyone else always gets the drawn keyboard. */}
           {PHOTO_FILE && (
