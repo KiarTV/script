@@ -408,7 +408,7 @@ function DoSettings(props: StepProps & { step: DoStep }) {
         />
       </Field>
       {step.action === "press_key" && (
-        <Field label="Key">
+        <Field label="Key, or a combo like Ctrl+A">
           <TextInput label="Key" value={step.key} placeholder="E" onChange={(key) => set({ action: "press_key", key })} />
         </Field>
       )}

@@ -1,6 +1,6 @@
 //! What a running macro's script can do (`script::Host`), built on the engine's backends.
 use crate::{
-    hotkey::vk_from_name,
+    hotkey::{Hotkey, vk_from_name},
     light::{is_light_key, parse_color},
     model::Macro,
     runner::{EngineEvent, Inner, StopFlag, code_of, lock},
@@ -199,13 +199,40 @@ impl script::Host for MacroHost {
             .map_err(|e| e.to_string())
     }
 
+    /// One key ("E", "Ctrl"), or a combo ("Ctrl+A"): its modifiers are held around the key.
     fn key(&self, name: &str, press: Press) -> Result<(), String> {
-        let vk = vk_from_name(name).ok_or_else(|| format!("{name:?} is not a key"))?;
-        self.inner
-            .backends
-            .input
-            .key(vk, press)
-            .map_err(|e| e.to_string())
+        let (mods, vk) = match vk_from_name(name) {
+            Some(vk) => (Vec::new(), vk),
+            None => {
+                let h = Hotkey::parse(name).map_err(|e| e.to_string())?;
+                let m = h.mods;
+                let mods = [
+                    (m.ctrl, 0x11),
+                    (m.alt, 0x12),
+                    (m.shift, 0x10),
+                    (m.win, 0x5B),
+                ]
+                .into_iter()
+                .filter_map(|(on, vk)| on.then_some(vk))
+                .collect();
+                (mods, h.vk)
+            }
+        };
+        let input = &self.inner.backends.input;
+        let mut result = Ok(());
+        if press != Press::Up {
+            for &m in &mods {
+                result = result.and(input.key(m, Press::Down));
+            }
+        }
+        result = result.and(input.key(vk, press));
+        // Let go of the modifiers even after a failed press, or Ctrl stays stuck down.
+        if press != Press::Down {
+            for &m in mods.iter().rev() {
+                result = result.and(input.key(m, Press::Up));
+            }
+        }
+        result.map_err(|e| e.to_string())
     }
 
     fn type_text(&self, text: &str, as_text: bool) -> Result<(), String> {

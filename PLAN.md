@@ -123,7 +123,8 @@ read_text(area) -> Text            -- Text:contains(s), Text:equals(s), tostring
 pixel(x, y) -> {r, g, b}
 click(match_or_xy, button?)        -- default left
 mouse.move(x, y) / mouse.left_click() / mouse.right_click()
-key.press(k) / key.down(k) / key.up(k) / type_text(s[, "keys"|"text"]) (default real key presses; "text" = Unicode text)
+key.press(k) / key.down(k) / key.up(k)   -- k: a key ("E") or a combo ("Ctrl+A")
+type_text(s[, "keys"|"text"]) (default real key presses; "text" = Unicode text)
 wait(ms, { jitter = 0 })
 every(seconds, fn) / every_ms(ms, fn)
 forever(fn)                         -- fn again each time it ends (10 ms floor), until stopped

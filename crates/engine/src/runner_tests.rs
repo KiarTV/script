@@ -353,6 +353,32 @@ fn find_image_then_click_match_hits_the_right_screen_spot() {
 }
 
 #[test]
+fn press_key_holds_the_modifiers_of_a_combo() {
+    let r = rig("combo");
+    let mut m = macro_with(HotkeyMode::Once, None);
+    m.steps = vec![
+        Step::act(Action::PressKey {
+            key: "Ctrl+A".into(),
+        }),
+        Step::act(Action::PressKey { key: "E".into() }),
+    ];
+    let id = m.id.clone();
+    r.engine.upsert(m).unwrap();
+    r.engine.start(&id, true).unwrap();
+    wait_until("finish", || stopped(&r, &id));
+    assert!(errors(&r).is_empty(), "{:?}", errors(&r));
+    assert_eq!(
+        lock(&r.input.log).as_slice(),
+        [
+            "key 0x11 Down",
+            "key 0x41 Tap",
+            "key 0x11 Up",
+            "key 0x45 Tap"
+        ]
+    );
+}
+
+#[test]
 fn read_text_restarts_until_the_text_shows() {
     let r = rig("read");
     let mut m = macro_with(HotkeyMode::Toggle, Some(10));
