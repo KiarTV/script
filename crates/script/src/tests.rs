@@ -202,6 +202,35 @@ fn stop_ends_a_busy_loop_through_the_interrupt() {
 }
 
 #[test]
+fn forever_starts_the_body_again_with_a_short_floor() {
+    let fake = Fake {
+        stop_after_waits: Some(3),
+        ..Fake::default()
+    };
+    let (r, log) = go("forever(function() mouse.left_click() end)", fake);
+    r.unwrap();
+    assert_eq!(
+        log,
+        [
+            "mouse Left Tap",
+            "wait 10",
+            "mouse Left Tap",
+            "wait 10",
+            "mouse Left Tap",
+            "wait 10"
+        ]
+    );
+    let fake = Arc::new(Fake::default());
+    run(
+        "forever(function() mouse.left_click() end)",
+        fake.clone(),
+        Options { one_pass: true },
+    )
+    .unwrap();
+    assert_eq!(fake.log(), ["mouse Left Tap"]);
+}
+
+#[test]
 fn one_pass_runs_loops_once() {
     let fake = Arc::new(Fake::default());
     let r = run(

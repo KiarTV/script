@@ -130,7 +130,8 @@ export function MacroEditor({ saved }: { saved: Macro }) {
     setTimeout(() => document.querySelector<HTMLElement>(`[data-card="${to}"] button`)?.focus(), 0);
   };
 
-  const repeats = draft.loop && !(draft.trigger.kind === "hotkey" && draft.trigger.mode === "once");
+  // Everything but a "once" hotkey starts its steps again when they end (ADR 0021).
+  const repeats = !(draft.trigger.kind === "hotkey" && draft.trigger.mode === "once");
 
   return (
     <div className="sheet flex min-w-0 flex-1 flex-wrap items-stretch overflow-y-auto bg-surface">
@@ -323,7 +324,7 @@ export function MacroEditor({ saved }: { saved: Macro }) {
               {repeats && (
                 <div className="mx-[70px] flex flex-col">
                   <div aria-hidden="true" className="h-[22px] rounded-b-[14px] border-2 border-t-0 border-dashed border-muted" />
-                  <span className="-mt-[11px] self-center bg-surface px-2.5 font-mono text-xs">repeats every {draft.loop?.every_ms} ms</span>
+                  <span className="-mt-[11px] self-center bg-surface px-2.5 font-mono text-xs">then starts again</span>
                 </div>
               )}
             </div>
@@ -430,9 +431,9 @@ function cardTitle(s: Step): string {
     case "watch_area":
       return "Watch an area";
     case "find_image":
-      return s.wait_ms > 0 ? "Wait for a picture" : "Find a picture";
+      return s.keep_looking ? "Wait for a picture" : "Find a picture";
     case "read_text":
-      return s.wait_ms > 0 ? "Wait for text" : "Read text";
+      return s.keep_looking ? "Wait for text" : "Read text";
     case "wait":
       return "Wait";
     case "click":

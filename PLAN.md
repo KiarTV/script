@@ -82,13 +82,14 @@ A macro is data. Steps are the editable form, and Luau is what actually runs.
   "trigger": { "kind": "hotkey", "keys": "F8", "mode": "toggle" },
      // kinds: hotkey {keys, mode: toggle|hold|once} | screen_watch | always
   "window": { "match": "process", "value": "RobloxPlayerBeta.exe" }, // or null = any window
-  "loop": { "every_ms": 400 },          // null = run once per trigger
+     // toggle/hold/always start the steps again when they end; once runs them once (ADR 0021)
   "steps": [
     { "kind": "watch_area", "area": "middle" },
-    { "kind": "find_image", "template": "bobber.png", "similarity": 0.85, "on_found": "next" },
-    { "kind": "do", "action": "click_match" },
+    { "kind": "find_image", "template": "bobber.png", "similarity": 0.85, "keep_looking": true },
+    { "kind": "click", "at": "picture" },
     { "kind": "read_text", "area": "top_right", "look_for": "Caught!", "match": "contains" },
-    { "kind": "check", "if_yes": "cast_again", "if_no": "keep_watching" }
+    { "kind": "check", "if_yes": "cast_again", "if_no": "keep_watching" },
+    { "kind": "wait", "ms": 400 }       // a pause before it starts again
   ],
   "code": null,            // string when edited by hand, else generated from steps
   "code_manual": false,    // true = steps no longer overwrite code
@@ -125,6 +126,7 @@ mouse.move(x, y) / mouse.left_click() / mouse.right_click()
 key.press(k) / key.down(k) / key.up(k) / type_text(s[, "keys"|"text"]) (default real key presses; "text" = Unicode text)
 wait(ms, { jitter = 0 })
 every(seconds, fn) / every_ms(ms, fn)
+forever(fn)                         -- fn again each time it ends (10 ms floor), until stopped
 toggle_with(keys, fn)
 run_macro(name)
 notify(text)

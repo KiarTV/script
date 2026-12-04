@@ -29,12 +29,12 @@ export const NEW_STEPS: { kind: StepKind; label: string; make: () => Step }[] = 
   {
     kind: "find_image",
     label: "Find a picture",
-    make: () => ({ kind: "find_image", template: "", similarity: 0.85, area: null, wait_ms: 0, if_missing: "restart" }),
+    make: () => ({ kind: "find_image", template: "", similarity: 0.85, area: null, keep_looking: false, if_missing: "restart" }),
   },
   {
     kind: "read_text",
     label: "Read text",
-    make: () => ({ kind: "read_text", area: null, look_for: "", match: "contains", wait_ms: 0, if_missing: "restart" }),
+    make: () => ({ kind: "read_text", area: null, look_for: "", match: "contains", keep_looking: false, if_missing: "restart" }),
   },
   {
     kind: "click",
@@ -104,6 +104,11 @@ export function TriggerSettings({ draft, update }: { draft: Macro; update: (p: P
                 ]}
                 onPick={(mode) => update({ trigger: { ...t, mode } })}
               />
+              <p className="m-0 text-[13px] leading-snug text-muted">
+                {t.mode === "once"
+                  ? "Runs the steps once per press."
+                  : "Starts the steps again each time they end. For a pause, put a wait on the line after the last step."}
+              </p>
             </Field>
           </>
         )}
@@ -113,17 +118,6 @@ export function TriggerSettings({ draft, update }: { draft: Macro; update: (p: P
             value={draft.window?.value ?? ""}
             placeholder="RobloxPlayerBeta.exe"
             onChange={(v) => update({ window: v.trim() ? { match: "process", value: v.trim() } : null })}
-          />
-        </Field>
-        <Field label="Repeat every (ms, empty = run once)">
-          <TextInput
-            label="Repeat every"
-            value={draft.loop ? String(draft.loop.every_ms) : ""}
-            placeholder="80"
-            onChange={(v) => {
-              const n = num(v);
-              update({ loop: n > 0 ? { every_ms: n } : null });
-            }}
           />
         </Field>
         <Field label="Light a key while running (G1–G9 or any key, empty = no light)">
@@ -462,17 +456,29 @@ function DoSettings(props: StepProps & { step: DoStep }) {
 }
 
 function MissingFields(props: {
-  step: { wait_ms: number; if_missing: IfMissing };
-  onChange: (p: { wait_ms?: number; if_missing?: IfMissing }) => void;
+  step: { keep_looking: boolean; if_missing: IfMissing };
+  onChange: (p: { keep_looking?: boolean; if_missing?: IfMissing }) => void;
 }) {
   return (
     <>
-      <Field label="Keep looking for (ms, 0 = look once)">
-        <TextInput label="Keep looking for" value={String(props.step.wait_ms)} onChange={(v) => props.onChange({ wait_ms: num(v) })} />
+      <Field label="Look">
+        <Pills<"once" | "wait">
+          value={props.step.keep_looking ? "wait" : "once"}
+          options={[
+            { value: "once", label: "Look once" },
+            { value: "wait", label: "Wait until it shows" },
+          ]}
+          onPick={(how) => props.onChange({ keep_looking: how === "wait" })}
+        />
+        {props.step.keep_looking && (
+          <p className="m-0 text-[13px] leading-snug text-muted">Stays on this step, however long it takes. Stop or Pause ends it.</p>
+        )}
       </Field>
-      <Field label="If it's not there">
-        <Pills<IfMissing> value={props.step.if_missing} options={IF_MISSING} onPick={(if_missing) => props.onChange({ if_missing })} />
-      </Field>
+      {!props.step.keep_looking && (
+        <Field label="If it's not there">
+          <Pills<IfMissing> value={props.step.if_missing} options={IF_MISSING} onPick={(if_missing) => props.onChange({ if_missing })} />
+        </Field>
+      )}
     </>
   );
 }

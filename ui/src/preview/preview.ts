@@ -9,7 +9,6 @@ import type { Macro } from "../features/macros/types";
 const base = {
   version: 1,
   window: null,
-  loop: null,
   code: null,
   code_manual: false,
   assets: [],
@@ -27,12 +26,12 @@ const macros: Macro[] = [
     enabled: true,
     trigger: { kind: "hotkey", keys: "F6", mode: "toggle" },
     window: { match: "process", value: "RobloxPlayerBeta.exe" },
-    loop: { every_ms: 400 },
     steps: [
       { kind: "watch_area", area: "middle" },
-      { kind: "find_image", template: "bobber.png", similarity: 0.85, area: null, wait_ms: 3000, if_missing: "restart" },
+      { kind: "find_image", template: "bobber.png", similarity: 0.85, area: null, keep_looking: true, if_missing: "restart" },
       { kind: "click", at: "picture", x: 0.5, y: 0.5, button: "left", hold_ms: 0, times: 1, gap_ms: 0 },
-      { kind: "read_text", area: "top_right", look_for: "Caught!", match: "contains", wait_ms: 2000, if_missing: "restart" },
+      { kind: "read_text", area: "top_right", look_for: "Caught!", match: "contains", keep_looking: true, if_missing: "restart" },
+      { kind: "wait", ms: 400 },
     ],
     assets: ["bobber.png"],
     permissions: ["input", "screen"],
@@ -43,8 +42,10 @@ const macros: Macro[] = [
     name: "Auto-click",
     enabled: true,
     trigger: { kind: "hotkey", keys: "Ctrl+Alt+C", mode: "toggle" },
-    loop: { every_ms: 80 },
-    steps: [{ kind: "click", at: "mouse", x: 0.5, y: 0.5, button: "left", hold_ms: 0, times: 1, gap_ms: 0 }],
+    steps: [
+      { kind: "click", at: "mouse", x: 0.5, y: 0.5, button: "left", hold_ms: 0, times: 1, gap_ms: 0 },
+      { kind: "wait", ms: 80 },
+    ],
   },
   {
     ...base,
@@ -52,11 +53,11 @@ const macros: Macro[] = [
     name: "Sell when bag is full",
     enabled: true,
     trigger: { kind: "hotkey", keys: "F13", mode: "toggle" },
-    loop: { every_ms: 1000 },
     steps: [
-      { kind: "read_text", area: "top_right", look_for: "Bag full", match: "contains", wait_ms: 0, if_missing: "restart" },
+      { kind: "read_text", area: "top_right", look_for: "Bag full", match: "contains", keep_looking: false, if_missing: "restart" },
       { kind: "do", action: "press_key", key: "G", times: 1, gap_ms: 0 },
       { kind: "do", action: "run_macro", name: "Auto-fish", times: 1, gap_ms: 0 },
+      { kind: "wait", ms: 1000 },
     ],
   },
   {
@@ -73,8 +74,10 @@ const macros: Macro[] = [
     name: "Spam E to pick up",
     enabled: false,
     trigger: { kind: "hotkey", keys: "", mode: "toggle" },
-    loop: { every_ms: 120 },
-    steps: [{ kind: "do", action: "press_key", key: "E", times: 1, gap_ms: 0 }],
+    steps: [
+      { kind: "do", action: "press_key", key: "E", times: 1, gap_ms: 0 },
+      { kind: "wait", ms: 120 },
+    ],
   },
   {
     ...base,
@@ -83,7 +86,7 @@ const macros: Macro[] = [
     enabled: false,
     trigger: { kind: "screen_watch" },
     steps: [
-      { kind: "find_image", template: "claim.png", similarity: 0.9, area: "whole_screen", wait_ms: 0, if_missing: "stop" },
+      { kind: "find_image", template: "claim.png", similarity: 0.9, area: "whole_screen", keep_looking: false, if_missing: "stop" },
       { kind: "click", at: "picture", x: 0.5, y: 0.5, button: "left", hold_ms: 0, times: 1, gap_ms: 0 },
     ],
     assets: ["claim.png"],

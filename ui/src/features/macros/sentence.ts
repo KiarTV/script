@@ -48,9 +48,9 @@ function actionParts(a: Action): Part[] {
 function stepParts(s: Step, watch: Area | null): Part[] {
   switch (s.kind) {
     case "find_image":
-      return [T(s.wait_ms > 0 ? "wait for " : "look for "), I(s.template), T(" in "), P(placeName(s.area ?? watch))];
+      return [T(s.keep_looking ? "wait for " : "look for "), I(s.template), T(" in "), P(placeName(s.area ?? watch))];
     case "read_text":
-      return [T(s.wait_ms > 0 ? "wait until " : "check that "), P(placeName(s.area ?? watch)), T(" reads "), R(s.look_for)];
+      return [T(s.keep_looking ? "wait until " : "check that "), P(placeName(s.area ?? watch)), T(" reads "), R(s.look_for)];
     case "wait":
       return [T(`wait ${s.ms >= 1000 ? `${s.ms / 1000} s` : `${s.ms} ms`}`)];
     case "click":
@@ -94,9 +94,9 @@ export function sentence(m: Macro): Part[] {
   if (phrases.length === 0) return [...lead, T("do nothing yet.")];
 
   const body = phrases.flatMap((p, i) => (i === 0 ? p : [T(", then "), ...p]));
-  const repeats = m.loop !== null && !(t.kind === "hotkey" && t.mode === "once");
-  const onlyClicks = m.steps.every((s) => s.kind === "click" && s.at === "mouse");
-  const tail = `${repeats ? (phrases.length > 1 ? `, and repeat every ${m.loop?.every_ms} ms` : ` every ${m.loop?.every_ms} ms`) : ""}${onlyClicks ? " wherever the mouse is" : ""}.`;
+  // Everything but a "once" hotkey starts its steps again when they end (ADR 0021).
+  const repeats = !(t.kind === "hotkey" && t.mode === "once");
+  const tail = repeats ? ", and start again." : ".";
   return [...lead, ...body, T(tail)];
 }
 

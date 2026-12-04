@@ -4,35 +4,89 @@ use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::BTreeMap;
 pub use vision::Area;
 
+/// Toggle, hold and always-on macros start their steps again each time they end; a
+/// "once" hotkey runs them once (ADR 0021). A pause between runs is a wait step at the end.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(from = "MacroFile")]
 pub struct Macro {
     pub id: String,
     pub name: String,
-    #[serde(default = "one")]
     pub version: u32,
-    #[serde(default)]
     pub enabled: bool,
     pub trigger: Trigger,
-    #[serde(default)]
     pub window: Option<WindowFilter>,
-    #[serde(default, rename = "loop")]
-    pub repeat: Option<Repeat>,
-    #[serde(default, deserialize_with = "upgrade_steps")]
     pub steps: Vec<Step>,
-    #[serde(default)]
     pub code: Option<String>,
-    #[serde(default)]
     pub code_manual: bool,
-    #[serde(default)]
     pub assets: Vec<String>,
     /// Window size each template was captured at, so it can be scaled (ADR 0004).
-    #[serde(default)]
     pub asset_info: BTreeMap<String, AssetInfo>,
-    #[serde(default)]
     pub permissions: Vec<String>,
     /// Keyboard key lit while the macro runs (Phase 3). None = no light.
-    #[serde(default)]
     pub light: Option<Light>,
+}
+
+/// A macro as read from a file or a share, including what older versions wrote.
+#[derive(Deserialize)]
+struct MacroFile {
+    id: String,
+    name: String,
+    #[serde(default = "one")]
+    version: u32,
+    #[serde(default)]
+    enabled: bool,
+    trigger: Trigger,
+    #[serde(default)]
+    window: Option<WindowFilter>,
+    /// Before ADR 0021: "repeat every N ms". Now a wait after the last step.
+    #[serde(default, rename = "loop")]
+    repeat: Option<Repeat>,
+    #[serde(default, deserialize_with = "upgrade_steps")]
+    steps: Vec<Step>,
+    #[serde(default)]
+    code: Option<String>,
+    #[serde(default)]
+    code_manual: bool,
+    #[serde(default)]
+    assets: Vec<String>,
+    #[serde(default)]
+    asset_info: BTreeMap<String, AssetInfo>,
+    #[serde(default)]
+    permissions: Vec<String>,
+    #[serde(default)]
+    light: Option<Light>,
+}
+
+impl From<MacroFile> for Macro {
+    fn from(f: MacroFile) -> Self {
+        let mut steps = f.steps;
+        let once = matches!(
+            f.trigger,
+            Trigger::Hotkey {
+                mode: HotkeyMode::Once,
+                ..
+            }
+        );
+        let pause = f.repeat.map_or(0, |r| r.every_ms);
+        if pause > 0 && !once {
+            steps.push(Step::Wait { ms: pause });
+        }
+        Self {
+            id: f.id,
+            name: f.name,
+            version: f.version,
+            enabled: f.enabled,
+            trigger: f.trigger,
+            window: f.window,
+            steps,
+            code: f.code,
+            code_manual: f.code_manual,
+            assets: f.assets,
+            asset_info: f.asset_info,
+            permissions: f.permissions,
+            light: f.light,
+        }
+    }
 }
 
 /// A key on an RGB keyboard and its colour, e.g. `G1` and `#2B59FF`.
@@ -81,9 +135,9 @@ pub enum WindowMatch {
     Process,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Repeat {
-    pub every_ms: u64,
+#[derive(Debug, Clone, Copy, Deserialize)]
+struct Repeat {
+    every_ms: u64,
 }
 
 /// Where a click step clicks (ADR 0019).
@@ -142,9 +196,10 @@ pub enum Step {
         /// `None` = the last watched area.
         #[serde(default)]
         area: Option<Area>,
-        /// Keep looking up to this long (0 = look once).
+        /// Stay on this step until the picture shows (ADR 0021); false = look once.
         #[serde(default)]
-        wait_ms: u64,
+        keep_looking: bool,
+        /// Only when looking once.
         #[serde(default)]
         if_missing: IfMissing,
     },
@@ -154,8 +209,9 @@ pub enum Step {
         look_for: String,
         #[serde(default, rename = "match")]
         matching: TextMatch,
+        /// Stay on this step until the text shows (ADR 0021); false = look once.
         #[serde(default)]
-        wait_ms: u64,
+        keep_looking: bool,
         #[serde(default)]
         if_missing: IfMissing,
     },
@@ -206,8 +262,8 @@ fn half() -> f32 {
     0.5
 }
 
-/// Clicks used to be `do` actions (left_click, right_click, click_match, click_at,
-/// hold_click). Macros saved like that, local or shared, load as `click` steps (ADR 0019).
+/// Older step formats, local or shared, load as today's: clicks used to be `do` actions
+/// (ADR 0019), and "keep looking for N ms" is now "wait until it shows" (ADR 0021).
 fn upgrade_steps<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Step>, D::Error> {
     Vec::<serde_json::Value>::deserialize(d)?
         .into_iter()
@@ -219,7 +275,15 @@ fn upgrade_step(mut v: serde_json::Value) -> serde_json::Value {
     let Some(o) = v.as_object_mut() else {
         return v;
     };
-    if o.get("kind").and_then(serde_json::Value::as_str) != Some("do") {
+    let kind = o.get("kind").and_then(serde_json::Value::as_str);
+    if matches!(kind, Some("find_image" | "read_text")) {
+        if let Some(ms) = o.remove("wait_ms") {
+            let keep = ms.as_u64().unwrap_or(0) > 0;
+            o.entry("keep_looking").or_insert(keep.into());
+        }
+        return v;
+    }
+    if kind != Some("do") {
         return v;
     }
     let (at, button) = match o.get("action").and_then(serde_json::Value::as_str) {
@@ -281,7 +345,7 @@ impl Step {
 }
 
 impl Macro {
-    /// A new, disabled macro: Ctrl+Alt+C toggles a left click every 80 ms.
+    /// A new, disabled macro: Ctrl+Alt+C toggles a left click, then 80 ms, again and again.
     pub fn new(name: &str) -> Self {
         let mut m = Self {
             id: uuid::Uuid::new_v4().to_string(),
@@ -293,8 +357,7 @@ impl Macro {
                 mode: HotkeyMode::Toggle,
             },
             window: None,
-            repeat: Some(Repeat { every_ms: 80 }),
-            steps: vec![Step::click()],
+            steps: vec![Step::click(), Step::Wait { ms: 80 }],
             code: None,
             code_manual: false,
             assets: Vec::new(),
@@ -353,6 +416,45 @@ mod tests {
     }
 
     #[test]
+    fn repeat_every_becomes_an_end_wait_and_time_limits_become_wait_until_found() {
+        let json = |mode: &str| {
+            format!(
+                r#"{{ "id": "a", "name": "Fish", "loop": {{ "every_ms": 400 }},
+                  "trigger": {{ "kind": "hotkey", "keys": "F6", "mode": "{mode}" }},
+                  "steps": [
+                    {{ "kind": "find_image", "template": "b.png", "wait_ms": 3000 }},
+                    {{ "kind": "read_text", "look_for": "x", "wait_ms": 0 }}
+                  ] }}"#
+            )
+        };
+        let m: Macro = serde_json::from_str(&json("toggle")).unwrap();
+        assert!(matches!(
+            m.steps[0],
+            Step::FindImage {
+                keep_looking: true,
+                ..
+            }
+        ));
+        assert!(matches!(
+            m.steps[1],
+            Step::ReadText {
+                keep_looking: false,
+                ..
+            }
+        ));
+        assert_eq!(m.steps[2], Step::Wait { ms: 400 });
+        // A "once" hotkey never repeated, so it gets no end wait.
+        let once: Macro = serde_json::from_str(&json("once")).unwrap();
+        assert_eq!(once.steps.len(), 2);
+        // And the new format writes no "loop" and no "wait_ms".
+        let text = serde_json::to_string(&m).unwrap();
+        assert!(
+            !text.contains("loop") && !text.contains("wait_ms"),
+            "{text}"
+        );
+    }
+
+    #[test]
     fn old_click_actions_load_as_click_steps() {
         let json = r#"{
           "id": "a1", "name": "Fish", "trigger": { "kind": "always" },
@@ -394,9 +496,9 @@ mod tests {
     fn phase2_steps_round_trip() {
         let json = r#"[
           { "kind": "watch_area", "area": "middle" },
-          { "kind": "find_image", "template": "bobber.png", "similarity": 0.8, "wait_ms": 2000 },
+          { "kind": "find_image", "template": "bobber.png", "similarity": 0.8, "keep_looking": true },
           { "kind": "read_text", "area": {"x":0.3,"y":0.76,"w":0.32,"h":0.1}, "look_for": "fast",
-            "match": "contains", "wait_ms": 25000, "if_missing": "restart" },
+            "match": "contains", "keep_looking": true, "if_missing": "restart" },
           { "kind": "click", "times": 14, "gap_ms": 20 },
           { "kind": "click", "at": "spot", "x": 0.5, "y": 0.9, "button": "right", "hold_ms": 300 },
           { "kind": "wait", "ms": 3500 },
@@ -441,7 +543,7 @@ mod tests {
             area: None,
             look_for: "Caught".into(),
             matching: TextMatch::Contains,
-            wait_ms: 0,
+            keep_looking: false,
             if_missing: IfMissing::Restart,
         });
         m.derive_permissions();

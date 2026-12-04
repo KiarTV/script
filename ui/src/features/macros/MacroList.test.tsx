@@ -33,7 +33,7 @@ test("a running macro: row with its key and tooltip, lit key with its callout, l
   render(<MacroList />);
   const [row, callout] = screen.getAllByRole("button", { name: "Edit Auto-click" });
   expect(row.textContent).toBe("Auto-click"); // one line; what it does is the tooltip
-  expect(row.getAttribute("title")).toBe("While Ctrl+Alt+C is on, left-click every 80 ms wherever the mouse is.");
+  expect(row.getAttribute("title")).toBe("While Ctrl+Alt+C is on, left-click, then wait 80 ms, and start again.");
   expect(callout.textContent).toBe("Auto-click");
   expect(screen.getAllByText("Ctrl+Alt+C")).toHaveLength(2); // list + callout combo
   expect(document.querySelector<HTMLElement>('[data-key="C"]')?.dataset.state).toBe("on");

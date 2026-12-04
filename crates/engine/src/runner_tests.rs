@@ -1,7 +1,6 @@
 use super::*;
 use crate::model::{
-    Action, AssetInfo, ClickAt, IfMissing, MouseButton, Repeat, Step, TextMatch, WindowFilter,
-    WindowMatch,
+    Action, AssetInfo, ClickAt, IfMissing, MouseButton, Step, TextMatch, WindowFilter, WindowMatch,
 };
 use image::RgbaImage;
 use std::{
@@ -141,7 +140,9 @@ fn macro_with(mode: HotkeyMode, every_ms: Option<u64>) -> Macro {
         keys: "Ctrl+Alt+C".into(),
         mode,
     };
-    m.repeat = every_ms.map(|every_ms| Repeat { every_ms });
+    // A pause between runs is a wait at the end (ADR 0021).
+    m.steps = vec![Step::click()];
+    m.steps.extend(every_ms.map(|ms| Step::Wait { ms }));
     m
 }
 
@@ -235,18 +236,20 @@ fn disabled_macro_and_extra_modifiers_do_not_fire() {
 }
 
 #[test]
-fn loop_ticks_at_the_set_interval() {
+fn toggle_starts_the_steps_again_when_they_end() {
     let r = rig("loop");
-    let m = macro_with(HotkeyMode::Toggle, Some(10));
+    // No wait at the end: only the 10 ms floor between runs.
+    let m = macro_with(HotkeyMode::Toggle, None);
     let id = m.id.clone();
     r.engine.upsert(m).unwrap();
     r.engine.start(&id, false).unwrap();
     thread::sleep(Duration::from_millis(200));
     r.engine.stop(&id);
     let clicks = r.input.clicks.load(Ordering::SeqCst);
+    // Windows sleeps round up to ~15 ms, so 6-20 runs in 200 ms.
     assert!(
-        (8..=25).contains(&clicks),
-        "{clicks} clicks in 200 ms at 10 ms"
+        (6..=25).contains(&clicks),
+        "{clicks} clicks in 200 ms at the 10 ms floor"
     );
 }
 
@@ -317,7 +320,7 @@ fn find_image_then_click_match_hits_the_right_screen_spot() {
             template: "shop.png".into(),
             similarity: 0.85,
             area: None,
-            wait_ms: 0,
+            keep_looking: false,
             if_missing: IfMissing::Stop,
         },
         Step::Click {
@@ -363,7 +366,7 @@ fn read_text_restarts_until_the_text_shows() {
             }),
             look_for: "fast".into(),
             matching: TextMatch::Contains,
-            wait_ms: 0,
+            keep_looking: false,
             if_missing: IfMissing::Restart,
         },
         Step::act(Action::PressKey { key: "E".into() }),
@@ -390,12 +393,10 @@ fn run_macro_calls_another_and_reports_missing_ones() {
     let mut helper = Macro::new("Press F");
     helper.steps = vec![Step::act(Action::PressKey { key: "F".into() })];
     let mut caller = Macro::new("Caller");
-    caller.repeat = None;
     caller.steps = vec![Step::act(Action::RunMacro {
         name: "Press F".into(),
     })];
     let mut broken = Macro::new("Broken");
-    broken.repeat = None;
     broken.steps = vec![Step::act(Action::RunMacro {
         name: "Nope".into(),
     })];

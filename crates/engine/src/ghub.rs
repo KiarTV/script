@@ -8,7 +8,7 @@
 use crate::{
     Error, Macro, Result,
     gkeys::gkey_hotkey,
-    model::{HotkeyMode, Light, Repeat, Step, Trigger},
+    model::{HotkeyMode, Light, Step, Trigger},
 };
 use serde_json::Value;
 use std::{collections::HashSet, fmt::Write, path::Path};
@@ -134,7 +134,6 @@ pub fn import(settings_json: &str, existing: &HashSet<String>) -> Result<Report>
         m.id = id.to_owned();
         m.enabled = slot.is_some();
         m.trigger = Trigger::Hotkey { keys, mode: kind };
-        m.repeat = (kind != HotkeyMode::Once).then_some(Repeat { every_ms: 10 });
         m.steps = vec![Step::Luau { code }];
         m.light = match (slot, macro_["color"]["hex"].as_str()) {
             (Some((g, _)), Some(hex)) => Some(Light {
@@ -343,7 +342,6 @@ mod tests {
                 mode: HotkeyMode::Hold
             }
         );
-        assert!(e.repeat.is_some());
         assert_eq!(
             e.light.as_ref().map(|l| (l.key.as_str(), l.color.as_str())),
             Some(("G4", "#F82F25"))
@@ -376,7 +374,16 @@ mod tests {
         assert!(code(2).contains(
             "key.down(\"Shift\")\nwait(50)\nkey.down(\"H\")\nwait(50)\nkey.down(\"Enter\")"
         ));
-        assert!(r.imported[2].repeat.is_none(), "simple runs once");
+        assert!(
+            matches!(
+                r.imported[2].trigger,
+                Trigger::Hotkey {
+                    mode: HotkeyMode::Once,
+                    ..
+                }
+            ),
+            "simple runs once"
+        );
     }
 
     #[test]

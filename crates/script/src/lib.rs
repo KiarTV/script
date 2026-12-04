@@ -161,6 +161,27 @@ fn plain_text_strings(lua: &Lua, g: &Table) -> mlua::Result<()> {
     )
 }
 
+/// Shortest pause between loop runs, so steps with no wait can't spin the CPU or flood the
+/// game with input.
+const LOOP_FLOOR_MS: u64 = 10;
+
+/// Runs `f` (only while the macro's window is in front), pauses `ms`, and again, until
+/// stopped. Once only for Test run and "once" hotkeys.
+fn again(lua: &Lua, h: &Arc<dyn Host>, opts: Options, f: &Function, ms: u64) -> mlua::Result<()> {
+    loop {
+        if h.in_window() {
+            f.call::<()>(())?;
+        }
+        reset_budget(lua);
+        if opts.one_pass {
+            return Ok(());
+        }
+        if h.wait(ms) {
+            return Err(stopped());
+        }
+    }
+}
+
 /// Interrupt counter, reset whenever the script waits.
 struct Budget(Arc<Mutex<u32>>);
 
@@ -408,22 +429,22 @@ fn register_api(lua: &Lua, g: &Table, host: Arc<dyn Host>, opts: Options) -> mlu
         g.set(
             name,
             lua.create_function(move |lua, (n, f): (f64, Function)| {
-                let ms = (n * unit_ms).max(10.0) as u64;
-                loop {
-                    if h.in_window() {
-                        f.call::<()>(())?;
-                    }
-                    reset_budget(lua);
-                    if opts.one_pass {
-                        return Ok(());
-                    }
-                    if h.wait(ms) {
-                        return Err(stopped());
-                    }
-                }
+                again(
+                    lua,
+                    &h,
+                    opts,
+                    &f,
+                    (n * unit_ms).max(LOOP_FLOOR_MS as f64) as u64,
+                )
             })?,
         )?;
     }
+    // Starts `f` again each time it ends (ADR 0021): what toggle and hold macros run in.
+    let h = host.clone();
+    g.set(
+        "forever",
+        lua.create_function(move |lua, f: Function| again(lua, &h, opts, &f, LOOP_FLOOR_MS))?,
+    )?;
 
     // Ends the macro like the Stop button (not an error).
     g.set(

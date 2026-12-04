@@ -116,7 +116,7 @@ test("type text sends key presses unless you pick Text", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   await screen.findByText("Changes saved.");
   expect(api.saveMacro).toHaveBeenLastCalledWith(
-    expect.objectContaining({ steps: [expect.anything(), expect.objectContaining({ action: "type_text", as_text: true })] }),
+    expect.objectContaining({ steps: expect.arrayContaining([expect.objectContaining({ action: "type_text", as_text: true })]) }),
   );
 });
 

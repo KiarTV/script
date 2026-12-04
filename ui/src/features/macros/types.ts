@@ -47,7 +47,9 @@ export type Step =
       template: string;
       similarity: number;
       area: Area | null;
-      wait_ms: number;
+      /** Stay on this step until it shows (ADR 0021); false = look once. */
+      keep_looking: boolean;
+      /** Only when looking once. */
       if_missing: IfMissing;
     }
   | {
@@ -55,7 +57,7 @@ export type Step =
       area: Area | null;
       look_for: string;
       match: "contains" | "exactly";
-      wait_ms: number;
+      keep_looking: boolean;
       if_missing: IfMissing;
     }
   | { kind: "wait"; ms: number }
@@ -73,7 +75,6 @@ export interface Macro {
   enabled: boolean;
   trigger: Trigger;
   window: { match: "process"; value: string } | null;
-  loop: { every_ms: number } | null;
   steps: Step[];
   code: string | null;
   code_manual: boolean;
