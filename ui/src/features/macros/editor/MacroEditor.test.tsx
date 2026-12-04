@@ -78,3 +78,30 @@ test("the macro rail says On or Off in words, not only by colour", () => {
   expect(screen.getByRole("button", { name: /Auto-click/, pressed: true }).textContent).toContain("Off · ");
   expect(screen.getByRole("button", { name: /Fisher/, pressed: false }).textContent).toContain("On · ");
 });
+
+test("Alt+Right moves a step and the selection follows it", () => {
+  show();
+  fireEvent.click(screen.getByRole("button", { name: "Add step" }));
+  fireEvent.click(screen.getByRole("button", { name: "Read text" })); // step 3, selected
+  const cards = () => screen.getAllByRole("button", { name: /^Step \d/ }).map((b) => b.getAttribute("aria-label"));
+  const first = cards()[1];
+  fireEvent.keyDown(screen.getByRole("button", { name: first ?? "" }), { key: "ArrowRight", altKey: true });
+  expect(cards().slice(1)).toEqual(["Step 2: Read text", first?.replace("Step 2", "Step 3")]);
+  expect(screen.getByRole("button", { name: "Step 2: Read text" }).getAttribute("aria-pressed")).toBe("true");
+  fireEvent.keyDown(screen.getByRole("button", { name: "Step 2: Read text" }), { key: "ArrowLeft", altKey: true }); // first: stays
+  expect(cards()[1]).toBe("Step 2: Read text");
+});
+
+test("a wait is a number on the line between cards, not a card", () => {
+  show();
+  const cards = () => screen.getAllByRole("button", { name: /^Step \d/ }).length;
+  const before = cards();
+  const gap = screen.getByRole("textbox", { name: "Wait before step 2, in ms" });
+  fireEvent.change(gap, { target: { value: "250" } });
+  expect(cards()).toBe(before);
+  expect(document.body.textContent).toContain("wait 250 ms");
+  fireEvent.change(gap, { target: { value: "" } });
+  expect(document.body.textContent).not.toContain("wait 250 ms");
+  fireEvent.click(screen.getByRole("button", { name: "Add step" }));
+  expect(screen.queryByRole("button", { name: "Wait" })).toBeNull();
+});

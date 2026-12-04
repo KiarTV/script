@@ -73,11 +73,9 @@ export function MacroList() {
         (m.trigger.kind === "hotkey" && m.trigger.keys.toLowerCase().includes(q))),
   );
 
-  // The board groups what matters now: running, then on, then off (list order inside each).
+  // What matters now first: running, then on, then off (list order inside each; sort is stable).
   const rank = (m: Macro) => (running.includes(m.id) ? 0 : m.enabled ? 1 : 2);
-  const groups = ["Running", "On", "Off"]
-    .map((title, r) => ({ title, ms: shown.filter((m) => rank(m) === r) }))
-    .filter((g) => g.ms.length > 0);
+  const sorted = [...shown].sort((a, b) => rank(a) - rank(b));
 
   const fail = (id: string, e: unknown) =>
     useMacros.setState({ lastError: { id, message: String(e), line: null } });
@@ -211,32 +209,24 @@ export function MacroList() {
                   </button>
                 </p>
               )}
-              {groups.length === 0 ? (
+              {sorted.length === 0 ? (
                 <p className="m-0 px-6 py-8 text-[15px] text-muted">
                   {q ? `No macro matches “${query.trim()}”.` : `Nothing is on ${picked} yet. Drag a macro onto it.`}
                 </p>
               ) : (
-                groups.map((g) => (
-                  <section key={g.title} aria-label={g.title}>
-                    <h2 className="sticky top-0 z-10 m-0 flex items-baseline gap-2 border-b border-border bg-surface px-5 pt-4 pb-1.5 font-ui text-[13px] font-semibold text-muted">
-                      {g.title}
-                      <span className="font-normal">{g.ms.length}</span>
-                    </h2>
-                    <ul className="m-0 flex list-none flex-col p-0">
-                      {g.ms.map((m) => (
-                        <MacroRow
-                          key={m.id}
-                          m={m}
-                          isRunning={running.includes(m.id)}
-                          isHot={hot === m.id || drag?.id === m.id}
-                          setHot={setHot}
-                          onOpen={openUnlessDragged}
-                          onGrab={grab("list")}
-                        />
-                      ))}
-                    </ul>
-                  </section>
-                ))
+                <ul className="m-0 flex list-none flex-col p-0">
+                  {sorted.map((m) => (
+                    <MacroRow
+                      key={m.id}
+                      m={m}
+                      isRunning={running.includes(m.id)}
+                      isHot={hot === m.id || drag?.id === m.id}
+                      setHot={setHot}
+                      onOpen={openUnlessDragged}
+                      onGrab={grab("list")}
+                    />
+                  ))}
+                </ul>
               )}
             </>
           )}
@@ -361,21 +351,8 @@ function MacroRow({
       }}
       onMouseLeave={() => setHot(null)}
       onPointerDown={(e) => onGrab(e, m.id)}
-      className={`grid min-h-12 cursor-grab touch-none grid-cols-[116px_1fr_auto] items-center gap-x-4 border-b border-border px-5 select-none ${tone}`}
+      className={`grid min-h-12 cursor-grab touch-none grid-cols-[1fr_auto] items-center gap-x-4 border-b border-border px-5 select-none ${tone}`}
     >
-      {keys === null ? (
-        <span className={`text-[13px] ${isRunning ? "text-off" : "text-muted"}`}>
-          {m.trigger.kind === "always" ? "Always" : "Watches screen"}
-        </span>
-      ) : (
-        <span
-          className={`font-pixel text-[16px] leading-none ${
-            isRunning ? "text-hot-ink" : keys.trim() && m.enabled ? "text-ink" : "text-muted"
-          }`}
-        >
-          {keyLabel(keys)}
-        </span>
-      )}
       <button
         type="button"
         onClick={() => onOpen(m.id)}
@@ -400,18 +377,29 @@ function MacroRow({
           </span>
         )}
       </button>
-      {keys === null ? (
-        // Not a hotkey macro: it has no key to sit on, so it keeps its switch.
-        <Switch small quiet on={m.enabled} label={m.name} onToggle={() => void setEnabled(m.id, !m.enabled)} />
-      ) : (
-        <span className="flex items-center gap-2 text-[13px] font-semibold">
-          <span
-            aria-hidden="true"
-            className={`size-2 flex-none ${isRunning ? "live-dot bg-hot" : m.enabled && keys.trim() ? "bg-ink" : "border border-muted"}`}
-          />
-          {isRunning ? "Running" : m.enabled && keys.trim() ? "On" : "Off"}
-        </span>
-      )}
+      <span className="flex items-center gap-2">
+        {isRunning && <span aria-hidden="true" className="live-dot size-2 flex-none bg-hot" />}
+        {keys === null ? (
+          // Not a hotkey macro: it has no key to sit on, so it keeps its switch.
+          <>
+            <span className={`text-[13px] ${isRunning ? "text-off" : "text-muted"}`}>
+              {m.trigger.kind === "always" ? "Always" : "Watches screen"}
+            </span>
+            <Switch small quiet on={m.enabled} label={m.name} onToggle={() => void setEnabled(m.id, !m.enabled)} />
+          </>
+        ) : (
+          // The key is the state: no key means off (ADR 0008).
+          keys.trim() && (
+            <span
+              className={`font-pixel text-[16px] leading-none ${
+                isRunning ? "text-hot-ink" : m.enabled ? "text-ink" : "text-muted"
+              }`}
+            >
+              {keyLabel(keys)}
+            </span>
+          )
+        )}
+      </span>
     </li>
   );
 }

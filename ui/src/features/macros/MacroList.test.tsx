@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MacroList } from "./MacroList";
 import { useMacros } from "./store";
 import { autoClick } from "./testMacro";
@@ -38,21 +38,24 @@ test("a running macro: row with its key and tooltip, lit key with its callout, l
   expect(screen.getAllByText("Ctrl+Alt+C")).toHaveLength(2); // list + callout combo
   expect(document.querySelector<HTMLElement>('[data-key="C"]')?.dataset.state).toBe("on");
   expect(screen.queryByRole("button", { name: "Auto-click is on" })).toBeNull(); // on because it's on a key
-  expect(screen.getByRole("region", { name: "Running" }).textContent).toContain("Auto-clickRunning");
+  expect(screen.getByRole("region", { name: "Your macros" }).textContent).toBe("Auto-clickCtrl+Alt+C"); // name, then its key; no headings or On/Off label
 });
 
-test("the list groups by state, and a click on a key shows only the macros on it", () => {
-  useMacros.setState({ macros: [autoClick, { ...fish, enabled: false }] });
+test("the list sorts running, on, off, and a click on a key shows only the macros on it", () => {
+  useMacros.setState({ macros: [{ ...fish, enabled: false }, autoClick, { ...autoClick, id: "3", name: "Busy" }], running: ["3"] });
   render(<MacroList />);
-  expect(screen.getByRole("region", { name: "On" }).textContent).toContain("Auto-click");
-  expect(screen.getByRole("region", { name: "Off" }).textContent).toContain("Auto-fish");
+  const names = () =>
+    within(screen.getByRole("region", { name: "Your macros" }))
+      .getAllByRole("button", { name: /^Edit / })
+      .map((b) => b.getAttribute("aria-label"));
+  expect(names()).toEqual(["Edit Busy", "Edit Auto-click", "Edit Auto-fish"]);
   const key = document.querySelector<HTMLElement>('[data-key="C"]');
   if (!key) throw new Error("no C key");
   fireEvent.click(key);
-  expect(screen.queryByRole("region", { name: "Off" })).toBeNull();
+  expect(names()).toEqual(["Edit Busy", "Edit Auto-click"]);
   expect(screen.getByText("Macros on").textContent).toContain("C");
   fireEvent.click(screen.getByRole("button", { name: "Show all" }));
-  expect(screen.getByRole("region", { name: "Off" })).toBeTruthy();
+  expect(names()).toHaveLength(3);
 });
 
 test("search filters the list by name or hotkey, the keyboard keeps every macro", () => {

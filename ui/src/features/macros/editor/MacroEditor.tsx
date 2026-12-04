@@ -1,6 +1,6 @@
 // Full-screen editor from docs/design/macros-studio-mockup.html (open view).
 import { WindowControls } from "../../shell/WindowControls";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { api } from "../api";
 import { useMacros } from "../store";
 import { placeName, sentence, triggerLabel } from "../sentence";
@@ -9,7 +9,9 @@ import { keyLabel } from "../keyboard";
 import type { HotkeyMode, Macro, Step } from "../types";
 import { ACTIONS, NEW_STEPS, STEP_LOOK, StepSettings, TriggerSettings } from "./Settings";
 import { CodeEditor, editCode, resetToSteps } from "./CodeEditor";
+import { addCard, fromFlow, moveCard, removeCard, setCard, setGap, toFlow, type Flow } from "./flow";
 
+/** The trigger card, or a step card by its place among the cards (waits are gaps, not cards). */
 type Selected = "trigger" | number;
 
 export function MacroEditor({ saved }: { saved: Macro }) {
@@ -29,6 +31,8 @@ export function MacroEditor({ saved }: { saved: Macro }) {
   const [adding, setAdding] = useState(false);
   const [generated, setGenerated] = useState("");
   const [tested, setTested] = useState(false);
+  /** The step being dragged by its top bar; the cards reorder live under the pointer. */
+  const [dragging, setDragging] = useState<number | null>(null);
 
   useEffect(() => {
     if (tab !== "code" || draft.code_manual) return;
@@ -43,7 +47,8 @@ export function MacroEditor({ saved }: { saved: Macro }) {
     setDraft((d) => ({ ...d, ...patch }));
     setStatus(null);
   };
-  const setStep = (i: number, step: Step) => update({ steps: draft.steps.map((s, j) => (j === i ? step : s)) });
+  const flow = toFlow(draft.steps);
+  const setFlow = (f: Flow) => update({ steps: fromFlow(f) });
   const onMacro = (m: Macro) => {
     replace(m);
     setDraft((d) => ({ ...d, assets: m.assets, asset_info: m.asset_info }));
@@ -70,9 +75,59 @@ export function MacroEditor({ saved }: { saved: Macro }) {
   };
 
   const addStep = (step: Step) => {
-    update({ steps: [...draft.steps, step] });
-    setSel(draft.steps.length);
+    setFlow(addCard(flow, step));
+    setSel(flow.cards.length);
     setAdding(false);
+  };
+
+  // Functional: a drag moves several times before the next render.
+  const moveStep = (from: number, to: number) => {
+    setDraft((d) => ({ ...d, steps: fromFlow(moveCard(toFlow(d.steps), from, to)) }));
+    setStatus(null);
+    // The selection follows its step; the ones in between shift by one.
+    setSel((s) =>
+      s === from ? to : typeof s === "number" && s >= Math.min(from, to) && s <= Math.max(from, to) ? s + (from < to ? -1 : 1) : s,
+    );
+  };
+
+  /** Pointer down on a step's top bar: past 5 px it drags, swapping places with the card under it. */
+  const grab = (e: ReactPointerEvent, i: number) => {
+    if (e.button !== 0) return;
+    const start = { x: e.clientX, y: e.clientY };
+    let at = i;
+    let active = false;
+    const move = (ev: PointerEvent) => {
+      if (!active && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 5) return;
+      active = true;
+      const over = document.elementFromPoint(ev.clientX, ev.clientY)?.closest<HTMLElement>("[data-card]");
+      const to = over ? Number(over.dataset.card) : at;
+      if (to !== at) {
+        moveStep(at, to);
+        at = to;
+      }
+      setDragging(at);
+    };
+    const end = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+      window.removeEventListener("blur", end);
+      setDragging(null);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+    window.addEventListener("blur", end);
+  };
+
+  /** Keyboard twin of the drag: Alt+Left / Alt+Right on a focused card. */
+  const nudge = (e: KeyboardEvent, i: number) => {
+    const to = e.key === "ArrowLeft" ? i - 1 : e.key === "ArrowRight" ? i + 1 : -1;
+    if (!e.altKey || to < 0 || to >= flow.cards.length) return;
+    e.preventDefault();
+    moveStep(i, to);
+    // Cards are keyed by position, so focus the card's new place.
+    setTimeout(() => document.querySelector<HTMLElement>(`[data-card="${to}"] button`)?.focus(), 0);
   };
 
   const repeats = draft.loop && !(draft.trigger.kind === "hotkey" && draft.trigger.mode === "once");
@@ -194,7 +249,7 @@ export function MacroEditor({ saved }: { saved: Macro }) {
         {tab === "steps" && !draft.code_manual && (
           <div className="flex flex-col gap-5">
             <div className="flex flex-col">
-              <div className="flex flex-wrap items-stretch gap-y-4">
+              <div className={`flex flex-wrap items-stretch gap-y-4 ${dragging === null ? "" : "cursor-grabbing select-none"}`}>
                 <StepCard
                   num={1}
                   kind="hotkey"
@@ -203,9 +258,14 @@ export function MacroEditor({ saved }: { saved: Macro }) {
                   selected={sel === "trigger"}
                   onPick={() => setSel("trigger")}
                 />
-                {draft.steps.map((s, i) => (
-                  <div key={i} className="flex items-stretch">
-                    <Arrow running={isRunning} />
+                {flow.cards.map((s, i) => (
+                  <div key={i} data-card={i} className="flex items-stretch">
+                    <Gap
+                      running={isRunning}
+                      ms={flow.gaps[i] ?? 0}
+                      label={`Wait before step ${i + 2}, in ms`}
+                      onChange={(ms) => setFlow(setGap(flow, i, ms))}
+                    />
                     <StepCard
                       num={i + 2}
                       kind={s.kind}
@@ -213,10 +273,18 @@ export function MacroEditor({ saved }: { saved: Macro }) {
                       detail={cardDetail(s)}
                       selected={sel === i}
                       onPick={() => setSel(i)}
+                      lifted={dragging === i}
+                      onGrab={(e) => grab(e, i)}
+                      onKeyDown={(e) => nudge(e, i)}
                     />
                   </div>
                 ))}
-                <div aria-hidden="true" className="w-6" />
+                <Gap
+                  running={isRunning}
+                  ms={flow.gaps[flow.cards.length] ?? 0}
+                  label="Wait after the last step, in ms"
+                  onChange={(ms) => setFlow(setGap(flow, flow.cards.length, ms))}
+                />
                 <div
                   className="relative flex"
                   onKeyDown={(e) => e.key === "Escape" && setAdding(false)}
@@ -236,7 +304,8 @@ export function MacroEditor({ saved }: { saved: Macro }) {
                       aria-label="Step types"
                       className="absolute top-full left-0 z-10 mt-2 flex w-52 flex-col gap-1 rounded-[6px] border border-border bg-surface p-2 shadow-[0_8px_24px_color-mix(in_srgb,var(--color-shade)_15%,transparent)]"
                     >
-                      {NEW_STEPS.map((n) => (
+                      {/* Waits live on the lines between cards, not in this menu. */}
+                      {NEW_STEPS.filter((n) => n.kind !== "wait").map((n) => (
                         <button
                           key={n.kind}
                           type="button"
@@ -262,15 +331,15 @@ export function MacroEditor({ saved }: { saved: Macro }) {
             <div className="flex flex-col gap-[18px] border-t border-ink pt-6">
               {sel === "trigger" ? (
                 <TriggerSettings draft={draft} update={update} />
-              ) : draft.steps[sel] ? (
+              ) : flow.cards[sel] ? (
                 <StepSettings
                   num={sel + 2}
-                  step={draft.steps[sel]}
+                  step={flow.cards[sel]}
                   draft={draft}
                   onMacro={onMacro}
-                  onChange={(s) => setStep(sel, s)}
+                  onChange={(s) => setFlow(setCard(flow, sel, s))}
                   onRemove={() => {
-                    update({ steps: draft.steps.filter((_, j) => j !== sel) });
+                    setFlow(removeCard(flow, sel));
                     setSel("trigger");
                   }}
                 />
@@ -413,11 +482,31 @@ function cardDetail(s: Step): string {
   }
 }
 
-function Arrow({ running }: { running: boolean }) {
+/** The line between two cards. A wait is a number typed over it; the gap grows to fit just that number. */
+function Gap({ running, ms, label, onChange }: { running: boolean; ms: number; label: string; onChange: (ms: number) => void }) {
+  const set = ms > 0;
   return (
-    <div aria-hidden="true" className="flex w-6 items-center">
-      <div className={`h-0.5 w-full ${running ? "flow" : "bg-off"}`} />
-    </div>
+    <label className={`group relative flex flex-none cursor-text items-center justify-center ${set ? "px-2" : "w-6"}`}>
+      <span aria-hidden="true" className={`absolute inset-x-0 top-1/2 h-0.5 -translate-y-1/2 ${running ? "flow" : "bg-off"}`} />
+      {/* The global focus ring goes on the whole chip, not the bare input inside it. */}
+      <span
+        className={`flex items-baseline gap-1 rounded-[4px] border bg-surface px-1.5 py-1 font-mono text-xs text-ink tabular-nums has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-hot ${
+          set
+            ? "relative border-border group-hover:border-ink"
+            : "absolute top-1/2 left-1/2 z-10 -translate-1/2 border-ink opacity-0 group-hover:opacity-100 focus-within:opacity-100"
+        }`}
+      >
+        <input
+          inputMode="numeric"
+          aria-label={label}
+          value={set ? String(ms) : ""}
+          placeholder="wait"
+          onChange={(e) => onChange(Number(e.target.value.replace(/\D/g, "").slice(0, 6)))}
+          className="field-sizing-content min-w-[2ch] border-none bg-transparent p-0 text-right font-mono text-xs text-ink outline-none placeholder:text-muted focus-visible:outline-none!"
+        />
+        {set && <span className="text-muted">ms</span>}
+      </span>
+    </label>
   );
 }
 
@@ -428,18 +517,25 @@ function StepCard(props: {
   detail: string;
   selected: boolean;
   onPick: () => void;
+  /** Movable steps only: dragging starts on the top bar. */
+  onGrab?: (e: ReactPointerEvent) => void;
+  onKeyDown?: (e: KeyboardEvent) => void;
+  lifted?: boolean;
 }) {
   const look = STEP_LOOK[props.kind];
   return (
     <button
       type="button"
       onClick={props.onPick}
+      onKeyDown={props.onKeyDown}
       aria-pressed={props.selected}
+      aria-keyshortcuts={props.onKeyDown ? "Alt+ArrowLeft Alt+ArrowRight" : undefined}
       aria-label={`Step ${props.num}: ${props.title}`}
-      className={`flex flex-[0_0_142px] cursor-pointer flex-col overflow-hidden rounded-[6px] border-2 bg-surface p-0 text-left font-ui text-ink ${props.selected ? "border-[3px] border-ink" : "border-border hover:border-ink"}`}
+      className={`flex flex-[0_0_142px] cursor-pointer flex-col overflow-hidden rounded-[6px] border-2 bg-surface p-0 text-left font-ui text-ink ${props.selected ? "border-[3px] border-ink" : "border-border hover:border-ink"} ${props.lifted ? "relative z-10 -translate-y-1 shadow-[0_10px_24px_-6px_color-mix(in_srgb,var(--color-shade)_45%,transparent)]" : ""}`}
     >
       <span
-        className="box-border w-full border-b px-2.5 py-1.5 text-sm leading-tight font-semibold"
+        onPointerDown={props.onGrab}
+        className={`box-border w-full border-b px-2.5 py-1.5 text-sm leading-tight font-semibold ${props.onGrab ? "cursor-grab touch-none" : ""}`}
         style={{ background: look.head, color: look.ink, borderColor: look.line }}
       >
         {props.title}
