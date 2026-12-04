@@ -2,6 +2,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { placeName } from "../sentence";
+import { Pill, Pills } from "../parts";
 import type { Action, ActionName, Area, DoStep, HotkeyMode, IfMissing, Macro, Preset, Step, StepKind } from "../types";
 import { CaptureModal } from "./CaptureModal";
 
@@ -470,25 +471,3 @@ function TextInput(props: { label: string; value: string; placeholder?: string; 
   );
 }
 
-function Pill({ on, label, onPick }: { on: boolean; label: string; onPick: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={onPick}
-      aria-pressed={on}
-      className={`min-h-11 cursor-pointer rounded-full border-2 px-3 font-ui text-[13px] font-semibold ${on ? "border-ink bg-ink text-surface" : "border-off bg-surface text-ink"}`}
-    >
-      {label}
-    </button>
-  );
-}
-
-function Pills<V extends string>(props: { value: V; options: { value: V; label: string }[]; onPick: (v: V) => void }) {
-  return (
-    <div className="flex flex-wrap gap-1.5">
-      {props.options.map((o) => (
-        <Pill key={o.value} on={o.value === props.value} label={o.label} onPick={() => props.onPick(o.value)} />
-      ))}
-    </div>
-  );
-}

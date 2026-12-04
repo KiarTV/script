@@ -140,6 +140,9 @@ if (role) {
 
 if (params.get("first") === "1") localStorage.removeItem("macro-tool:first-run-seen");
 else localStorage.setItem("macro-tool:first-run-seen", "1");
+// ?board=us-60: a drawn board in that language and size, photo off (else the saved choice).
+const board = params.get("board")?.split("-");
+if (board) localStorage.setItem("macro-tool:board", JSON.stringify({ photo: false, lang: board[0], size: board[1] }));
 if (params.get("ghub") === "0") {
   ghub = false;
   // A friend's PC: the G-key macros live on ordinary keys.

@@ -81,6 +81,30 @@ export function Switch({
   );
 }
 
+/** One choice of a few, as pills (the selected one is ink). */
+export function Pill({ on, label, onPick }: { on: boolean; label: string; onPick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onPick}
+      aria-pressed={on}
+      className={`min-h-11 cursor-pointer rounded-full border-2 px-3 font-ui text-[13px] font-semibold ${on ? "border-ink bg-ink text-surface" : "border-off bg-surface text-ink"}`}
+    >
+      {label}
+    </button>
+  );
+}
+
+export function Pills<V extends string>(props: { value: V; options: { value: V; label: string }[]; onPick: (v: V) => void }) {
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {props.options.map((o) => (
+        <Pill key={o.value} on={o.value === props.value} label={o.label} onPick={() => props.onPick(o.value)} />
+      ))}
+    </div>
+  );
+}
+
 // Shared looks (DESIGN.md): use these instead of re-typing class strings.
 export const primaryBtn =
   "min-h-11 flex-none cursor-pointer rounded-[6px] border-none bg-ink px-[18px] font-ui text-[15px] font-semibold whitespace-nowrap text-surface hover:bg-[color-mix(in_srgb,var(--color-ink)_82%,var(--color-muted))] disabled:cursor-default disabled:bg-off disabled:text-muted";

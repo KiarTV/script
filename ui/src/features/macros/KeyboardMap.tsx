@@ -26,7 +26,8 @@ import {
 import { PixelIcon } from "../shell/PixelIcon";
 import type { Backlight } from "./api";
 import type { Macro } from "./types";
-import { PHOTO_FILE, lightSrc, useBoardPrefs } from "./photo";
+import { PHOTO_FILE, lightSrc, useBoardPrefs } from "./boardPrefs";
+import { drawnBoard } from "./layouts";
 
 const PAD = 0.45; // case around the keys
 const LABEL_W = 4.2;
@@ -67,6 +68,10 @@ export function KeyboardMap(props: Props) {
   // Kiar's photo when it's on this PC and Settings says to show it; else the drawn board.
   const showPhoto = useBoardPrefs((st) => st.photo);
   const PHOTO = showPhoto ? PHOTO_FILE : null;
+  const lang = useBoardPrefs((st) => (st.lang === "auto" ? st.detected : st.lang));
+  const size = useBoardPrefs((st) => st.size);
+  // The photo keeps the G910's measured layout; everyone else gets the chosen board.
+  const board = PHOTO ? { keys: KEYS, w: BOARD_W, h: BOARD_H } : drawnBoard(lang, size);
   // The board's width in px: callout text has a minimum size, so their spacing can't be in key units alone.
   const ref = useRef<HTMLDivElement>(null);
   const [px, setPx] = useState(0);
@@ -88,7 +93,7 @@ export function KeyboardMap(props: Props) {
   // G-keys only where they exist: Kiar's G910 photo, G HUB found, or a macro already on one.
   const gkeys =
     !!PHOTO || !!backlight || macros.some((m) => m.trigger.kind === "hotkey" && gkeyOf(m.trigger.keys));
-  const keys = KEYS.filter((key) => (PHOTO || !key.extra) && (gkeys || !isGkey(key.id)));
+  const keys = board.keys.filter((key) => gkeys || !isGkey(key.id));
   // Banks with a running G-key macro: their M-key pulses, even while another bank is shown.
   const liveBanks = new Set(
     macros.flatMap((m) => {
@@ -103,9 +108,14 @@ export function KeyboardMap(props: Props) {
     if (hk && (hk.bank ?? bank) === bank && (gkeys || !isGkey(hk.main)))
       byKey.set(hk.main, [...(byKey.get(hk.main) ?? []), m]);
   }
+  const onBoard = new Set(keys.map((key) => key.id));
+  const offBoard = macros.filter((m) => {
+    const hk = hotkeyOf(m);
+    return hk && !isGkey(hk.main) && !onBoard.has(hk.main);
+  });
   const groups = [...byKey].flatMap(([id, ms]) => {
-    const c = keyCenter(id);
-    const t = keyTop(id);
+    const c = keyCenter(id, keys);
+    const t = keyTop(id, keys);
     // The drawn board keeps every callout above it, like G HUB; the photo needs side ones.
     return c && t ? [{ id, ms, c, t, side: PHOTO ? sideOf(id) : ("top" as const) }] : [];
   });
@@ -121,8 +131,8 @@ export function KeyboardMap(props: Props) {
   // Without G-keys the board starts where the standard keys do.
   const cut = { x: gkeys ? 0 : SHIFT_X, y: gkeys ? 0 : SHIFT_Y };
   const keysX = leftW + pad.l - cut.x;
-  const slabW = BOARD_W - cut.x + pad.l + pad.r;
-  const slabH = BOARD_H - cut.y + pad.t + pad.b;
+  const slabW = board.w - cut.x + pad.l + pad.r;
+  const slabH = board.h - cut.y + pad.t + pad.b;
   const W = Math.max(leftW + slabW, ...topPlaced.map((p) => keysX + p.x + LABEL_W));
 
   // A callout's real height (names over a key chip, with the text's minimum sizes), in key units.
@@ -302,6 +312,7 @@ export function KeyboardMap(props: Props) {
   );
 
   return (
+    <>
     <div ref={ref} className="@container relative w-full" style={{ aspectRatio: `${W} / ${H}` }}>
       {PHOTO ? (
         <img
@@ -465,5 +476,20 @@ export function KeyboardMap(props: Props) {
       {top.map((g, i) => label(g, keysX + g.c.x, bandH - topPlaced[i].row * rowH - 0.3))}
       {left.map((g, i) => label(g, 0.1, leftYs[i]))}
     </div>
+    {/* A smaller board hides keys, not macros: say which ones have no key to sit on here. */}
+    {offBoard.length > 0 && (
+      <p className="m-0 text-sm leading-snug text-muted">
+        Not on this keyboard:{" "}
+        {offBoard.map((m, i) => (
+          <span key={m.id}>
+            {i > 0 && ", "}
+            <span className="font-semibold text-ink">{m.name}</span> (
+            <span className="font-pixel text-[16px] leading-none">{keyLabel(m.trigger.kind === "hotkey" ? m.trigger.keys : "")}</span>)
+          </span>
+        ))}
+        . Pick a bigger size in Settings to see them.
+      </p>
+    )}
+    </>
   );
 }

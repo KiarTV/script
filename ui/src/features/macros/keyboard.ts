@@ -170,8 +170,8 @@ export function sideOf(id: string): "left" | "top" {
 }
 
 /** Top edge of the first drawn key with this id: left callouts run along it. */
-export function keyTop(id: string): { x: number; y: number } | null {
-  const key = KEYS.find((key) => key.id === id);
+export function keyTop(id: string, keys: Key[] = KEYS): { x: number; y: number } | null {
+  const key = keys.find((key) => key.id === id);
   return key ? { x: key.x, y: key.y } : null;
 }
 
@@ -206,8 +206,8 @@ export function parseHotkey(keys: string): { main: string; mods: string[]; bank?
 }
 
 /** Centre of the first drawn key with this id. */
-export function keyCenter(id: string): { x: number; y: number } | null {
-  const key = KEYS.find((key) => key.id === id);
+export function keyCenter(id: string, keys: Key[] = KEYS): { x: number; y: number } | null {
+  const key = keys.find((key) => key.id === id);
   return key ? { x: key.x + key.w / 2, y: key.y + key.h / 2 } : null;
 }
 
