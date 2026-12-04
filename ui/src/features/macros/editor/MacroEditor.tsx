@@ -124,6 +124,7 @@ export function MacroEditor({ saved }: { saved: Macro }) {
         aria-label={`Edit ${draft.name}`}
         className="box-border flex min-w-0 flex-[999_1_640px] flex-col gap-5 pt-5 pr-8 pb-9 pl-9"
       >
+        <div className="flex flex-col gap-3">
         <div data-tauri-drag-region className="flex items-start gap-3">
         <div data-tauri-drag-region className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
           <input
@@ -133,7 +134,11 @@ export function MacroEditor({ saved }: { saved: Macro }) {
             className="field-sizing-content min-w-[4ch] rounded-[6px] border-[1.5px] border-transparent bg-transparent px-1 font-heading text-[30px] font-bold tracking-[-0.02em] text-ink hover:border-border focus:border-ink"
           />
           <span className="rounded-full bg-chip px-2.5 py-1 text-[13px] text-muted">{triggerLabel(draft)}</span>
-          <div className="flex w-full flex-wrap items-center justify-end gap-2.5">
+        </div>
+        <WindowControls />
+        </div>
+        {/* Its own row, right edge under the window's ×. */}
+          <div className="flex flex-wrap items-center justify-end gap-2.5">
             {/* Hotkey macros are on while they sit on a key (ADR 0008); only the rest switch. */}
             {saved.trigger.kind !== "hotkey" && (
               <Switch small on={saved.enabled} label={saved.name} onToggle={() => void setEnabled(saved.id, !saved.enabled)} />
@@ -157,8 +162,6 @@ export function MacroEditor({ saved }: { saved: Macro }) {
               {confirmDelete ? "Click again to delete" : "Delete"}
             </button>
           </div>
-        </div>
-        <WindowControls />
         </div>
 
         <p className="m-0 font-heading text-lg leading-[1.6] font-semibold text-ink">
