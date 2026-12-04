@@ -21,9 +21,10 @@ interface MacrosState {
   traces: Record<string, string[]>;
   /**
    * Macros that started or stopped since you last looked at their row, and when: the row
-   * stays flagged until you point at it.
+   * stays flagged until you point at it. `ran`: how long a stopped run lasted, when we saw
+   * it start.
    */
-  changed: Record<string, { running: boolean; at: number }>;
+  changed: Record<string, { running: boolean; at: number; ran?: number }>;
   seen: (id: string) => void;
   /** Last `notify(text)` from a script. */
   notice: { id: string; text: string } | null;
@@ -57,6 +58,9 @@ const offKey = (m: Macro): Macro => ({
   trigger: m.trigger.kind === "hotkey" ? { ...m.trigger, keys: "" } : m.trigger,
 });
 
+/** When each running macro started (it outlives the `changed` flag, cleared on hover). */
+const startedAt = new Map<string, number>();
+
 export const useMacros = create<MacrosState>()((set) => ({
   macros: [],
   running: [],
@@ -80,18 +84,23 @@ export const useMacros = create<MacrosState>()((set) => ({
 
   listen: async () => {
     const offs = await Promise.all([
-      listen<MacroEvent>("macro-started", (e) =>
+      listen<MacroEvent>("macro-started", (e) => {
+        startedAt.set(e.payload.id, Date.now());
         set((s) => ({
           running: s.running.includes(e.payload.id) ? s.running : [...s.running, e.payload.id],
           changed: { ...s.changed, [e.payload.id]: { running: true, at: Date.now() } },
-        })),
-      ),
-      listen<MacroEvent>("macro-stopped", (e) =>
+        }));
+      }),
+      listen<MacroEvent>("macro-stopped", (e) => {
+        const now = Date.now();
+        const from = startedAt.get(e.payload.id);
+        startedAt.delete(e.payload.id);
+        const ran = from === undefined ? undefined : now - from;
         set((s) => ({
           running: s.running.filter((id) => id !== e.payload.id),
-          changed: { ...s.changed, [e.payload.id]: { running: false, at: Date.now() } },
-        })),
-      ),
+          changed: { ...s.changed, [e.payload.id]: { running: false, at: now, ran } },
+        }));
+      }),
       listen<MacroEvent>("macro-error", (e) =>
         set({
           lastError: { id: e.payload.id, message: e.payload.message ?? "Something went wrong.", line: e.payload.line },

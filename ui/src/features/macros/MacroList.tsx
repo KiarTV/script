@@ -13,6 +13,7 @@ import { KeyboardMap } from "./KeyboardMap";
 import { hotkeyFor, keyLabel, parseHotkey } from "./keyboard";
 import { api, type Backlight } from "./api";
 import type { Macro } from "./types";
+import { ago, span } from "./time";
 
 interface Drag {
   id: string;
@@ -312,7 +313,16 @@ export function MacroList() {
   );
 }
 
-const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+/** "Stopped 2 min ago, ran for 1 min 20 s", kept current while the row is flagged. */
+function ChangeNote({ change }: { change: { running: boolean; at: number; ran?: number } }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const when = `${change.running ? "Started" : "Stopped"} ${ago(now - change.at)}`;
+  return <>{change.ran === undefined ? when : `${when}, ran for ${span(change.ran)}`}</>;
+}
 
 function MacroRow({
   m,
@@ -384,9 +394,9 @@ function MacroRow({
         {/* One line per macro so a long list stays scannable; what it does is in the tooltip.
             A fresh start/stop adds a second line until you look. */}
         {change && (
-          <span className={`truncate text-[13px] ${isRunning ? "text-surface" : "font-semibold text-ink"}`}>
+          <span className={`text-[13px] leading-snug ${isRunning ? "text-surface" : "font-semibold text-ink"}`}>
             <span aria-hidden="true" className="mr-1.5 inline-block size-2 bg-hot align-[1px]" />
-            {change.running ? "Started" : "Stopped"} at {clock(change.at)}
+            <ChangeNote change={change} />
           </span>
         )}
       </button>

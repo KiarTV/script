@@ -138,11 +138,13 @@ test("a drag interrupted by Alt-Tab drops nothing, even on the next release", as
 });
 
 test("a macro that stopped stays flagged until you point at its row", () => {
-  useMacros.setState({ macros: [autoClick], changed: { "1": { running: false, at: Date.now() } } });
+  useMacros.setState({ macros: [autoClick], changed: { "1": { running: false, at: Date.now() - 120_000, ran: 80_000 } } });
   render(<MacroList />);
-  const row = screen.getByText(/^Stopped at/).closest("li");
+  const note = screen.getByText(/^Stopped/);
+  expect(note.textContent).toBe("Stopped 2 min ago, ran for 1 min 20 s");
+  const row = note.closest("li");
   expect(row).toBeTruthy();
   if (row) fireEvent.mouseEnter(row);
-  expect(screen.queryByText(/^Stopped at/)).toBeNull();
+  expect(screen.queryByText(/^Stopped/)).toBeNull();
   expect(useMacros.getState().changed).toEqual({});
 });

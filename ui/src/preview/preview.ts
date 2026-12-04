@@ -161,7 +161,7 @@ if (page) {
 }
 const { useMacros } = await import("../features/macros/store");
 // A macro that stopped while you were in the game: flagged until you point at it.
-setTimeout(() => useMacros.setState({ changed: { click: { running: false, at: Date.now() - 60000 } } }), 300);
+setTimeout(() => useMacros.setState({ changed: { click: { running: false, at: Date.now() - 60000, ran: 754000 } } }), 300);
 
 const open = params.get("open");
 if (open) {
