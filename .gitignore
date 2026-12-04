@@ -10,3 +10,8 @@ ui/src/features/macros/local/
 
 # Claude Code session lock
 .claude/scheduled_tasks.lock
+
+# Obsidian per-user state (the vault in docs/ is committed, ADR 0020)
+docs/.obsidian/workspace*.json
+docs/.obsidian/cache
+docs/.trash/

@@ -18,6 +18,14 @@ decisions: **PLAN.md** (read it first, every session).
   skill for new screens. Don't invent new colours or fonts. Look at UI changes in
   `ui/preview.html` (mocked backend) with a screenshot before handing them over.
 
+## Memory (Obsidian vault in `docs/`, ADR 0020)
+- A SessionStart hook loads `docs/memory/` notes marked `inject: always`, the last session
+  notes and the ADR list. Trust it, and read other memory notes when relevant.
+- Keep it current without being asked (skill: `vault`): after every milestone run
+  `node scripts/vault.mjs log "..."` and update `docs/memory/now.md`. New traps go in
+  `docs/memory/gotchas.md`. New ADRs: `node scripts/vault.mjs adr "Title"`.
+- Vault changes go in the same commit as the work.
+
 ## Commands (PowerShell, from the repo root)
 - `pnpm install`: install UI deps
 - `pnpm tauri dev`: run the app

@@ -1,0 +1,20 @@
+---
+type: memory
+description: Things that bit us and must not bite again — Windows, games, tooling quirks.
+inject: always
+updated: 2026-12-04
+---
+# Gotchas
+
+One line each, with the ADR or commit that has the details. Add a line whenever a bug
+took more than one try to understand.
+
+- AtlasOS strips Windows components: if a WinRT/OS feature fails, suspect AtlasOS first.
+- `WH_KEYBOARD_LL` goes deaf while our WebView2 window has focus → hotkeys use Raw Input
+  (`RIDEV_INPUTSINK`). Never call `set_device_event_filter` — it takes the keys back. [[0017-raw-input-instead-of-keyboard-hook]]
+- Games that read the keyboard directly (ARK, Unreal) misread enigo's Unicode text
+  (VK_PACKET) → type each character as its real key via `VkKeyScanW` (commit 340a71c).
+- Old macro files upgrade on load in model.rs (`MacroFile`, `upgrade_step`): change the
+  format there, never by hand in saved files. [[0019-click-step]] [[0021-repeat-when-done-and-wait-until-found]]
+- `pnpm check` must pass before every commit (fmt, clippy -D warnings, cargo test,
+  eslint, tsc, vitest).
