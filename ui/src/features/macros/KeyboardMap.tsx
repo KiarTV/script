@@ -33,7 +33,25 @@ const PAD = 0.45; // case around the keys
 const LABEL_W = 4.2;
 const ROW_H = 1.7; // a callout: name over its key chip
 const CROSS = ["........", ".##..##.", "..####..", "...##...", "..####..", ".##..##.", "........", "........"];
-const GLOW = "color-mix(in srgb, var(--color-hot) 60%, transparent)";
+// Legends a real keyboard prints as symbols, drawn on the bitmap grid like the rest of the app.
+const LEFT = ["........", "..#.....", ".##.....", "########", "########", ".##.....", "..#.....", "........"];
+const SHIFT = ["...##...", "..#..#..", ".#....#.", "###..###", "..#..#..", "..#..#..", "..####..", "........"];
+const mirror = (rows: string[]) => rows.map((r) => [...r].reverse().join(""));
+const turn = (rows: string[]) => rows.map((_, y) => rows.map((r) => r[y]).join("")); // ← becomes ↑
+const KEY_ICONS: Record<string, string[]> = {
+  Shift: SHIFT,
+  Caps: [...SHIFT.slice(0, 5), "..####..", "........", "..####.."],
+  Enter: ["........", "......#.", "......#.", "..#...#.", ".##...#.", "#######.", ".##.....", "..#....."],
+  Back: ["........", "........", "..#.....", ".##.....", "########", ".##.....", "..#.....", "........"],
+  Tab: ["#.#.....", "########", "#.#.....", "........", ".....#.#", "########", ".....#.#", "........"],
+  Win: [".###.###", ".###.###", ".###.###", "........", ".###.###", ".###.###", ".###.###", "........"],
+  Menu: [".######.", ".#....#.", ".#.##.#.", ".#....#.", ".#.##.#.", ".#....#.", ".######.", "........"],
+  "←": LEFT,
+  "→": mirror(LEFT),
+  "↑": turn(LEFT),
+  "↓": [...turn(LEFT)].reverse(),
+};
+const GLOW ="color-mix(in srgb, var(--color-hot) 60%, transparent)";
 
 const isGkey = (id: string | null) => !!id && /^G[1-9]$/.test(id);
 
@@ -260,15 +278,10 @@ export function KeyboardMap(props: Props) {
     );
   };
 
-  // On the drawn board the lines sit under the caps: visible in the gaps, never over a legend.
+  // Straight lines over the board, like G HUB: thin and see-through (no halo), so the caps
+  // they cross stay readable. The bound cap (z-[2]) tucks the end mark under its edge.
   const lines = (
     <svg className={`pointer-events-none absolute inset-0 h-full w-full ${PHOTO ? "stay-light" : ""}`} viewBox={`0 0 ${W} ${H}`} aria-hidden="true">
-          <defs>
-            <clipPath id="keyboard-case">
-              {/* The photo's case curves in at the sides */}
-              <rect x={leftW + (PHOTO ? 0.4 : 0)} y={bandH} width={slabW - (PHOTO ? 0.8 : 0)} height={slabH} />
-            </clipPath>
-          </defs>
           {[
             ...top.map((g, i) => {
               const x = keysX + g.c.x;
@@ -286,20 +299,13 @@ export function KeyboardMap(props: Props) {
           ].map(({ g, pts }) => {
             const on = isOn(g.ms);
             const stroke = isLive(g.ms) ? "stroke-hot" : on ? (PHOTO ? "stroke-surface" : "stroke-ink") : "stroke-off";
-            const thick = g.ms.some((m) => m.id === hot) ? 0.07 : 0.035;
+            const hotLine = g.ms.some((m) => m.id === hot);
+            const thick = hotLine ? 0.05 : 0.025;
             const [x, y] = pts.split(" ").at(-1)?.split(",").map(Number) ?? [0, 0];
             return (
               <g key={g.id}>
-                {/* Halo so a line stays readable where it crosses the case */}
-                <polyline
-                  points={pts}
-                  fill="none"
-                  className={PHOTO ? "stroke-ink" : "stroke-surface"}
-                  strokeWidth={thick + 0.08}
-                  clipPath="url(#keyboard-case)"
-                />
-                <polyline points={pts} fill="none" strokeWidth={thick} className={stroke} />
-                <rect x={x - 0.09} y={y - 0.09} width={0.18} height={0.18} className={`fill-surface ${stroke}`} strokeWidth={0.035} />
+                <polyline points={pts} fill="none" strokeWidth={thick} strokeOpacity={hotLine ? 0.9 : 0.4} className={stroke} />
+                <rect x={x - 0.06} y={y - 0.06} width={0.12} height={0.12} className={`fill-surface ${stroke}`} strokeWidth={0.025} />
               </g>
             );
           })}
@@ -343,7 +349,6 @@ export function KeyboardMap(props: Props) {
         </>
       )}
       {baseLight && lightLayer(baseLight)}
-      {!PHOTO && lines}
 
       {/* The photo has its own fixed colours: what sits on it keeps the light-theme ink. */}
       <div className={`${PHOTO ? "stay-light" : ""} contents`}>
@@ -407,7 +412,7 @@ export function KeyboardMap(props: Props) {
                   : key.id && hotKeys.has(key.id)
                   ? `outline-2 outline-offset-2 ${PHOTO ? "outline-surface" : "outline-ink"}`
                   : ""
-            } ${ms[0] ? "cursor-grab" : droppable(key.id) ? "cursor-pointer" : ""}`}
+            } ${ms[0] ? "cursor-grab" : droppable(key.id) ? "cursor-pointer" : ""} ${ms.length ? "z-[2]" : ""}`}
             style={{
               ...box(capBox.x, capBox.y, capBox.w, capBox.h),
               ...look,
@@ -430,7 +435,7 @@ export function KeyboardMap(props: Props) {
                   fontSize: ms.length ? undefined : u(0.22, 8),
                 }}
               >
-                {key.legend}
+                {KEY_ICONS[key.legend] ? <PixelIcon rows={KEY_ICONS[key.legend]} size="1em" /> : key.legend}
               </span>
             )}
             {PHOTO && own && lightLayer(own, capBox)}
@@ -469,7 +474,7 @@ export function KeyboardMap(props: Props) {
       ))}
       </div>
 
-      {PHOTO && lines}
+      {lines}
 
       {top.map((g, i) => label(g, keysX + g.c.x, bandH - topPlaced[i].row * rowH - 0.3))}
       {left.map((g, i) => label(g, 0.1, leftYs[i]))}
