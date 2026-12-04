@@ -205,6 +205,7 @@ impl Engine {
             return; // key repeat or a modifier: nothing to match
         };
         let mut todo = Vec::new();
+        let (mut bound, mut hits) = (false, Vec::new());
         for armed in lock(&self.inner.macros).values() {
             let (Some(hk), Trigger::Hotkey { mode, .. }) = (armed.hotkey, &armed.m.trigger) else {
                 continue;
@@ -212,14 +213,24 @@ impl Engine {
             if !armed.m.enabled || hk.vk != vk {
                 continue;
             }
-            match (down, mode) {
-                (true, _) if hk.mods != mods => {}
-                (true, HotkeyMode::Toggle) => todo.push((armed.m.id.clone(), Op::Toggle)),
-                (true, HotkeyMode::Hold) => todo.push((armed.m.id.clone(), Op::Start(false))),
-                (true, HotkeyMode::Once) => todo.push((armed.m.id.clone(), Op::Start(true))),
-                (false, HotkeyMode::Hold) => todo.push((armed.m.id.clone(), Op::Stop)),
-                (false, _) => {}
+            bound = true;
+            let op = match (down, mode) {
+                (true, _) if hk.mods != mods => None,
+                (true, HotkeyMode::Toggle) => Some(Op::Toggle),
+                (true, HotkeyMode::Hold) => Some(Op::Start(false)),
+                (true, HotkeyMode::Once) => Some(Op::Start(true)),
+                (false, HotkeyMode::Hold) => Some(Op::Stop),
+                (false, _) => None,
+            };
+            if let Some(op) = op {
+                hits.push(armed.m.name.clone());
+                todo.push((armed.m.id.clone(), op));
             }
+        }
+        // Only keys a macro sits on are logged, never ordinary typing.
+        if bound && down {
+            let key = crate::hotkey::name_from_vk(vk).unwrap_or_else(|| format!("vk {vk}"));
+            tracing::info!(%key, ?mods, ?hits, "hotkey pressed");
         }
         for (id, op) in todo {
             let result = match op {

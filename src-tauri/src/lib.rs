@@ -43,9 +43,9 @@ const TRAY_ID: &str = "main";
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() -> tauri::Result<()> {
-    tracing_subscriber::fmt().init();
     tauri::Builder::default()
         .setup(|app| {
+            init_log(app.handle());
             setup(app.handle())?;
             Ok(())
         })
@@ -79,6 +79,23 @@ pub fn run() -> tauri::Result<()> {
             commands::device_name,
         ])
         .run(tauri::generate_context!())
+}
+
+/// Logs to the terminal and to `macro-tool.log` in the app's log folder, replaced at every
+/// start so it stays small. Local only: nothing leaves the PC.
+fn init_log(app: &AppHandle) {
+    use tracing_subscriber::fmt::writer::MakeWriterExt;
+    let file = app.path().app_log_dir().ok().and_then(|dir| {
+        std::fs::create_dir_all(&dir).ok()?;
+        std::fs::File::create(dir.join("macro-tool.log")).ok()
+    });
+    match file {
+        Some(f) => tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_writer(std::io::stdout.and(std::sync::Mutex::new(f)))
+            .init(),
+        None => tracing_subscriber::fmt().init(),
+    }
 }
 
 fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
