@@ -148,6 +148,8 @@ export function TriggerSettings({ draft, update }: { draft: Macro; update: (p: P
 
 interface StepProps {
   num: number;
+  /** Names of the cards before this one, first first: where "Go back" can go. */
+  earlier: string[];
   step: Step;
   draft: Macro;
   onChange: (s: Step) => void;
@@ -188,7 +190,7 @@ export function StepSettings(props: StepProps) {
               onPick={(match) => props.onChange({ ...step, match })}
             />
           </Field>
-          <MissingFields step={step} onChange={(p) => props.onChange({ ...step, ...p })} />
+          <MissingFields step={step} earlier={props.earlier} onChange={(p) => props.onChange({ ...step, ...p })} />
         </Grid>
       )}
       {step.kind === "wait" && (
@@ -306,7 +308,7 @@ function FindImageSettings(props: StepProps & { step: Extract<Step, { kind: "fin
         <Field label="Area (empty = the watched area)">
           <AreaPicker area={step.area} draft={draft} allowWatched onPick={(area) => props.onChange({ ...step, area })} />
         </Field>
-        <MissingFields step={step} onChange={(p) => props.onChange({ ...step, ...p })} />
+        <MissingFields step={step} earlier={props.earlier} onChange={(p) => props.onChange({ ...step, ...p })} />
       </Grid>
       {capturing && (
         <CaptureModal
@@ -455,10 +457,13 @@ function DoSettings(props: StepProps & { step: DoStep }) {
   );
 }
 
-function MissingFields(props: {
-  step: { keep_looking: boolean; if_missing: IfMissing };
-  onChange: (p: { keep_looking?: boolean; if_missing?: IfMissing }) => void;
-}) {
+type Missing = { keep_looking: boolean; give_up_ms?: number; if_missing: IfMissing; back_steps?: number };
+
+function MissingFields(props: { step: Missing; earlier: string[]; onChange: (p: Partial<Missing>) => void }) {
+  const { step, earlier } = props;
+  const giveUp = step.give_up_ms ?? 0;
+  // "Go back" needs a card to go back to (ADR 0022).
+  const options = earlier.length > 0 ? [...IF_MISSING, { value: "back" as const, label: "Go back" }] : IF_MISSING;
   return (
     <>
       <Field label="Look">
@@ -470,13 +475,33 @@ function MissingFields(props: {
           ]}
           onPick={(how) => props.onChange({ keep_looking: how === "wait" })}
         />
-        {props.step.keep_looking && (
+        {step.keep_looking && giveUp === 0 && (
           <p className="m-0 text-[13px] leading-snug text-muted">Stays on this step, however long it takes. Stop or Pause ends it.</p>
         )}
       </Field>
-      {!props.step.keep_looking && (
+      {step.keep_looking && (
+        <Field label="Give up after (ms, empty = never)">
+          <TextInput
+            label="Give up after"
+            value={giveUp > 0 ? String(giveUp) : ""}
+            placeholder="never"
+            onChange={(v) => props.onChange({ give_up_ms: num(v) })}
+          />
+        </Field>
+      )}
+      {(!step.keep_looking || giveUp > 0) && (
         <Field label="If it's not there">
-          <Pills<IfMissing> value={props.step.if_missing} options={IF_MISSING} onPick={(if_missing) => props.onChange({ if_missing })} />
+          <Pills<IfMissing> value={step.if_missing} options={options} onPick={(if_missing) => props.onChange({ if_missing })} />
+        </Field>
+      )}
+      {(!step.keep_looking || giveUp > 0) && step.if_missing === "back" && earlier.length > 0 && (
+        <Field label="Go back to">
+          <Pills
+            value={String(Math.min(step.back_steps ?? 1, earlier.length))}
+            options={earlier.map((name, j) => ({ value: String(earlier.length - j), label: name }))}
+            onPick={(v) => props.onChange({ back_steps: Number(v) })}
+          />
+          <p className="m-0 text-[13px] leading-snug text-muted">Runs on from that step again, e.g. to redo a click a laggy game missed.</p>
         </Field>
       )}
     </>

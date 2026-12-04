@@ -172,6 +172,9 @@ pub enum IfMissing {
     Stop,
     /// Carry on with the next step anyway.
     Continue,
+    /// Go back `back_steps` cards and run on from there, e.g. redo a click that a laggy
+    /// game missed (ADR 0022).
+    Back,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -199,9 +202,15 @@ pub enum Step {
         /// Stay on this step until the picture shows (ADR 0021); false = look once.
         #[serde(default)]
         keep_looking: bool,
-        /// Only when looking once.
+        /// With `keep_looking`: give up after this long and do `if_missing`; 0 = never.
+        #[serde(default)]
+        give_up_ms: u64,
+        /// When looking once, or after giving up.
         #[serde(default)]
         if_missing: IfMissing,
+        /// For `IfMissing::Back`: how many cards to go back (waits on the lines don't count).
+        #[serde(default = "one")]
+        back_steps: u32,
     },
     ReadText {
         #[serde(default)]
@@ -213,7 +222,11 @@ pub enum Step {
         #[serde(default)]
         keep_looking: bool,
         #[serde(default)]
+        give_up_ms: u64,
+        #[serde(default)]
         if_missing: IfMissing,
+        #[serde(default = "one")]
+        back_steps: u32,
     },
     Wait {
         ms: u64,
@@ -544,7 +557,9 @@ mod tests {
             look_for: "Caught".into(),
             matching: TextMatch::Contains,
             keep_looking: false,
+            give_up_ms: 0,
             if_missing: IfMissing::Restart,
+            back_steps: 1,
         });
         m.derive_permissions();
         assert_eq!(m.permissions, vec!["input", "screen"]);

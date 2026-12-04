@@ -321,7 +321,9 @@ fn find_image_then_click_match_hits_the_right_screen_spot() {
             similarity: 0.85,
             area: None,
             keep_looking: false,
+            give_up_ms: 0,
             if_missing: IfMissing::Stop,
+            back_steps: 1,
         },
         Step::Click {
             at: ClickAt::Picture,
@@ -393,7 +395,9 @@ fn read_text_restarts_until_the_text_shows() {
             look_for: "fast".into(),
             matching: TextMatch::Contains,
             keep_looking: false,
+            give_up_ms: 0,
             if_missing: IfMissing::Restart,
+            back_steps: 1,
         },
         Step::act(Action::PressKey { key: "E".into() }),
     ];
@@ -411,6 +415,36 @@ fn read_text_restarts_until_the_text_shows() {
     });
     r.engine.stop(&id);
     assert!(errors(&r).is_empty(), "{:?}", errors(&r));
+}
+
+#[test]
+fn a_wait_that_gives_up_goes_back_and_redoes_the_step_before() {
+    let r = rig("back");
+    let mut m = macro_with(HotkeyMode::Once, None);
+    m.steps = vec![
+        Step::act(Action::PressKey { key: "E".into() }),
+        Step::Wait { ms: 1 }, // on the line, not a card: going back 1 skips it
+        Step::ReadText {
+            area: None,
+            look_for: "done".into(),
+            matching: TextMatch::Contains,
+            keep_looking: true,
+            give_up_ms: 80,
+            if_missing: IfMissing::Back,
+            back_steps: 1,
+        },
+        Step::act(Action::PressKey { key: "F".into() }),
+    ];
+    let id = m.id.clone();
+    r.engine.upsert(m).unwrap();
+    r.engine.start(&id, true).unwrap();
+    let presses = |k: &str| lock(&r.input.log).iter().filter(|l| *l == k).count();
+    wait_until("E pressed again", || presses("key 0x45 Tap") >= 2);
+    assert_eq!(presses("key 0x46 Tap"), 0, "F only once the text shows");
+    *lock(&r.ocr.0) = "done".into();
+    wait_until("finish", || stopped(&r, &id));
+    assert!(errors(&r).is_empty(), "{:?}", errors(&r));
+    assert_eq!(presses("key 0x46 Tap"), 1);
 }
 
 #[test]

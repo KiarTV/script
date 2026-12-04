@@ -12,7 +12,7 @@ export type Preset = "middle" | "top_left" | "top_right" | "bottom_right" | "who
 export type Rect = { x: number; y: number; w: number; h: number };
 export type Area = Preset | Rect;
 
-export type IfMissing = "restart" | "stop" | "continue";
+export type IfMissing = "restart" | "stop" | "continue" | "back";
 
 export type Action =
   | { action: "press_key"; key: string }
@@ -49,8 +49,12 @@ export type Step =
       area: Area | null;
       /** Stay on this step until it shows (ADR 0021); false = look once. */
       keep_looking: boolean;
-      /** Only when looking once. */
+      /** With keep_looking: give up after this long; 0 or missing = never (ADR 0022). */
+      give_up_ms?: number;
+      /** When looking once, or after giving up. */
       if_missing: IfMissing;
+      /** For "back": how many cards back (waits on the lines don't count). */
+      back_steps?: number;
     }
   | {
       kind: "read_text";
@@ -58,7 +62,9 @@ export type Step =
       look_for: string;
       match: "contains" | "exactly";
       keep_looking: boolean;
+      give_up_ms?: number;
       if_missing: IfMissing;
+      back_steps?: number;
     }
   | { kind: "wait"; ms: number }
   | ClickStep

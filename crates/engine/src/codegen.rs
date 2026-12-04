@@ -56,8 +56,38 @@ pub fn generate(m: &Macro) -> String {
     }) {
         body.push_str("local hit = nil\n");
     }
-    for step in &m.steps {
-        step_code(step, &mut body);
+    let jumps = m.steps.iter().any(|s| {
+        matches!(
+            s,
+            Step::FindImage {
+                if_missing: IfMissing::Back,
+                ..
+            } | Step::ReadText {
+                if_missing: IfMissing::Back,
+                ..
+            }
+        )
+    });
+    if jumps {
+        // A step can send the run back to an earlier one (ADR 0022): number the steps.
+        let mut states = String::new();
+        for (i, step) in m.steps.iter().enumerate() {
+            let mut code = String::new();
+            step_code(step, back_target(&m.steps, i), &mut code);
+            let word = if i == 0 { "if" } else { "elseif" };
+            let _ = write!(states, "{word} at == {} then\n{}", i + 1, indent(&code));
+        }
+        states.push_str("end\nat += 1\n");
+        let _ = write!(
+            body,
+            "local at = 1\nwhile at <= {} do\n{}end\n",
+            m.steps.len(),
+            indent(&states)
+        );
+    } else {
+        for step in &m.steps {
+            step_code(step, 0, &mut body);
+        }
     }
     let once = matches!(
         m.trigger,
@@ -100,12 +130,17 @@ pub fn generate(m: &Macro) -> String {
 }
 
 // "Wait until it shows" helpers re-check every 80 ms, like fish_macro.py's POLL, for as
-// long as it takes (ADR 0021); Stop and the panic key end the wait.
+// long as it takes (ADR 0021) or until `ms` runs out (ADR 0022); Stop and the panic key
+// end the wait.
+// shortcut: counts the 80 ms pauses, not the time spent looking, so giving up comes a bit
+// late; add a clock to the script API if that ever matters.
 const HELPER_IMAGE: &str = "
-local function wait_for_image(name, opts)
+local function wait_for_image(name, opts, ms)
   local found = find_image(name, opts)
-  while not found do
+  local waited = 0
+  while not found and (not ms or waited < ms) do
     wait(80)
+    waited += 80
     found = find_image(name, opts)
   end
   return found
@@ -113,14 +148,38 @@ end
 ";
 
 const HELPER_TEXT: &str = "
-local function wait_for_text(where, test)
+local function wait_for_text(where, test, ms)
+  local waited = 0
   while not test(read_text(where)) do
+    if ms and waited >= ms then
+      return false
+    end
     wait(80)
+    waited += 80
   end
+  return true
 end
 ";
 
-fn step_code(step: &Step, out: &mut String) {
+/// The step number (from 1) that step `i`'s "go back" lands on. Only cards count: a wait
+/// is a number on the line between cards.
+fn back_target(steps: &[Step], i: usize) -> usize {
+    let (Step::FindImage { back_steps, .. } | Step::ReadText { back_steps, .. }) = &steps[i] else {
+        return 1;
+    };
+    let mut left = (*back_steps).max(1);
+    for (j, s) in steps[..i].iter().enumerate().rev() {
+        if !matches!(s, Step::Wait { .. }) {
+            left -= 1;
+            if left == 0 {
+                return j + 1;
+            }
+        }
+    }
+    1
+}
+
+fn step_code(step: &Step, back_to: usize, out: &mut String) {
     match step {
         Step::WatchArea { area } => {
             let _ = writeln!(out, "watch = {}", area_expr(area));
@@ -130,25 +189,33 @@ fn step_code(step: &Step, out: &mut String) {
             similarity,
             area,
             keep_looking,
+            give_up_ms,
             if_missing,
+            ..
         } => {
             let opts = format!(
                 "{{ area = {}, similarity = {similarity:.2} }}",
                 area.as_ref().map_or("watch".to_owned(), area_expr)
             );
-            if *keep_looking {
-                let _ = writeln!(out, "hit = wait_for_image({}, {opts})", lua_str(template));
+            let name = lua_str(template);
+            if !*keep_looking {
+                let _ = writeln!(out, "hit = find_image({name}, {opts})");
+            } else if *give_up_ms > 0 {
+                let _ = writeln!(out, "hit = wait_for_image({name}, {opts}, {give_up_ms})");
             } else {
-                let _ = writeln!(out, "hit = find_image({}, {opts})", lua_str(template));
-                missing(out, "not hit", *if_missing);
+                let _ = writeln!(out, "hit = wait_for_image({name}, {opts})");
+                return;
             }
+            missing(out, "not hit", *if_missing, back_to);
         }
         Step::ReadText {
             area,
             look_for,
             matching,
             keep_looking,
+            give_up_ms,
             if_missing,
+            ..
         } => {
             let method = match matching {
                 TextMatch::Contains => "contains",
@@ -156,19 +223,23 @@ fn step_code(step: &Step, out: &mut String) {
             };
             let place = area.as_ref().map_or("watch".to_owned(), area_expr);
             let test = format!("text:{method}({})", lua_str(look_for));
-            if *keep_looking {
-                let _ = writeln!(
-                    out,
-                    "wait_for_text({place}, function(text) return {test} end)"
-                );
-            } else {
+            let check = format!("function(text) return {test} end");
+            if !*keep_looking {
                 let _ = writeln!(
                     out,
                     "local seen = read_text({place}):{method}({})",
                     lua_str(look_for)
                 );
-                missing(out, "not seen", *if_missing);
+            } else if *give_up_ms > 0 {
+                let _ = writeln!(
+                    out,
+                    "local seen = wait_for_text({place}, {check}, {give_up_ms})"
+                );
+            } else {
+                let _ = writeln!(out, "wait_for_text({place}, {check})");
+                return;
             }
+            missing(out, "not seen", *if_missing, back_to);
         }
         Step::Wait { ms } => {
             let _ = writeln!(out, "wait({ms})");
@@ -210,8 +281,11 @@ fn step_code(step: &Step, out: &mut String) {
     }
 }
 
-fn missing(out: &mut String, cond: &str, if_missing: IfMissing) {
+fn missing(out: &mut String, cond: &str, if_missing: IfMissing, back_to: usize) {
     match if_missing {
+        IfMissing::Back => {
+            let _ = writeln!(out, "if {cond} then\n  at = {back_to}\n  continue\nend");
+        }
         IfMissing::Restart => {
             let _ = writeln!(out, "if {cond} then return end");
         }
@@ -373,6 +447,7 @@ pub(crate) mod tests {
                     times,
                     gap_ms: 50,
                 },
+                0,
                 &mut out,
             );
             out
@@ -418,7 +493,9 @@ pub(crate) mod tests {
                 similarity: 0.8,
                 area: None,
                 keep_looking: true,
+                give_up_ms: 0,
                 if_missing: IfMissing::Restart,
+                back_steps: 1,
             },
             Step::Click {
                 at: ClickAt::Mouse,
@@ -434,7 +511,9 @@ pub(crate) mod tests {
                 look_for: "fast".into(),
                 matching: TextMatch::Contains,
                 keep_looking: true,
+                give_up_ms: 0,
                 if_missing: IfMissing::Restart,
+                back_steps: 1,
             },
             Step::Click {
                 at: ClickAt::Mouse,
@@ -458,8 +537,8 @@ pub(crate) mod tests {
             "waiting never gives up"
         );
         for want in [
-            "local function wait_for_image(name, opts)",
-            "local function wait_for_text(where, test)",
+            "local function wait_for_image(name, opts, ms)",
+            "local function wait_for_text(where, test, ms)",
             "toggle_with(\"F6\", function()",
             "forever(function()",
             "watch = area(\"whole_screen\")",

@@ -335,6 +335,7 @@ export function MacroEditor({ saved }: { saved: Macro }) {
               ) : flow.cards[sel] ? (
                 <StepSettings
                   num={sel + 2}
+                  earlier={flow.cards.slice(0, sel).map((c, j) => `${j + 2} · ${cardTitle(c)}`)}
                   step={flow.cards[sel]}
                   draft={draft}
                   onMacro={onMacro}

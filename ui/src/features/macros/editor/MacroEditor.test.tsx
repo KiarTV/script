@@ -130,3 +130,21 @@ test("a click step can hold the right button on the found picture", () => {
   expect(screen.getByRole("button", { name: /^Step 2/ }).textContent).toBe("Hold right clickthe found picture · 1500 ms");
   expect(document.body.textContent).toContain("hold the right button 1500 ms on it");
 });
+
+test("a wait can give up after a while and go back to an earlier card", async () => {
+  show();
+  fireEvent.click(screen.getByRole("button", { name: "Add step" }));
+  fireEvent.click(screen.getByRole("button", { name: "Read text" }));
+  fireEvent.click(screen.getByRole("button", { name: "Wait until it shows" }));
+  expect(screen.queryByRole("button", { name: "Go back" })).toBeNull(); // waits forever: never missing
+  fireEvent.change(screen.getByRole("textbox", { name: "Give up after" }), { target: { value: "3000" } });
+  fireEvent.click(screen.getByRole("button", { name: "Go back" }));
+  expect(screen.getByRole("button", { name: "2 · Click" }).getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await screen.findByText("Changes saved.");
+  expect(api.saveMacro).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      steps: expect.arrayContaining([expect.objectContaining({ kind: "read_text", give_up_ms: 3000, if_missing: "back" })]),
+    }),
+  );
+});

@@ -15,11 +15,11 @@ instead of appending history (history goes in `sessions/`).
   the redesign (ADR 0014).
 - Current work (2026-12-04): editor step kinds and UI polish — click step [[0019-click-step]],
   type text keys-or-text, waits on the lines between step cards, macros start again when
-  they end + "wait until it shows" [[0021-repeat-when-done-and-wait-until-found]].
+  they end + "wait until it shows" [[0021-repeat-when-done-and-wait-until-found]], a wait
+  that gives up and goes back to an earlier card [[0022-a-wait-can-give-up-and-go-back-to-an-earlier-step]].
 
 ## In progress
-- Vault setup (ADR 0020: docs/, scripts/vault.mjs, .claude/ hook + skill, CLAUDE.md
-  memory section) is still uncommitted.
+- Nothing open. Kiar's Shadowmane macro (ARK) can now use give-up + Go back on its last step.
 
 ## Next
 - Phase 5 rest: Tauri updater, NSIS installer, code signing (open decision, PLAN §10),
