@@ -55,7 +55,8 @@ pub trait Host: Send + Sync {
     fn mouse_move(&self, x: f32, y: f32) -> Result<(), String>;
     fn mouse_button(&self, button: Button, press: Press) -> Result<(), String>;
     fn key(&self, name: &str, press: Press) -> Result<(), String>;
-    fn type_text(&self, text: &str) -> Result<(), String>;
+    /// `as_text`: Unicode text instead of real key presses.
+    fn type_text(&self, text: &str, as_text: bool) -> Result<(), String>;
     /// Sleeps up to `ms`. Returns true if the macro was stopped meanwhile.
     fn wait(&self, ms: u64) -> bool;
     fn running(&self) -> bool;
@@ -356,7 +357,18 @@ fn register_api(lua: &Lua, g: &Table, host: Arc<dyn Host>, opts: Options) -> mlu
     let h = host.clone();
     g.set(
         "type_text",
-        lua.create_function(move |_, s: String| h.type_text(&s).map_err(host_err))?,
+        lua.create_function(move |_, (s, how): (String, Option<String>)| {
+            let as_text = match how.as_deref() {
+                None | Some("keys") => false,
+                Some("text") => true,
+                Some(other) => {
+                    return Err(host_err(format!(
+                        "type_text: the second argument is \"keys\" or \"text\", not {other:?}"
+                    )));
+                }
+            };
+            h.type_text(&s, as_text).map_err(host_err)
+        })?,
     )?;
 
     let h = host.clone();

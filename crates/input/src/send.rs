@@ -59,7 +59,10 @@ impl InputBackend for EnigoInput {
         self.with(|e| e.key(Key::Other(u32::from(vk)), direction(press)))
     }
 
-    fn type_text(&self, text: &str) -> Result<()> {
+    fn type_text(&self, text: &str, as_text: bool) -> Result<()> {
+        if as_text {
+            return self.with(|e| e.text(text));
+        }
         // Real key presses, like typing on the keyboard: games that read keys directly (ARK
         // and other Unreal games) misread the Unicode packets enigo's text() sends.
         self.with(|e| {

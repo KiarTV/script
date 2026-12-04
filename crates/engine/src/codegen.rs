@@ -208,7 +208,14 @@ fn action_code(a: &Action) -> String {
         Action::ClickAt { x, y } => format!("click({{ x = {x:.3}, y = {y:.3} }})"),
         Action::HoldClick { ms } => format!("mouse.down()\nwait({ms})\nmouse.up()"),
         Action::PressKey { key } => format!("key.press({})", lua_str(key)),
-        Action::TypeText { text } => format!("type_text({})", lua_str(text)),
+        Action::TypeText {
+            text,
+            as_text: false,
+        } => format!("type_text({})", lua_str(text)),
+        Action::TypeText {
+            text,
+            as_text: true,
+        } => format!("type_text({}, \"text\")", lua_str(text)),
         Action::RunMacro { name } => format!("run_macro({})", lua_str(name)),
     }
 }
@@ -271,6 +278,27 @@ pub(crate) mod tests {
         assert_eq!(
             generate(&m),
             "-- Auto-click\ntoggle_with(\"Ctrl+Alt+C\", function()\n  every_ms(80, function()\n    mouse.left_click()\n  end)\nend)\n"
+        );
+    }
+
+    #[test]
+    fn type_text_says_text_only_when_asked() {
+        let typed = |as_text| {
+            action_code(&Action::TypeText {
+                text: "gg".into(),
+                as_text,
+            })
+        };
+        assert_eq!(typed(false), "type_text(\"gg\")");
+        assert_eq!(typed(true), "type_text(\"gg\", \"text\")");
+        // Macros saved before the choice existed load as key presses.
+        let old: Action = serde_json::from_str(r#"{"action":"type_text","text":"gg"}"#).unwrap();
+        assert_eq!(
+            old,
+            Action::TypeText {
+                text: "gg".into(),
+                as_text: false
+            }
         );
     }
 

@@ -51,8 +51,8 @@ impl Host for Fake {
         self.push(format!("key {name} {p:?}"));
         Ok(())
     }
-    fn type_text(&self, t: &str) -> Result<(), String> {
-        self.push(format!("type {t}"));
+    fn type_text(&self, t: &str, as_text: bool) -> Result<(), String> {
+        self.push(format!("type {t}{}", if as_text { " as text" } else { "" }));
         Ok(())
     }
     fn wait(&self, ms: u64) -> bool {
@@ -107,6 +107,18 @@ fn rust_side_api_is_reachable() {
             "key W Up"
         ]
     );
+}
+
+#[test]
+fn type_text_sends_key_presses_unless_asked_for_text() {
+    let (r, log) = go(
+        r#"type_text("a"); type_text("b", "keys"); type_text("c", "text")"#,
+        Fake::default(),
+    );
+    r.unwrap();
+    assert_eq!(log, ["type a", "type b", "type c as text"]);
+    let (r, _) = go(r#"type_text("d", "paste")"#, Fake::default());
+    assert!(r.unwrap_err().to_string().contains("not \"paste\""));
 }
 
 #[test]

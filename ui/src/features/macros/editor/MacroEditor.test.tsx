@@ -105,3 +105,16 @@ test("a wait is a number on the line between cards, not a card", () => {
   fireEvent.click(screen.getByRole("button", { name: "Add step" }));
   expect(screen.queryByRole("button", { name: "Wait" })).toBeNull();
 });
+
+test("type text sends key presses unless you pick Text", async () => {
+  show();
+  fireEvent.click(screen.getByRole("button", { name: /^Step 2/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Type text" }));
+  expect(screen.getByRole("button", { name: "Key presses" }).getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(screen.getByRole("button", { name: "Text" }));
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  await screen.findByText("Changes saved.");
+  expect(api.saveMacro).toHaveBeenLastCalledWith(
+    expect.objectContaining({ steps: [expect.objectContaining({ action: "type_text", as_text: true })] }),
+  );
+});

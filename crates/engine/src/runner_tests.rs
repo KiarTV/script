@@ -36,7 +36,7 @@ impl InputBackend for FakeInput {
         lock(&self.log).push(format!("key {vk:#x} {p:?}"));
         Ok(())
     }
-    fn type_text(&self, t: &str) -> Result<()> {
+    fn type_text(&self, t: &str, _as_text: bool) -> Result<()> {
         lock(&self.log).push(format!("type {t}"));
         Ok(())
     }

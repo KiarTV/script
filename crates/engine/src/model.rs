@@ -182,6 +182,10 @@ pub enum Action {
     },
     TypeText {
         text: String,
+        /// Send it as Unicode text instead of real key presses. Text types any character
+        /// but games that read keys directly (ARK) misread it; key presses work there.
+        #[serde(default)]
+        as_text: bool,
     },
     RunMacro {
         name: String,

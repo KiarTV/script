@@ -121,7 +121,7 @@ read_text(area) -> Text            -- Text:contains(s), Text:equals(s), tostring
 pixel(x, y) -> {r, g, b}
 click(match_or_xy, button?)        -- default left
 mouse.move(x, y) / mouse.left_click() / mouse.right_click()
-key.press(k) / key.down(k) / key.up(k) / type_text(s)
+key.press(k) / key.down(k) / key.up(k) / type_text(s[, "keys"|"text"]) (default real key presses; "text" = Unicode text)
 wait(ms, { jitter = 0 })
 every(seconds, fn) / every_ms(ms, fn)
 toggle_with(keys, fn)

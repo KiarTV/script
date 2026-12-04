@@ -208,11 +208,11 @@ impl script::Host for MacroHost {
             .map_err(|e| e.to_string())
     }
 
-    fn type_text(&self, text: &str) -> Result<(), String> {
+    fn type_text(&self, text: &str, as_text: bool) -> Result<(), String> {
         self.inner
             .backends
             .input
-            .type_text(text)
+            .type_text(text, as_text)
             .map_err(|e| e.to_string())
     }
 

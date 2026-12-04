@@ -57,7 +57,7 @@ const DEFAULTS: Record<ActionName, Action> = {
   click_at: { action: "click_at", x: 0.5, y: 0.5 },
   hold_click: { action: "hold_click", ms: 1000 },
   press_key: { action: "press_key", key: "E" },
-  type_text: { action: "type_text", text: "" },
+  type_text: { action: "type_text", text: "", as_text: false },
   run_macro: { action: "run_macro", name: "" },
 };
 
@@ -345,9 +345,30 @@ function DoSettings(props: StepProps & { step: DoStep }) {
         </Field>
       )}
       {step.action === "type_text" && (
-        <Field label="Text">
-          <TextInput label="Text" value={step.text} onChange={(text) => set({ action: "type_text", text })} />
-        </Field>
+        <>
+          <Field label="Text">
+            <TextInput
+              label="Text"
+              value={step.text}
+              onChange={(text) => set({ action: "type_text", text, as_text: step.as_text ?? false })}
+            />
+          </Field>
+          <Field label="Send it as">
+            <Pills<"keys" | "text">
+              value={step.as_text ? "text" : "keys"}
+              options={[
+                { value: "keys", label: "Key presses" },
+                { value: "text", label: "Text" },
+              ]}
+              onPick={(how) => set({ action: "type_text", text: step.text, as_text: how === "text" })}
+            />
+            <p className="m-0 text-[13px] leading-snug text-muted">
+              {step.as_text
+                ? "Types any character, emoji too. Games that read keys directly, like ARK, can misread it."
+                : "Presses the real keys, like your fingers. Works in games; click into the text field first."}
+            </p>
+          </Field>
+        </>
       )}
       {step.action === "run_macro" && (
         <Field label="Macro to run (its name)">

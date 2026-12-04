@@ -22,7 +22,8 @@ pub trait InputBackend: Send + Sync + 'static {
     fn move_to(&self, x: i32, y: i32) -> Result<()>;
     fn button(&self, button: Button, press: Press) -> Result<()>;
     fn key(&self, vk: u16, press: Press) -> Result<()>;
-    fn type_text(&self, text: &str) -> Result<()>;
+    /// Real key presses, or Unicode text when `as_text` (see `Action::TypeText`).
+    fn type_text(&self, text: &str, as_text: bool) -> Result<()>;
 }
 
 /// Tells which program is in front. Windows implementation: `input::ForegroundWindow`.

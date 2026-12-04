@@ -21,7 +21,8 @@ export type Action =
   | { action: "click_at"; x: number; y: number }
   | { action: "hold_click"; ms: number }
   | { action: "press_key"; key: string }
-  | { action: "type_text"; text: string }
+  /** as_text: Unicode text instead of real key presses (games like ARK need key presses). */
+  | { action: "type_text"; text: string; as_text?: boolean }
   | { action: "run_macro"; name: string };
 
 export type ActionName = Action["action"];
