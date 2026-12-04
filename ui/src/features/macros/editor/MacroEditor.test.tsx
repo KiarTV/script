@@ -108,13 +108,25 @@ test("a wait is a number on the line between cards, not a card", () => {
 
 test("type text sends key presses unless you pick Text", async () => {
   show();
-  fireEvent.click(screen.getByRole("button", { name: /^Step 2/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Add step" }));
+  fireEvent.click(screen.getByRole("button", { name: "Press, type or run" }));
   fireEvent.click(screen.getByRole("button", { name: "Type text" }));
   expect(screen.getByRole("button", { name: "Key presses" }).getAttribute("aria-pressed")).toBe("true");
   fireEvent.click(screen.getByRole("button", { name: "Text" }));
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   await screen.findByText("Changes saved.");
   expect(api.saveMacro).toHaveBeenLastCalledWith(
-    expect.objectContaining({ steps: [expect.objectContaining({ action: "type_text", as_text: true })] }),
+    expect.objectContaining({ steps: [expect.anything(), expect.objectContaining({ action: "type_text", as_text: true })] }),
   );
+});
+
+test("a click step can hold the right button on the found picture", () => {
+  show();
+  fireEvent.click(screen.getByRole("button", { name: /^Step 2/ }));
+  fireEvent.click(screen.getByRole("button", { name: "The found picture" }));
+  fireEvent.click(screen.getByRole("button", { name: "Right" }));
+  fireEvent.click(screen.getByRole("button", { name: "Hold it down" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "Hold for" }), { target: { value: "1500" } });
+  expect(screen.getByRole("button", { name: /^Step 2/ }).textContent).toBe("Hold right clickthe found picture · 1500 ms");
+  expect(document.body.textContent).toContain("hold the right button 1500 ms on it");
 });

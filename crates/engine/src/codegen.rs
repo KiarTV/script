@@ -1,6 +1,8 @@
 //! Steps → Luau (PLAN.md §4/§5, ADR 0004). The generated code is what actually runs, and
 //! what the Code tab shows, so it should read like something a person would write.
-use crate::model::{Action, Area, HotkeyMode, IfMissing, Macro, Step, TextMatch, Trigger};
+use crate::model::{
+    Action, Area, ClickAt, HotkeyMode, IfMissing, Macro, MouseButton, Step, TextMatch, Trigger,
+};
 use std::fmt::Write;
 
 pub fn generate(m: &Macro) -> String {
@@ -30,8 +32,8 @@ pub fn generate(m: &Macro) -> String {
         matches!(
             s,
             Step::FindImage { .. }
-                | Step::Do {
-                    action: Action::ClickMatch,
+                | Step::Click {
+                    at: ClickAt::Picture,
                     ..
                 }
         )
@@ -162,23 +164,34 @@ fn step_code(step: &Step, out: &mut String) {
         Step::Wait { ms } => {
             let _ = writeln!(out, "wait({ms})");
         }
+        Step::Click {
+            at,
+            x,
+            y,
+            button,
+            hold_ms,
+            times,
+            gap_ms,
+        } => {
+            let once = click_code(*at, *x, *y, *button, *hold_ms);
+            let code = repeated(&once, *times, *gap_ms);
+            if *at == ClickAt::Picture {
+                // Nothing found, nothing to click.
+                if code.contains('\n') {
+                    let _ = writeln!(out, "if hit then\n{}end", indent(&format!("{code}\n")));
+                } else {
+                    let _ = writeln!(out, "if hit then {code} end");
+                }
+            } else {
+                let _ = writeln!(out, "{code}");
+            }
+        }
         Step::Do {
             action,
             times,
             gap_ms,
         } => {
-            let line = action_code(action);
-            if *times > 1 {
-                let gap = if *gap_ms > 0 {
-                    format!("\n  wait({gap_ms})")
-                } else {
-                    String::new()
-                };
-                let _ = writeln!(out, "for i = 1, {times} do\n  {line}{gap}\nend");
-            } else {
-                out.push_str(&line);
-                out.push('\n');
-            }
+            let _ = writeln!(out, "{}", repeated(&action_code(action), *times, *gap_ms));
         }
         Step::Luau { code } => {
             out.push_str(code.trim_end());
@@ -200,13 +213,48 @@ fn missing(out: &mut String, cond: &str, if_missing: IfMissing) {
     }
 }
 
+/// `code` `times` times, `gap_ms` apart.
+fn repeated(code: &str, times: u32, gap_ms: u64) -> String {
+    if times <= 1 {
+        return code.to_owned();
+    }
+    let gap = if gap_ms > 0 {
+        format!("\nwait({gap_ms})")
+    } else {
+        String::new()
+    };
+    format!(
+        "for i = 1, {times} do\n{}end",
+        indent(&format!("{code}{gap}\n"))
+    )
+}
+
+fn click_code(at: ClickAt, x: f32, y: f32, button: MouseButton, hold_ms: u64) -> String {
+    let spot = format!("{{ x = {x:.3}, y = {y:.3} }}");
+    if hold_ms == 0 {
+        return match (at, button) {
+            (ClickAt::Mouse, MouseButton::Left) => "mouse.left_click()".to_owned(),
+            (ClickAt::Mouse, MouseButton::Right) => "mouse.right_click()".to_owned(),
+            (ClickAt::Picture, MouseButton::Left) => "click(hit)".to_owned(),
+            (ClickAt::Picture, MouseButton::Right) => "click(hit, \"right\")".to_owned(),
+            (ClickAt::Spot, MouseButton::Left) => format!("click({spot})"),
+            (ClickAt::Spot, MouseButton::Right) => format!("click({spot}, \"right\")"),
+        };
+    }
+    let go = match at {
+        ClickAt::Mouse => String::new(),
+        ClickAt::Picture => "mouse.move(hit.x + hit.w / 2, hit.y + hit.h / 2)\n".to_owned(),
+        ClickAt::Spot => format!("mouse.move({x:.3}, {y:.3})\n"),
+    };
+    let b = match button {
+        MouseButton::Left => "",
+        MouseButton::Right => "\"right\"",
+    };
+    format!("{go}mouse.down({b})\nwait({hold_ms})\nmouse.up({b})")
+}
+
 fn action_code(a: &Action) -> String {
     match a {
-        Action::LeftClick => "mouse.left_click()".to_owned(),
-        Action::RightClick => "mouse.right_click()".to_owned(),
-        Action::ClickMatch => "if hit then click(hit) end".to_owned(),
-        Action::ClickAt { x, y } => format!("click({{ x = {x:.3}, y = {y:.3} }})"),
-        Action::HoldClick { ms } => format!("mouse.down()\nwait({ms})\nmouse.up()"),
         Action::PressKey { key } => format!("key.press({})", lua_str(key)),
         Action::TypeText {
             text,
@@ -302,6 +350,43 @@ pub(crate) mod tests {
         );
     }
 
+    #[test]
+    fn clicks_hold_aim_and_repeat() {
+        let code = |at, button, hold_ms, times| {
+            let mut out = String::new();
+            step_code(
+                &Step::Click {
+                    at,
+                    x: 0.25,
+                    y: 0.75,
+                    button,
+                    hold_ms,
+                    times,
+                    gap_ms: 50,
+                },
+                &mut out,
+            );
+            out
+        };
+        use ClickAt::{Mouse, Picture, Spot};
+        use MouseButton::{Left, Right};
+        assert_eq!(code(Mouse, Left, 0, 1), "mouse.left_click()\n");
+        assert_eq!(code(Mouse, Right, 0, 1), "mouse.right_click()\n");
+        assert_eq!(code(Picture, Left, 0, 1), "if hit then click(hit) end\n");
+        assert_eq!(
+            code(Spot, Right, 0, 1),
+            "click({ x = 0.250, y = 0.750 }, \"right\")\n"
+        );
+        assert_eq!(
+            code(Picture, Left, 1100, 1),
+            "if hit then\n  mouse.move(hit.x + hit.w / 2, hit.y + hit.h / 2)\n  mouse.down()\n  wait(1100)\n  mouse.up()\nend\n"
+        );
+        assert_eq!(
+            code(Spot, Right, 300, 2),
+            "for i = 1, 2 do\n  mouse.move(0.250, 0.750)\n  mouse.down(\"right\")\n  wait(300)\n  mouse.up(\"right\")\n  wait(50)\nend\n"
+        );
+    }
+
     /// The core of fish_macro.py as steps (ADR 0004).
     pub(crate) fn auto_fish() -> Macro {
         let mut m = Macro::new("Auto-fish");
@@ -327,7 +412,15 @@ pub(crate) mod tests {
                 wait_ms: 2000,
                 if_missing: IfMissing::Restart,
             },
-            Step::act(Action::HoldClick { ms: 1100 }),
+            Step::Click {
+                at: ClickAt::Mouse,
+                x: 0.5,
+                y: 0.5,
+                button: MouseButton::Left,
+                hold_ms: 1100,
+                times: 1,
+                gap_ms: 0,
+            },
             Step::ReadText {
                 area: Some(reel),
                 look_for: "fast".into(),
@@ -335,8 +428,12 @@ pub(crate) mod tests {
                 wait_ms: 25000,
                 if_missing: IfMissing::Restart,
             },
-            Step::Do {
-                action: Action::LeftClick,
+            Step::Click {
+                at: ClickAt::Mouse,
+                x: 0.5,
+                y: 0.5,
+                button: MouseButton::Left,
+                hold_ms: 0,
                 times: 14,
                 gap_ms: 20,
             },

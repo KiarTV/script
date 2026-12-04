@@ -15,11 +15,6 @@ export type Area = Preset | Rect;
 export type IfMissing = "restart" | "stop" | "continue";
 
 export type Action =
-  | { action: "left_click" }
-  | { action: "right_click" }
-  | { action: "click_match" }
-  | { action: "click_at"; x: number; y: number }
-  | { action: "hold_click"; ms: number }
   | { action: "press_key"; key: string }
   /** as_text: Unicode text instead of real key presses (games like ARK need key presses). */
   | { action: "type_text"; text: string; as_text?: boolean }
@@ -28,6 +23,22 @@ export type Action =
 export type ActionName = Action["action"];
 
 export type DoStep = { kind: "do"; times: number; gap_ms: number } & Action;
+
+/** Where a click lands (ADR 0019): the mouse, the last found picture, or the step's x/y spot. */
+export type ClickAt = "mouse" | "picture" | "spot";
+
+export type ClickStep = {
+  kind: "click";
+  at: ClickAt;
+  /** The spot when at = "spot", in window fractions. */
+  x: number;
+  y: number;
+  button: "left" | "right";
+  /** 0 = a quick click. */
+  hold_ms: number;
+  times: number;
+  gap_ms: number;
+};
 
 export type Step =
   | { kind: "watch_area"; area: Area }
@@ -48,6 +59,7 @@ export type Step =
       if_missing: IfMissing;
     }
   | { kind: "wait"; ms: number }
+  | ClickStep
   | DoStep
   | { kind: "luau"; code: string }
   | { kind: "unsupported" };

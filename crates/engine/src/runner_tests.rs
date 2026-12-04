@@ -1,6 +1,7 @@
 use super::*;
 use crate::model::{
-    Action, AssetInfo, IfMissing, Repeat, Step, TextMatch, WindowFilter, WindowMatch,
+    Action, AssetInfo, ClickAt, IfMissing, MouseButton, Repeat, Step, TextMatch, WindowFilter,
+    WindowMatch,
 };
 use image::RgbaImage;
 use std::{
@@ -319,7 +320,15 @@ fn find_image_then_click_match_hits_the_right_screen_spot() {
             wait_ms: 0,
             if_missing: IfMissing::Stop,
         },
-        Step::act(Action::ClickMatch),
+        Step::Click {
+            at: ClickAt::Picture,
+            x: 0.5,
+            y: 0.5,
+            button: MouseButton::Left,
+            hold_ms: 0,
+            times: 1,
+            gap_ms: 0,
+        },
     ];
     let id = m.id.clone();
     r.engine.upsert(m).unwrap();

@@ -435,6 +435,8 @@ function cardTitle(s: Step): string {
       return s.wait_ms > 0 ? "Wait for text" : "Read text";
     case "wait":
       return "Wait";
+    case "click":
+      return `${s.hold_ms > 0 ? "Hold " : ""}${s.button === "right" ? "right click" : "click"}`.replace(/^./, (c) => c.toUpperCase());
     case "do":
       return ACTIONS.find((a) => a.name === s.action)?.label ?? s.action;
     case "luau":
@@ -452,15 +454,13 @@ function doDetail(s: Extract<Step, { kind: "do" }>): string {
       return `“${s.text}”`;
     case "run_macro":
       return s.name;
-    case "hold_click":
-      return `${s.ms} ms`;
-    case "click_match":
-      return "the found picture";
-    case "click_at":
-      return "a set spot";
-    default:
-      return "wherever the mouse is";
   }
+}
+
+const CLICK_PLACE = { mouse: "wherever the mouse is", picture: "the found picture", spot: "a set spot" } as const;
+
+function clickDetail(s: Extract<Step, { kind: "click" }>): string {
+  return [CLICK_PLACE[s.at], s.hold_ms > 0 ? `${s.hold_ms} ms` : "", s.times > 1 ? `${s.times}×` : ""].filter(Boolean).join(" · ");
 }
 
 function cardDetail(s: Step): string {
@@ -473,6 +473,8 @@ function cardDetail(s: Step): string {
       return `“${s.look_for}” · ${s.match}`;
     case "wait":
       return `${s.ms} ms`;
+    case "click":
+      return clickDetail(s);
     case "do":
       return s.times > 1 ? `${doDetail(s)} · ${s.times}×` : doDetail(s);
     case "luau":

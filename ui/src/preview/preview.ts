@@ -31,7 +31,7 @@ const macros: Macro[] = [
     steps: [
       { kind: "watch_area", area: "middle" },
       { kind: "find_image", template: "bobber.png", similarity: 0.85, area: null, wait_ms: 3000, if_missing: "restart" },
-      { kind: "do", action: "click_match", times: 1, gap_ms: 0 },
+      { kind: "click", at: "picture", x: 0.5, y: 0.5, button: "left", hold_ms: 0, times: 1, gap_ms: 0 },
       { kind: "read_text", area: "top_right", look_for: "Caught!", match: "contains", wait_ms: 2000, if_missing: "restart" },
     ],
     assets: ["bobber.png"],
@@ -44,7 +44,7 @@ const macros: Macro[] = [
     enabled: true,
     trigger: { kind: "hotkey", keys: "Ctrl+Alt+C", mode: "toggle" },
     loop: { every_ms: 80 },
-    steps: [{ kind: "do", action: "left_click", times: 1, gap_ms: 0 }],
+    steps: [{ kind: "click", at: "mouse", x: 0.5, y: 0.5, button: "left", hold_ms: 0, times: 1, gap_ms: 0 }],
   },
   {
     ...base,
@@ -84,7 +84,7 @@ const macros: Macro[] = [
     trigger: { kind: "screen_watch" },
     steps: [
       { kind: "find_image", template: "claim.png", similarity: 0.9, area: "whole_screen", wait_ms: 0, if_missing: "stop" },
-      { kind: "do", action: "click_match", times: 1, gap_ms: 0 },
+      { kind: "click", at: "picture", x: 0.5, y: 0.5, button: "left", hold_ms: 0, times: 1, gap_ms: 0 },
     ],
     assets: ["claim.png"],
   },

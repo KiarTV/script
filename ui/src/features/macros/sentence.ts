@@ -1,7 +1,7 @@
 // Turns a macro into the readable sentence the list and editor show (PLAN.md §7):
 // pictures as lens-blue chips, read text highlighted, places underlined, keys as keycaps.
 import { keyLabel } from "./keyboard";
-import type { Action, Area, Macro, Step } from "./types";
+import type { Action, Area, ClickStep, Macro, Step } from "./types";
 
 export type Part = { kind: "text" | "key" | "image" | "read" | "place"; t: string };
 
@@ -24,18 +24,18 @@ export function placeName(a: Area | null | undefined): string {
   return typeof a === "string" ? (PLACES[a] ?? a) : "a marked area";
 }
 
+function clickWords(s: ClickStep): string {
+  const right = s.button === "right";
+  if (s.hold_ms > 0) {
+    const where = s.at === "picture" ? " on it" : s.at === "spot" ? " on a set spot" : "";
+    return `hold the ${right ? "right button" : "mouse"} ${s.hold_ms} ms${where}`;
+  }
+  const verb = right ? "right-click" : s.at === "mouse" ? "left-click" : "click";
+  return s.at === "picture" ? `${verb} it` : s.at === "spot" ? `${verb} a set spot` : verb;
+}
+
 function actionParts(a: Action): Part[] {
   switch (a.action) {
-    case "left_click":
-      return [T("left-click")];
-    case "right_click":
-      return [T("right-click")];
-    case "click_match":
-      return [T("click it")];
-    case "click_at":
-      return [T("click a set spot")];
-    case "hold_click":
-      return [T(`hold the mouse ${a.ms} ms`)];
     case "press_key":
       return [T("press "), K(a.key || "?")];
     case "type_text":
@@ -53,6 +53,8 @@ function stepParts(s: Step, watch: Area | null): Part[] {
       return [T(s.wait_ms > 0 ? "wait until " : "check that "), P(placeName(s.area ?? watch)), T(" reads "), R(s.look_for)];
     case "wait":
       return [T(`wait ${s.ms >= 1000 ? `${s.ms / 1000} s` : `${s.ms} ms`}`)];
+    case "click":
+      return [T(s.times > 1 ? `${clickWords(s)} ${s.times} times` : clickWords(s))];
     case "do": {
       const parts = actionParts(s);
       return s.times > 1 ? [...parts, T(` ${s.times} times`)] : parts;
@@ -93,7 +95,7 @@ export function sentence(m: Macro): Part[] {
 
   const body = phrases.flatMap((p, i) => (i === 0 ? p : [T(", then "), ...p]));
   const repeats = m.loop !== null && !(t.kind === "hotkey" && t.mode === "once");
-  const onlyClicks = m.steps.every((s) => s.kind === "do" && (s.action === "left_click" || s.action === "right_click"));
+  const onlyClicks = m.steps.every((s) => s.kind === "click" && s.at === "mouse");
   const tail = `${repeats ? (phrases.length > 1 ? `, and repeat every ${m.loop?.every_ms} ms` : ` every ${m.loop?.every_ms} ms`) : ""}${onlyClicks ? " wherever the mouse is" : ""}.`;
   return [...lead, ...body, T(tail)];
 }

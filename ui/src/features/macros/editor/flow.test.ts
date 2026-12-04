@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { addCard, fromFlow, moveCard, removeCard, setGap, toFlow } from "./flow";
 import type { Step } from "../types";
 
-const a: Step = { kind: "do", action: "left_click", times: 1, gap_ms: 0 };
+const a: Step = { kind: "click", at: "mouse", x: 0.5, y: 0.5, button: "left", hold_ms: 0, times: 1, gap_ms: 0 };
 const b: Step = { kind: "do", action: "press_key", key: "E", times: 1, gap_ms: 0 };
 const w = (ms: number): Step => ({ kind: "wait", ms });
 

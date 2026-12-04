@@ -31,7 +31,7 @@ test("vision steps use picture, place and text tokens", () => {
     steps: [
       { kind: "watch_area", area: "middle" },
       { kind: "find_image", template: "bobber.png", similarity: 0.85, area: null, wait_ms: 0, if_missing: "restart" },
-      { kind: "do", action: "click_match", times: 1, gap_ms: 0 },
+      { kind: "click", at: "picture", x: 0.5, y: 0.5, button: "left", hold_ms: 0, times: 1, gap_ms: 0 },
       { kind: "read_text", area: "top_right", look_for: "Caught!", match: "contains", wait_ms: 3000, if_missing: "restart" },
     ],
   };
@@ -42,6 +42,17 @@ test("vision steps use picture, place and text tokens", () => {
   expect(parts.find((p) => p.kind === "image")?.t).toBe("bobber");
   expect(parts.find((p) => p.kind === "read")?.t).toBe("Caught!");
   expect(parts.filter((p) => p.kind === "place").map((p) => p.t)).toEqual(["the middle of the window", "the top right"]);
+});
+
+test("click steps say where, which button and how long", () => {
+  const click = (p: Partial<Extract<Macro["steps"][number], { kind: "click" }>>): Macro => ({
+    ...autoClick,
+    trigger: { kind: "hotkey", keys: "F8", mode: "once" },
+    steps: [{ kind: "click", at: "mouse", x: 0.5, y: 0.5, button: "left", hold_ms: 0, times: 1, gap_ms: 0, ...p }],
+  });
+  expect(text(click({ button: "right", times: 3 }))).toBe("When you press F8, right-click 3 times wherever the mouse is.");
+  expect(text(click({ at: "picture", hold_ms: 1100 }))).toBe("When you press F8, hold the mouse 1100 ms on it.");
+  expect(text(click({ at: "spot", button: "right" }))).toBe("When you press F8, right-click a set spot.");
 });
 
 test("hand-edited code and empty macros say so", () => {

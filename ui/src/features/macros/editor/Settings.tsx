@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { api } from "../api";
 import { placeName } from "../sentence";
 import { Pill, Pills } from "../parts";
-import type { Action, ActionName, Area, DoStep, HotkeyMode, IfMissing, Macro, Preset, Step, StepKind } from "../types";
+import type { Action, ActionName, Area, ClickAt, ClickStep, DoStep, HotkeyMode, IfMissing, Macro, Preset, Step, StepKind } from "../types";
 import { CaptureModal } from "./CaptureModal";
 
 // Step colours (PLAN.md §7) as token references, so changing a token reaches the cards.
@@ -16,6 +16,8 @@ export const STEP_LOOK: Record<StepKind | "hotkey", { label: string; head: strin
   // The yellow head needs a darker edge to show on white.
   // Yellow is the same in both themes, so its text is always light-theme ink.
   read_text: { label: "READ TEXT", head: "var(--color-step-read)", ink: "var(--color-shade)", line: "color-mix(in srgb, var(--color-step-read) 80%, var(--color-ink))" },
+  // Click and Do both act on the game, so they share the "act" colour; the title tells them apart.
+  click: { label: "CLICK", head: "var(--color-step-do)", ink: white, line: "var(--color-step-do)" },
   do: { label: "DO", head: "var(--color-step-do)", ink: white, line: "var(--color-step-do)" },
   wait: { label: "WAIT", head: white, ink, line: "var(--color-border)" },
   luau: { label: "CODE", head: ink, ink: white, line: ink },
@@ -34,28 +36,29 @@ export const NEW_STEPS: { kind: StepKind; label: string; make: () => Step }[] = 
     label: "Read text",
     make: () => ({ kind: "read_text", area: null, look_for: "", match: "contains", wait_ms: 0, if_missing: "restart" }),
   },
-  { kind: "do", label: "Do something", make: () => ({ kind: "do", action: "left_click", times: 1, gap_ms: 0 }) },
+  {
+    kind: "click",
+    label: "Click",
+    make: () => ({ kind: "click", at: "mouse", x: 0.5, y: 0.5, button: "left", hold_ms: 0, times: 1, gap_ms: 0 }),
+  },
+  { kind: "do", label: "Press, type or run", make: () => ({ kind: "do", action: "press_key", key: "E", times: 1, gap_ms: 0 }) },
   { kind: "wait", label: "Wait", make: () => ({ kind: "wait", ms: 500 }) },
   { kind: "luau", label: "Code", make: () => ({ kind: "luau", code: "-- your Lua here\n" }) },
 ];
 
 export const ACTIONS: { name: ActionName; label: string }[] = [
-  { name: "left_click", label: "Left click" },
-  { name: "right_click", label: "Right click" },
-  { name: "click_match", label: "Click the picture" },
-  { name: "click_at", label: "Click a spot" },
-  { name: "hold_click", label: "Hold the mouse" },
   { name: "press_key", label: "Press a key" },
   { name: "type_text", label: "Type text" },
   { name: "run_macro", label: "Run a macro" },
 ];
 
+const CLICK_AT: { value: ClickAt; label: string }[] = [
+  { value: "mouse", label: "Wherever the mouse is" },
+  { value: "picture", label: "The found picture" },
+  { value: "spot", label: "A set spot" },
+];
+
 const DEFAULTS: Record<ActionName, Action> = {
-  left_click: { action: "left_click" },
-  right_click: { action: "right_click" },
-  click_match: { action: "click_match" },
-  click_at: { action: "click_at", x: 0.5, y: 0.5 },
-  hold_click: { action: "hold_click", ms: 1000 },
   press_key: { action: "press_key", key: "E" },
   type_text: { action: "type_text", text: "", as_text: false },
   run_macro: { action: "run_macro", name: "" },
@@ -201,6 +204,7 @@ export function StepSettings(props: StepProps) {
           </Field>
         </Grid>
       )}
+      {step.kind === "click" && <ClickSettings {...props} step={step} />}
       {step.kind === "do" && <DoSettings {...props} step={step} />}
       {step.kind === "luau" && (
         <Field label="Lua code (runs in the sandbox, like the Code tab)">
@@ -326,9 +330,79 @@ function FindImageSettings(props: StepProps & { step: Extract<Step, { kind: "fin
   );
 }
 
-function DoSettings(props: StepProps & { step: DoStep }) {
+function ClickSettings(props: StepProps & { step: ClickStep }) {
   const { step } = props;
   const [picking, setPicking] = useState(false);
+  const set = (p: Partial<ClickStep>) => props.onChange({ ...step, ...p });
+  const held = step.hold_ms > 0;
+  return (
+    <Grid>
+      <Field label="Where">
+        <Pills<ClickAt> value={step.at} options={CLICK_AT} onPick={(at) => set({ at })} />
+        {step.at === "picture" && (
+          <p className="m-0 text-[13px] leading-snug text-muted">
+            The middle of the picture an earlier Find step found. If it found nothing, there's no click.
+          </p>
+        )}
+        {step.at === "spot" && (
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="font-mono text-sm">
+              {Math.round(step.x * 100)}% across, {Math.round(step.y * 100)}% down
+            </span>
+            <button type="button" onClick={() => setPicking(true)} className={smallBtn}>
+              Pick on screen
+            </button>
+          </div>
+        )}
+        {picking && (
+          <CaptureModal
+            mode="area"
+            macroId={props.draft.id}
+            hasWindow={props.draft.window !== null}
+            onArea={(r) => set({ x: r.x + r.w / 2, y: r.y + r.h / 2 })}
+            onClose={() => setPicking(false)}
+          />
+        )}
+      </Field>
+      <Field label="Button">
+        <Pills<"left" | "right">
+          value={step.button}
+          options={[
+            { value: "left", label: "Left" },
+            { value: "right", label: "Right" },
+          ]}
+          onPick={(button) => set({ button })}
+        />
+      </Field>
+      <Field label="Press">
+        <Pills<"click" | "hold">
+          value={held ? "hold" : "click"}
+          options={[
+            { value: "click", label: "Quick click" },
+            { value: "hold", label: "Hold it down" },
+          ]}
+          onPick={(how) => set({ hold_ms: how === "hold" ? 1000 : 0 })}
+        />
+      </Field>
+      {held && (
+        <Field label="Hold for (ms)">
+          <TextInput label="Hold for" value={String(step.hold_ms)} onChange={(v) => set({ hold_ms: Math.max(1, num(v, 1)) })} />
+        </Field>
+      )}
+      <Field label="Times">
+        <TextInput label="Times" value={String(step.times)} onChange={(v) => set({ times: Math.max(1, num(v, 1)) })} />
+      </Field>
+      {step.times > 1 && (
+        <Field label="Pause between (ms)">
+          <TextInput label="Pause between" value={String(step.gap_ms)} onChange={(v) => set({ gap_ms: num(v) })} />
+        </Field>
+      )}
+    </Grid>
+  );
+}
+
+function DoSettings(props: StepProps & { step: DoStep }) {
+  const { step } = props;
   const set = (a: Action) => props.onChange({ kind: "do", times: step.times, gap_ms: step.gap_ms, ...a } as DoStep);
   return (
     <Grid>
@@ -373,32 +447,6 @@ function DoSettings(props: StepProps & { step: DoStep }) {
       {step.action === "run_macro" && (
         <Field label="Macro to run (its name)">
           <TextInput label="Macro to run" value={step.name} onChange={(name) => set({ action: "run_macro", name })} />
-        </Field>
-      )}
-      {step.action === "hold_click" && (
-        <Field label="Hold for (ms)">
-          <TextInput label="Hold for" value={String(step.ms)} onChange={(v) => set({ action: "hold_click", ms: num(v, 1000) })} />
-        </Field>
-      )}
-      {step.action === "click_at" && (
-        <Field label="Spot">
-          <div className="flex items-center gap-3">
-            <span className="font-mono text-sm">
-              {Math.round(step.x * 100)}% across, {Math.round(step.y * 100)}% down
-            </span>
-            <button type="button" onClick={() => setPicking(true)} className={smallBtn}>
-              Pick on screen
-            </button>
-          </div>
-          {picking && (
-            <CaptureModal
-              mode="area"
-              macroId={props.draft.id}
-              hasWindow={props.draft.window !== null}
-              onArea={(r) => set({ action: "click_at", x: r.x + r.w / 2, y: r.y + r.h / 2 })}
-              onClose={() => setPicking(false)}
-            />
-          )}
         </Field>
       )}
       <Field label="Times">

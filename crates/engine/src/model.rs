@@ -1,6 +1,6 @@
 //! The macro model from PLAN.md §4, with the Phase 2 step changes from ADR 0004.
 //! A macro is data; this is its file format.
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::BTreeMap;
 pub use vision::Area;
 
@@ -17,7 +17,7 @@ pub struct Macro {
     pub window: Option<WindowFilter>,
     #[serde(default, rename = "loop")]
     pub repeat: Option<Repeat>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "upgrade_steps")]
     pub steps: Vec<Step>,
     #[serde(default)]
     pub code: Option<String>,
@@ -86,6 +86,27 @@ pub struct Repeat {
     pub every_ms: u64,
 }
 
+/// Where a click step clicks (ADR 0019).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ClickAt {
+    /// Wherever the mouse is.
+    #[default]
+    Mouse,
+    /// The middle of the picture the last find step found.
+    Picture,
+    /// A set spot: the step's `x`, `y` in window fractions.
+    Spot,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MouseButton {
+    #[default]
+    Left,
+    Right,
+}
+
 /// What a find/read step does when it doesn't see its picture or text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -141,6 +162,26 @@ pub enum Step {
     Wait {
         ms: u64,
     },
+    /// A mouse click: where, which button, quick or held, how many times (ADR 0019).
+    Click {
+        #[serde(default)]
+        at: ClickAt,
+        /// The spot when `at` is `Spot`, in window fractions.
+        #[serde(default = "half")]
+        x: f32,
+        #[serde(default = "half")]
+        y: f32,
+        #[serde(default)]
+        button: MouseButton,
+        /// Hold the button down this long; 0 = a quick click.
+        #[serde(default)]
+        hold_ms: u64,
+        #[serde(default = "one")]
+        times: u32,
+        #[serde(default)]
+        gap_ms: u64,
+    },
+    /// Keyboard and other actions; clicks have their own step.
     Do {
         #[serde(flatten)]
         action: Action,
@@ -161,22 +202,46 @@ fn default_similarity() -> f32 {
     0.85
 }
 
+fn half() -> f32 {
+    0.5
+}
+
+/// Clicks used to be `do` actions (left_click, right_click, click_match, click_at,
+/// hold_click). Macros saved like that, local or shared, load as `click` steps (ADR 0019).
+fn upgrade_steps<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Step>, D::Error> {
+    Vec::<serde_json::Value>::deserialize(d)?
+        .into_iter()
+        .map(|v| serde_json::from_value(upgrade_step(v)).map_err(serde::de::Error::custom))
+        .collect()
+}
+
+fn upgrade_step(mut v: serde_json::Value) -> serde_json::Value {
+    let Some(o) = v.as_object_mut() else {
+        return v;
+    };
+    if o.get("kind").and_then(serde_json::Value::as_str) != Some("do") {
+        return v;
+    }
+    let (at, button) = match o.get("action").and_then(serde_json::Value::as_str) {
+        Some("left_click" | "hold_click") => ("mouse", "left"),
+        Some("right_click") => ("mouse", "right"),
+        Some("click_match") => ("picture", "left"),
+        Some("click_at") => ("spot", "left"),
+        _ => return v,
+    };
+    o.remove("action");
+    o.insert("kind".into(), "click".into());
+    o.insert("at".into(), at.into());
+    o.insert("button".into(), button.into());
+    if let Some(ms) = o.remove("ms") {
+        o.insert("hold_ms".into(), ms);
+    }
+    v
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case")]
 pub enum Action {
-    LeftClick,
-    RightClick,
-    /// Click the centre of the last found picture.
-    ClickMatch,
-    /// Click a point given in window fractions.
-    ClickAt {
-        x: f32,
-        y: f32,
-    },
-    /// Hold the left button this long (a fishing cast).
-    HoldClick {
-        ms: u64,
-    },
     PressKey {
         key: String,
     },
@@ -193,6 +258,19 @@ pub enum Action {
 }
 
 impl Step {
+    /// A quick left click wherever the mouse is.
+    pub fn click() -> Self {
+        Step::Click {
+            at: ClickAt::Mouse,
+            x: 0.5,
+            y: 0.5,
+            button: MouseButton::Left,
+            hold_ms: 0,
+            times: 1,
+            gap_ms: 0,
+        }
+    }
+
     pub fn act(action: Action) -> Self {
         Step::Do {
             action,
@@ -216,7 +294,7 @@ impl Macro {
             },
             window: None,
             repeat: Some(Repeat { every_ms: 80 }),
-            steps: vec![Step::act(Action::LeftClick)],
+            steps: vec![Step::click()],
             code: None,
             code_manual: false,
             assets: Vec::new(),
@@ -232,7 +310,9 @@ impl Macro {
     pub fn derive_permissions(&mut self) {
         let mut p = Vec::new();
         let any = |f: fn(&Step) -> bool| self.steps.iter().any(f);
-        if self.code_manual || any(|s| matches!(s, Step::Do { .. } | Step::Luau { .. })) {
+        if self.code_manual
+            || any(|s| matches!(s, Step::Click { .. } | Step::Do { .. } | Step::Luau { .. }))
+        {
             p.push("input");
         }
         if self.code_manual
@@ -268,8 +348,46 @@ mod tests {
           "code": null, "code_manual": false, "assets": [], "permissions": ["input"]
         }"#;
         let m: Macro = serde_json::from_str(json).unwrap();
-        assert_eq!(m.steps[0], Step::act(Action::LeftClick));
+        assert_eq!(m.steps[0], Step::click());
         assert_eq!(m.steps[1], Step::Unsupported);
+    }
+
+    #[test]
+    fn old_click_actions_load_as_click_steps() {
+        let json = r#"{
+          "id": "a1", "name": "Fish", "trigger": { "kind": "always" },
+          "steps": [
+            { "kind": "do", "action": "left_click", "times": 14, "gap_ms": 20 },
+            { "kind": "do", "action": "right_click" },
+            { "kind": "do", "action": "click_match" },
+            { "kind": "do", "action": "click_at", "x": 0.25, "y": 0.75 },
+            { "kind": "do", "action": "hold_click", "ms": 1100 },
+            { "kind": "do", "action": "press_key", "key": "E" }
+          ]
+        }"#;
+        let m: Macro = serde_json::from_str(json).unwrap();
+        let click = |at, x, y, button, hold_ms, times, gap_ms| Step::Click {
+            at,
+            x,
+            y,
+            button,
+            hold_ms,
+            times,
+            gap_ms,
+        };
+        use ClickAt::{Mouse, Picture, Spot};
+        use MouseButton::{Left, Right};
+        assert_eq!(
+            m.steps,
+            [
+                click(Mouse, 0.5, 0.5, Left, 0, 14, 20),
+                click(Mouse, 0.5, 0.5, Right, 0, 1, 0),
+                click(Picture, 0.5, 0.5, Left, 0, 1, 0),
+                click(Spot, 0.25, 0.75, Left, 0, 1, 0),
+                click(Mouse, 0.5, 0.5, Left, 1100, 1, 0),
+                Step::act(Action::PressKey { key: "E".into() }),
+            ]
+        );
     }
 
     #[test]
@@ -279,8 +397,8 @@ mod tests {
           { "kind": "find_image", "template": "bobber.png", "similarity": 0.8, "wait_ms": 2000 },
           { "kind": "read_text", "area": {"x":0.3,"y":0.76,"w":0.32,"h":0.1}, "look_for": "fast",
             "match": "contains", "wait_ms": 25000, "if_missing": "restart" },
-          { "kind": "do", "action": "left_click", "times": 14, "gap_ms": 20 },
-          { "kind": "do", "action": "click_at", "x": 0.5, "y": 0.9 },
+          { "kind": "click", "times": 14, "gap_ms": 20 },
+          { "kind": "click", "at": "spot", "x": 0.5, "y": 0.9, "button": "right", "hold_ms": 300 },
           { "kind": "wait", "ms": 3500 },
           { "kind": "luau", "code": "notify('hi')" }
         ]"#;
@@ -300,8 +418,12 @@ mod tests {
         ));
         assert_eq!(
             steps[3],
-            Step::Do {
-                action: Action::LeftClick,
+            Step::Click {
+                at: ClickAt::Mouse,
+                x: 0.5,
+                y: 0.5,
+                button: MouseButton::Left,
+                hold_ms: 0,
                 times: 14,
                 gap_ms: 20
             }
