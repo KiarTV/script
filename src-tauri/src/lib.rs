@@ -68,6 +68,7 @@ pub fn run() -> tauri::Result<()> {
             commands::stop_all,
             commands::preview_code,
             commands::capture_window,
+            commands::test_look,
             commands::save_template,
             commands::upload_template,
             commands::template_url,

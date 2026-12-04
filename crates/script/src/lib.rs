@@ -200,17 +200,23 @@ fn stopped() -> mlua::Error {
     mlua::Error::runtime(STOPPED)
 }
 
+/// `text:contains(s)`: ignores case. Shared with the editor's "Test" (ADR 0023).
+pub fn text_contains(text: &str, s: &str) -> bool {
+    text.to_lowercase().contains(&s.to_lowercase())
+}
+
+/// `text:equals(s)`: ignores case and spaces around it.
+pub fn text_equals(text: &str, s: &str) -> bool {
+    text.trim().eq_ignore_ascii_case(s.trim())
+}
+
 /// Text from `read_text`: `text:contains(s)`, `text:equals(s)`, `tostring(text)`.
 struct Text(String);
 
 impl UserData for Text {
     fn add_methods<M: UserDataMethods<Self>>(m: &mut M) {
-        m.add_method("contains", |_, t, s: String| {
-            Ok(t.0.to_lowercase().contains(&s.to_lowercase()))
-        });
-        m.add_method("equals", |_, t, s: String| {
-            Ok(t.0.trim().eq_ignore_ascii_case(s.trim()))
-        });
+        m.add_method("contains", |_, t, s: String| Ok(text_contains(&t.0, &s)));
+        m.add_method("equals", |_, t, s: String| Ok(text_equals(&t.0, &s)));
         m.add_meta_method("__tostring", |_, t, ()| Ok(t.0.clone()));
     }
 }

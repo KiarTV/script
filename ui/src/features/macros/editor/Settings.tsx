@@ -5,6 +5,7 @@ import { placeName } from "../sentence";
 import { Pill, Pills } from "../parts";
 import type { Action, ActionName, Area, ClickAt, ClickStep, DoStep, HotkeyMode, IfMissing, Macro, Preset, Step, StepKind } from "../types";
 import { CaptureModal } from "./CaptureModal";
+import { LookTest } from "./LookTest";
 
 // Step colours (PLAN.md §7) as token references, so changing a token reaches the cards.
 const ink = "var(--color-ink)";
@@ -173,25 +174,28 @@ export function StepSettings(props: StepProps) {
       )}
       {step.kind === "find_image" && <FindImageSettings {...props} step={step} />}
       {step.kind === "read_text" && (
-        <Grid>
-          <Field label="Area (empty = the watched area)">
-            <AreaPicker area={step.area} draft={props.draft} allowWatched onPick={(area) => props.onChange({ ...step, area })} />
-          </Field>
-          <Field label="Look for">
-            <TextInput label="Look for" value={step.look_for} placeholder="Caught!" onChange={(look_for) => props.onChange({ ...step, look_for })} />
-          </Field>
-          <Field label="Match">
-            <Pills
-              value={step.match}
-              options={[
-                { value: "contains", label: "Contains" },
-                { value: "exactly", label: "Exactly" },
-              ]}
-              onPick={(match) => props.onChange({ ...step, match })}
-            />
-          </Field>
-          <MissingFields step={step} earlier={props.earlier} onChange={(p) => props.onChange({ ...step, ...p })} />
-        </Grid>
+        <>
+          <Grid>
+            <Field label="Area (empty = the watched area)">
+              <AreaPicker area={step.area} draft={props.draft} allowWatched onPick={(area) => props.onChange({ ...step, area })} />
+            </Field>
+            <Field label="Look for">
+              <TextInput label="Look for" value={step.look_for} placeholder="Caught!" onChange={(look_for) => props.onChange({ ...step, look_for })} />
+            </Field>
+            <Field label="Match">
+              <Pills
+                value={step.match}
+                options={[
+                  { value: "contains", label: "Contains" },
+                  { value: "exactly", label: "Exactly" },
+                ]}
+                onPick={(match) => props.onChange({ ...step, match })}
+              />
+            </Field>
+            <MissingFields step={step} earlier={props.earlier} onChange={(p) => props.onChange({ ...step, ...p })} />
+          </Grid>
+          <LookTest draft={props.draft} step={step} />
+        </>
       )}
       {step.kind === "wait" && (
         <Grid>
@@ -310,6 +314,7 @@ function FindImageSettings(props: StepProps & { step: Extract<Step, { kind: "fin
         </Field>
         <MissingFields step={step} earlier={props.earlier} onChange={(p) => props.onChange({ ...step, ...p })} />
       </Grid>
+      <LookTest draft={props.draft} step={step} onSimilarity={(similarity) => props.onChange({ ...step, similarity })} />
       {capturing && (
         <CaptureModal
           mode="picture"

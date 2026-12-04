@@ -17,6 +17,20 @@ use vision::{Area, Captured, Target, Template, matcher::best_match};
 /// `run_macro` may call other macros this deep (stops endless self-calls).
 const MAX_DEPTH: u32 = 8;
 
+/// A macro's picture, scaled to the window it was cut from.
+pub(crate) fn load_template(
+    assets: &std::path::Path,
+    m: &Macro,
+    name: &str,
+) -> Result<Template, String> {
+    let path = crate::storage::template_path(assets, &m.id, name).map_err(|e| e.to_string())?;
+    let img: RgbaImage = image::open(&path)
+        .map_err(|e| format!("picture {name:?} is missing ({e}); capture it again"))?
+        .to_rgba8();
+    let width = m.asset_info.get(name).map_or(0, |i| i.window_w);
+    Ok(Template::from_rgba(&img, width))
+}
+
 pub(crate) fn target_of(m: &Macro) -> Target {
     match &m.window {
         Some(w) => Target::Process(w.value.clone()),
@@ -112,13 +126,7 @@ impl MacroHost {
         if let Some(t) = lock(&self.templates).get(name) {
             return Ok(t.clone());
         }
-        let path = crate::storage::template_path(&self.inner.backends.assets, &self.m.id, name)
-            .map_err(|e| e.to_string())?;
-        let img: RgbaImage = image::open(&path)
-            .map_err(|e| format!("picture {name:?} is missing ({e}); capture it again"))?
-            .to_rgba8();
-        let width = self.m.asset_info.get(name).map_or(0, |i| i.window_w);
-        let t = Arc::new(Template::from_rgba(&img, width));
+        let t = Arc::new(load_template(&self.inner.backends.assets, &self.m, name)?);
         lock(&self.templates).insert(name.to_owned(), t.clone());
         Ok(t)
     }

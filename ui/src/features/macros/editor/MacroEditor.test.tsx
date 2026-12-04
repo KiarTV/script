@@ -12,6 +12,14 @@ vi.mock("../api", () => ({
     saveMacro: vi.fn(async (m: Macro) => m),
     previewCode: vi.fn(async () => "-- code"),
     templateUrl: vi.fn(async () => "data:,"),
+    testLook: vi.fn(async () => ({
+      frame: { data_url: "data:,", width: 100, height: 50 },
+      area: { x: 0, y: 0, w: 1, h: 1 },
+      best: { x: 0.1, y: 0.2, w: 0.3, h: 0.4 },
+      score: 0.724,
+      text: null,
+      found: false,
+    })),
   },
 }));
 const { api } = await import("../api");
@@ -147,4 +155,17 @@ test("a wait can give up after a while and go back to an earlier card", async ()
       steps: expect.arrayContaining([expect.objectContaining({ kind: "read_text", give_up_ms: 3000, if_missing: "back" })]),
     }),
   );
+});
+
+test("Test now shows the best % even below the bar, and can set the bar to it", async () => {
+  show();
+  fireEvent.click(screen.getByRole("button", { name: "Add step" }));
+  fireEvent.click(screen.getByRole("button", { name: "Find a picture" }));
+  fireEvent.click(screen.getByRole("button", { name: "Test now" }));
+  const status = await screen.findByRole("status");
+  expect(status.textContent).toContain("Not found");
+  expect(status.textContent).toContain("best spot 72% similar · needs 85%");
+  expect(api.testLook).toHaveBeenCalledWith(expect.objectContaining({ id: "1" }), 1, 3000); // step 1 of [click, find, wait]
+  fireEvent.click(screen.getByRole("button", { name: "Set to 70%" }));
+  expect(screen.getByRole("status").textContent).toContain("Found72% similar · needs 70%");
 });

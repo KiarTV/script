@@ -16,10 +16,11 @@ instead of appending history (history goes in `sessions/`).
 - Current work (2026-12-04): editor step kinds and UI polish — click step [[0019-click-step]],
   type text keys-or-text, waits on the lines between step cards, macros start again when
   they end + "wait until it shows" [[0021-repeat-when-done-and-wait-until-found]], a wait
-  that gives up and goes back to an earlier card [[0022-a-wait-can-give-up-and-go-back-to-an-earlier-step]].
+  that gives up and goes back to an earlier card [[0022-a-wait-can-give-up-and-go-back-to-an-earlier-step]],
+  "Test now" on picture/text steps [[0023-test-a-picture-or-text-step-on-the-game-from-the-editor]].
 
 ## In progress
-- Nothing open. Kiar's Shadowmane macro (ARK) can now use give-up + Go back on its last step.
+- Nothing open.
 
 ## Next
 - Phase 5 rest: Tauri updater, NSIS installer, code signing (open decision, PLAN §10),

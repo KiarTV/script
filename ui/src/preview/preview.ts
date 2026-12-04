@@ -116,6 +116,20 @@ mockIPC(
         return 1;
       case "template_url":
         return "";
+      case "test_look": {
+        // A drawn stand-in for a game frame, with a "bobber" a bit off from the template.
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080"><rect width="1920" height="1080" fill="#2d5b6e"/><rect y="700" width="1920" height="380" fill="#1d3f52"/><circle cx="960" cy="560" r="46" fill="#e8443a"/><circle cx="960" cy="560" r="18" fill="#fff"/><text x="1500" y="120" font-size="54" fill="#fff" font-family="sans-serif">Caught!</text></svg>`;
+        const step = (a.m as Macro).steps[a.index as number];
+        const text = step.kind === "read_text";
+        return {
+          frame: { data_url: `data:image/svg+xml,${encodeURIComponent(svg)}`, width: 1920, height: 1080 },
+          area: text ? { x: 0.75, y: 0, w: 0.25, h: 0.2 } : { x: 0.3, y: 0.25, w: 0.4, h: 0.5 },
+          best: text ? null : { x: 0.476, y: 0.476, w: 0.048, h: 0.085 },
+          score: text ? null : 0.78,
+          text: text ? "Caught!" : null,
+          found: text,
+        };
+      }
       default:
         return null;
     }

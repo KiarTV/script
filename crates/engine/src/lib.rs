@@ -8,6 +8,7 @@ pub mod gkeys;
 mod host;
 pub mod hotkey;
 pub mod light;
+pub mod look;
 pub mod model;
 pub mod runner;
 pub mod storage;

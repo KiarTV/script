@@ -209,6 +209,32 @@ pub async fn capture_window(
     Ok(frozen)
 }
 
+#[derive(serde::Serialize)]
+pub struct Tested {
+    frame: Frozen,
+    #[serde(flatten)]
+    look: engine::look::Look,
+}
+
+/// "Test" on a picture or text step (ADR 0023): one look with the editor's unsaved
+/// settings. Waits `delay_ms` first, like `capture_window`, to switch to the game.
+#[tauri::command]
+pub async fn test_look(
+    state: State<'_, AppState>,
+    m: Macro,
+    index: usize,
+    delay_ms: u64,
+) -> CmdResult<Tested> {
+    std::thread::sleep(std::time::Duration::from_millis(delay_ms.min(10_000)));
+    let look = state.engine.look(&m, index).map_err(msg)?;
+    let frame = Frozen {
+        data_url: png_data_url(&look.frame)?,
+        width: look.frame.width(),
+        height: look.frame.height(),
+    };
+    Ok(Tested { frame, look })
+}
+
 /// Cuts `rect` (frozen-frame pixels) out of the last capture as a template. `round` keeps
 /// only the inscribed ellipse, for round icons on see-through backgrounds (ADR 0002).
 #[tauri::command]

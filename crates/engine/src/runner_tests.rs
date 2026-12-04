@@ -595,3 +595,59 @@ light('G1', 'blue')"
         ["Some(2): \"blue\" is not a colour like \"#2B59FF\" or \"off\""]
     );
 }
+
+#[test]
+fn a_test_look_reports_the_best_match_even_below_the_bar_and_the_text_read() {
+    let r = rig("look");
+    let mut m = Macro::new("Look");
+    std::fs::create_dir_all(r.assets.join(&m.id)).unwrap();
+    fixture("templates/shop_button.png")
+        .save(r.assets.join(&m.id).join("shop.png"))
+        .unwrap();
+    m.asset_info.insert(
+        "shop.png".into(),
+        AssetInfo {
+            window_w: 1919,
+            window_h: 1079,
+        },
+    );
+    let find = |similarity| Step::FindImage {
+        template: "shop.png".into(),
+        similarity,
+        area: None,
+        keep_looking: false,
+        give_up_ms: 0,
+        if_missing: IfMissing::Restart,
+        back_steps: 1,
+    };
+    m.steps = vec![
+        find(0.85),
+        find(0.9999),
+        Step::ReadText {
+            area: None,
+            look_for: "fast".into(),
+            matching: TextMatch::Contains,
+            keep_looking: false,
+            give_up_ms: 0,
+            if_missing: IfMissing::Restart,
+            back_steps: 1,
+        },
+        Step::Wait { ms: 1 },
+    ];
+    let seen = r.engine.look(&m, 0).unwrap();
+    assert!(seen.found, "{seen:?}");
+    let best = seen.best.unwrap();
+    let score = seen.score.unwrap();
+    // Shop button at (18, 424) in the frame.
+    let (fw, fh) = seen.frame.dimensions();
+    assert!((best.x * fw as f32 - 18.0).abs() <= 3.0, "{best:?}");
+    assert!((best.y * fh as f32 - 424.0).abs() <= 3.0, "{best:?}");
+    let strict = r.engine.look(&m, 1).unwrap();
+    assert!(!strict.found, "same spot, but under the bar");
+    assert_eq!(strict.score, Some(score));
+    *lock(&r.ocr.0) = "Click Fast! (120)".into();
+    let read = r.engine.look(&m, 2).unwrap();
+    assert!(read.found);
+    assert_eq!(read.text.as_deref(), Some("Click Fast! (120)"));
+    assert!(r.engine.look(&m, 3).is_err(), "a wait can't be tested");
+}

@@ -298,6 +298,12 @@ impl Engine {
         lock(&self.inner.running).keys().cloned().collect()
     }
 
+    /// Step `index` of `m` takes one look at its window now: the editor's "Test" (ADR 0023).
+    pub fn look(&self, m: &Macro, index: usize) -> Result<crate::look::Look> {
+        let shot = self.capture_for(m)?;
+        crate::look::look(&self.inner.backends, m, index, shot.image)
+    }
+
     /// Grabs one frame of the window a macro targets (for "Capture from screen").
     pub fn capture_for(&self, m: &Macro) -> Result<vision::Captured> {
         Ok(self

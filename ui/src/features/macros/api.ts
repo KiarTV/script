@@ -8,6 +8,21 @@ export interface Frozen {
   height: number;
 }
 
+/** A box in fractions of the frame. */
+export type Spot = { x: number; y: number; w: number; h: number };
+
+/** What one test look saw (ADR 0023). */
+export interface Tested {
+  frame: Frozen;
+  area: Spot;
+  /** Pictures: the most similar spot and how similar (0–1), also below the bar. */
+  best: Spot | null;
+  score: number | null;
+  /** Text: what it read. */
+  text: string | null;
+  found: boolean;
+}
+
 /** A box in frozen-frame pixels. */
 export interface PxBox {
   x: number;
@@ -46,6 +61,8 @@ export const api = {
   stopAll: () => invoke<null>("stop_all"),
   previewCode: (m: Macro) => invoke<string>("preview_code", { m }),
   captureWindow: (id: string, delayMs: number) => invoke<Frozen>("capture_window", { id, delayMs }),
+  /** One look by step `index` of `m` (unsaved edits included), ADR 0023. */
+  testLook: (m: Macro, index: number, delayMs: number) => invoke<Tested>("test_look", { m, index, delayMs }),
   saveTemplate: (id: string, name: string, rect: PxBox, round: boolean) =>
     invoke<Macro>("save_template", { id, name, rect, round }),
   uploadTemplate: (id: string, name: string, bytes: number[]) =>
