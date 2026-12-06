@@ -284,6 +284,12 @@ impl script::Host for MacroHost {
         let mut memory = lock(&self.inner.memory);
         let mine = memory.entry(self.m.id.clone()).or_default();
         match value {
+            Some(_) if !mine.contains_key(name) && mine.len() >= script::MEMO_NAMES => {
+                return Err(format!(
+                    "a macro can remember up to {} names",
+                    script::MEMO_NAMES
+                ));
+            }
             Some(v) => mine.insert(name.to_owned(), v),
             None => mine.remove(name),
         };
@@ -292,12 +298,6 @@ impl script::Host for MacroHost {
 
     fn recall(&self, name: &str) -> Option<script::Memo> {
         lock(&self.inner.memory).get(&self.m.id)?.get(name).cloned()
-    }
-
-    fn memo_count(&self) -> usize {
-        lock(&self.inner.memory)
-            .get(&self.m.id)
-            .map_or(0, HashMap::len)
     }
 
     fn at_step(&self, n: u32) {

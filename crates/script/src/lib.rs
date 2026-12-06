@@ -50,8 +50,9 @@ pub enum Memo {
     Bool(bool),
 }
 
-/// Most names one macro can `remember`, and the longest text it keeps.
+/// Most names one macro can `remember`, the longest name, and the longest text it keeps.
 pub const MEMO_NAMES: usize = 100;
+pub const MEMO_NAME: usize = 100;
 pub const MEMO_TEXT: usize = 1000;
 
 /// What a script can do to the outside world. Implemented by the engine.
@@ -82,17 +83,14 @@ pub trait Host: Send + Sync {
     }
     /// The script reached card `n` (from 1) of the macro's steps, for the editor (ADR 0025).
     fn at_step(&self, _n: u32) {}
-    /// Keeps `value` under `name` for this macro's later runs; `None` forgets it. The
-    /// limits (`MEMO_NAMES`, `MEMO_TEXT`) are checked before this is called.
+    /// Keeps `value` under `name` for this macro's later runs; `None` forgets it. Name and
+    /// text length are checked before; the host refuses a new name past `MEMO_NAMES`, in
+    /// the same lock as the insert.
     fn remember(&self, _name: &str, _value: Option<Memo>) -> Result<(), String> {
         Err("remember isn't available here".into())
     }
     fn recall(&self, _name: &str) -> Option<Memo> {
         None
-    }
-    /// How many names this macro remembers now.
-    fn memo_count(&self) -> usize {
-        0
     }
 }
 
@@ -425,9 +423,9 @@ fn register_api(lua: &Lua, g: &Table, host: Arc<dyn Host>, opts: Options) -> mlu
         "remember",
         lua.create_function(move |_, (name, v): (String, Value)| {
             let v = memo_from(v)?;
-            if v.is_some() && h.recall(&name).is_none() && h.memo_count() >= MEMO_NAMES {
+            if name.is_empty() || name.chars().count() > MEMO_NAME {
                 return Err(host_err(format!(
-                    "a macro can remember up to {MEMO_NAMES} names"
+                    "remember: a name is 1 to {MEMO_NAME} characters"
                 )));
             }
             h.remember(&name, v).map_err(host_err)

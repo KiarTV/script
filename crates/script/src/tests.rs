@@ -438,6 +438,9 @@ impl Host for Memory {
     fn remember(&self, name: &str, v: Option<Memo>) -> Result<(), String> {
         let mut m = self.1.lock().unwrap();
         match v {
+            Some(_) if !m.contains_key(name) && m.len() >= MEMO_NAMES => {
+                return Err("full".into());
+            }
             Some(v) => m.insert(name.into(), v),
             None => m.remove(name),
         };
@@ -445,9 +448,6 @@ impl Host for Memory {
     }
     fn recall(&self, name: &str) -> Option<Memo> {
         self.1.lock().unwrap().get(name).cloned()
-    }
-    fn memo_count(&self) -> usize {
-        self.1.lock().unwrap().len()
     }
 }
 
@@ -472,6 +472,8 @@ fn remember_keeps_values_between_runs_within_limits() {
         "remember('t', {})",
         "remember('f', wait)",
         "remember('s', string.rep('x', 1001))",
+        "remember('', 1)",
+        "remember(string.rep('n', 101), 1)",
     ] {
         assert!(run(bad, host.clone(), Options::default()).is_err(), "{bad}");
     }
