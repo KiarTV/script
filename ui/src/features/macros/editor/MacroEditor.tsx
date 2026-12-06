@@ -133,22 +133,28 @@ export function MacroEditor({ saved }: { saved: Macro }) {
   // Everything but a "once" hotkey starts its steps again when they end (ADR 0021).
   const repeats = !(draft.trigger.kind === "hotkey" && draft.trigger.mode === "once");
 
+  const back = (cls: string) => (
+    <button
+      type="button"
+      onClick={() => open(null)}
+      className={`min-h-11 flex-none cursor-pointer items-center gap-2 rounded-[6px] border border-border bg-surface px-2.5 font-ui text-sm font-semibold text-ink ${cls}`}
+    >
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true">
+        <path d="M15 18l-6-6 6-6" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+      All macros
+    </button>
+  );
+
   return (
-    <div className="sheet flex min-w-0 flex-1 flex-wrap items-stretch overflow-y-auto bg-surface">
+    // Under 880px (list 240 + editor 640) the list column goes and the editor keeps the
+    // whole width, with "All macros" in its header.
+    <div className="sheet @container flex min-w-0 flex-1 items-stretch overflow-y-auto bg-surface">
       <aside
         aria-label="All macros"
-        className="box-border flex max-w-[280px] flex-[1_1_240px] flex-col gap-1.5 border-r border-border bg-ground px-3.5 py-5"
+        className="box-border flex max-w-[280px] flex-[1_1_240px] flex-col gap-1.5 border-r border-border bg-ground px-3.5 py-5 @max-[880px]:hidden"
       >
-        <button
-          type="button"
-          onClick={() => open(null)}
-          className="mb-2.5 flex min-h-11 cursor-pointer items-center gap-2 rounded-[6px] border border-border bg-surface px-2.5 font-ui text-sm font-semibold text-ink"
-        >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true">
-            <path d="M15 18l-6-6 6-6" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-          All macros
-        </button>
+        {back("mb-2.5 flex")}
         {macros.map((m) => {
           const current = m.id === saved.id;
           return (
@@ -183,6 +189,8 @@ export function MacroEditor({ saved }: { saved: Macro }) {
         <div className="flex flex-col gap-3">
         <div data-tauri-drag-region className="flex items-start gap-3">
         <div data-tauri-drag-region className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
+          {back("hidden @max-[880px]:flex")}
+          <h1 className="sr-only">{draft.name}</h1>
           <input
             aria-label="Macro name"
             value={draft.name}
@@ -323,7 +331,7 @@ export function MacroEditor({ saved }: { saved: Macro }) {
               </div>
               {repeats && (
                 <div className="mx-[70px] flex flex-col">
-                  <div aria-hidden="true" className="h-[22px] rounded-b-[14px] border-2 border-t-0 border-dashed border-muted" />
+                  <div aria-hidden="true" className="h-[22px] rounded-b-[10px] border-2 border-t-0 border-dashed border-muted" />
                   <span className="-mt-[11px] self-center bg-surface px-2.5 font-mono text-xs">then starts again</span>
                 </div>
               )}

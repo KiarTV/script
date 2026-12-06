@@ -273,9 +273,10 @@ export function KeyboardMap(props: Props) {
             </button>
           </div>
         ))}
-        {/* The key it sits on, in the machine's voice: pink while it runs. */}
+        {/* The key it sits on, in the machine's voice: pink while it runs. A small board has
+            no room for it at a readable 16px; the line, the cap and the list say the key. */}
         <span
-          className={`mt-[0.3em] self-start truncate rounded-[3px] px-[5px] py-[3px] font-pixel text-[8px] leading-none @min-[880px]:text-[16px] ${
+          className={`mt-[0.3em] hidden self-start truncate rounded-[3px] px-[5px] py-[3px] font-pixel text-[16px] leading-none @min-[880px]:block ${
             isLive(g.ms) ? "stay-light live-dot bg-hot text-ink" : on ? "bg-ink text-surface" : "border border-off text-muted"
           }`}
         >

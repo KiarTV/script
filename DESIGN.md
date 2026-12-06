@@ -46,6 +46,11 @@ typography:
     fontSize: "22px"
     fontWeight: 700
     letterSpacing: "-0.01em"
+  macro-name:
+    fontFamily: "Geist Variable, system-ui, sans-serif"
+    fontSize: "30px"
+    fontWeight: 700
+    letterSpacing: "-0.02em"
   section-title:
     fontFamily: "Geist Variable, system-ui, sans-serif"
     fontSize: "17px"
@@ -149,21 +154,22 @@ components:
 <!-- impeccable:design-map -->
 Name: Macro tool
 Colors: primary: ink #0B0B0F; secondary: lens #3355FF; tertiary: highlight #FFE14D; neutral: ground #F1F1F4; error: danger #C4122F; primary: hot #FF2E7E; primary: hot-soft #FFE8F1 (+12 more in the sidecar)
-Fonts: Silkscreen (page-title, pixel-display, pixel-key); Geist Variable (dialog-title, section-title, body, label); Geist Mono Variable (value)
+Fonts: Silkscreen (page-title, pixel-display, pixel-key); Geist Variable (dialog-title, macro-name, section-title, body, label); Geist Mono Variable (value)
 Spacing: control-height 44px, rail-width 216px, page-gutter 32px, section-label 240px, section-gap 28px, dialog-padding 28px
 Radius: keycap 3px, key 4px, control 6px, dialog 10px, pill 9999px
 North Star: "Two Voices"
 Rules:
 - The Live Pink Rule. Hot pink appears only for running, focus, drop targets and the
 - The Mixed-Token Rule. Shadows, washes and hovers are `color-mix()` of a token (ink at 45%,
-- The Whole Pixel Rule. Silkscreen is set only at 8 (drawn keycaps and callout chips on a small board), 16, 32 or 48px, weight 400, no letter
+- The Whole Pixel Rule. Silkscreen is set only at 8 (drawn keycaps only), 16, 32 or 48px, weight 400, no letter
 - The Two Voices Rule. Silkscreen is for what the machine listens for, sends or reads.
 - The Plate Not Shadow Rule. To lift the one current or live thing, reverse it to an ink
 Elevation:
 - Dialog: 0 24px 60px -12px color-mix(in srgb, var(--color-shade) 45%, transparent)
 - Drag ghost: 0 10px 24px -6px color-mix(in srgb, var(--color-shade) 45%, transparent)
 - Switch knob: 0 1px 3px
-- Keycaps: sculpted shading in literal greys on the drawn keyboard only.
+- Keycaps: sculpted shading in literal greys on the drawn keyboard only (`--kb-*` in styles.css, a light and a dark set).
+LED blue: `#2B59FF` is the colour a key pulses on the real keyboard while its macro runs (engine `light.rs`), and the default of a setting (Settings → Keyboard); the board's running-key glow mirrors it. Hardware data, not a theme token: it doesn't change in dark.
 Don't:
 - Don't use hot pink for anything that isn't live, focus or a drop target.
 - Don't use red for "off" or "removed"; errors only (ADR 0013).

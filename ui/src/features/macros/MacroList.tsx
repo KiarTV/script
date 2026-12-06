@@ -232,7 +232,7 @@ export function MacroList() {
           )}
         </section>
 
-        <section aria-label="Keyboard" className="flex min-w-0 flex-1 max-lg:order-first flex-col justify-center gap-6 px-6 py-8">
+        <section aria-label="Keyboard" className="flex min-w-0 flex-1 flex-col justify-center gap-6 px-6 py-8">
           <KeyboardMap
             macros={macros}
             running={running}

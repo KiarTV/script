@@ -12,9 +12,9 @@ export const resetToSteps = (m: Macro): Macro => ({ ...m, code: null, code_manua
 const theme = EditorView.theme(
   {
     // Tokens only (PLAN.md §7): the dark editor is ink with ground-coloured text.
-    "&": { backgroundColor: "var(--color-ink)", color: "var(--color-ground)", fontSize: "14px", borderRadius: "14px", minHeight: "420px" },
+    "&": { backgroundColor: "var(--color-ink)", color: "var(--color-ground)", fontSize: "14px", borderRadius: "10px", minHeight: "420px" },
     ".cm-content": { fontFamily: "var(--font-mono)", caretColor: "var(--color-highlight)", padding: "16px 0" },
-    ".cm-gutters": { backgroundColor: "var(--color-ink)", color: "var(--color-off)", border: "none", borderRadius: "14px 0 0 14px" },
+    ".cm-gutters": { backgroundColor: "var(--color-ink)", color: "var(--color-off)", border: "none", borderRadius: "10px 0 0 10px" },
     ".cm-activeLine, .cm-activeLineGutter": { backgroundColor: "color-mix(in srgb, var(--color-surface) 4%, transparent)" },
     "&.cm-focused .cm-selectionBackground, .cm-selectionBackground": {
       backgroundColor: "color-mix(in srgb, var(--color-highlight) 25%, transparent)",

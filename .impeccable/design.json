@@ -305,7 +305,11 @@
       },
       "dialog-title": {
         "displayName": "Dialog title",
-        "purpose": "Geist 22px bold; dialogs and the editor's macro name."
+        "purpose": "Geist 22px bold; dialog headings."
+      },
+      "macro-name": {
+        "displayName": "Macro name",
+        "purpose": "Geist 30px bold, -0.02em; the editable name at the top of the editor."
       },
       "section-title": {
         "displayName": "Section title",
@@ -459,7 +463,7 @@
       },
       {
         "name": "The Whole Pixel Rule",
-        "body": "Silkscreen is set only at 8 (drawn keycaps and callout chips on a small board), 16, 32 or 48px, weight 400, no letter spacing, font smoothing off (`.font-pixel`). Any other size smears the pixel grid.",
+        "body": "Silkscreen is set only at 8 (drawn keycaps only), 16, 32 or 48px, weight 400, no letter spacing, font smoothing off (`.font-pixel`). Any other size smears the pixel grid.",
         "section": "typography"
       },
       {

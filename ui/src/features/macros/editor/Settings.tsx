@@ -548,7 +548,7 @@ export function Heading({ kind, title }: { kind: StepKind | "hotkey"; title: str
   return (
     <div className="flex items-center gap-2.5">
       <span aria-hidden="true" className="size-3 flex-none border" style={{ background: look.head, borderColor: look.line }} />
-      <h3 className="m-0 font-heading text-xl font-semibold">{title}</h3>
+      <h2 className="m-0 font-heading text-xl font-semibold">{title}</h2>
     </div>
   );
 }

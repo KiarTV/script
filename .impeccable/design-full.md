@@ -44,6 +44,11 @@ typography:
     fontSize: "22px"
     fontWeight: 700
     letterSpacing: "-0.01em"
+  macro-name:
+    fontFamily: "Geist Variable, system-ui, sans-serif"
+    fontSize: "30px"
+    fontWeight: 700
+    letterSpacing: "-0.02em"
   section-title:
     fontFamily: "Geist Variable, system-ui, sans-serif"
     fontSize: "17px"
@@ -198,6 +203,10 @@ A near-monochrome paper-and-ink world with four meaning colours, each owning one
 - **Signal Red** (danger / danger-soft): errors only (ADR 0013), never "off" or "removed".
 - Step colours: watch `step-watch`, find `step-find`, read `step-read`, do `step-do`; check is
   white with a border.
+- **LED blue** (`#2B59FF`): the colour a key pulses on the real keyboard while its macro runs
+  (engine `light.rs`), and the default of a setting (Settings → Keyboard); the board's
+  running-key glow mirrors it. Hardware data, not a theme token: it doesn't change in dark.
+  A G-key running on another bank pulses highlight yellow (ADR 0024).
 
 ### Named Rules
 **The Live Pink Rule.** Hot pink appears only for running, focus, drop targets and the
@@ -239,14 +248,15 @@ the contrast is the identity.
 - **Pixel display** (Silkscreen 400, 32px): the first-start note's heading.
 - **Pixel key** (Silkscreen 400, 16px, line-height 1): key names on the board, in the rail's
   Pause chip, the Stop key on Settings, codes on Account, the rail wordmark.
-- **Dialog title** (Geist 700, 22px, -0.01em): dialog headings and the editor's macro name.
+- **Dialog title** (Geist 700, 22px, -0.01em): dialog headings.
+- **Macro name** (Geist 700, 30px, -0.02em): the editable name at the top of the editor.
 - **Section title** (Geist 700, 17px): Section labels on settings-style pages.
 - **Body** (Geist 400–600, 15px): all UI text, buttons (600), the macro sentence.
 - **Label** (Geist 400, 13px): hints, board sub-lines, rail status.
 - **Value** (Geist Mono 400, 14px): code, typed values, program names, picture names.
 
 ### Named Rules
-**The Whole Pixel Rule.** Silkscreen is set only at 8 (drawn keycaps and callout chips on a small board), 16, 32 or 48px, weight 400, no letter
+**The Whole Pixel Rule.** Silkscreen is set only at 8 (drawn keycaps only), 16, 32 or 48px, weight 400, no letter
 spacing, font smoothing off (`.font-pixel`). Any other size smears the pixel grid.
 
 **The Two Voices Rule.** Silkscreen is for what the machine listens for, sends or reads. Never
@@ -281,7 +291,8 @@ only on things that float or that depict an object.
 - **Drag ghost** (`0 10px 24px -6px color-mix(in srgb, var(--color-shade) 45%, transparent)`):
   the ink label that follows a dragged macro.
 - **Switch knob** (`0 1px 3px` shade 30%): the switch thumb.
-- **Keycaps**: sculpted shading in literal greys on the drawn keyboard only.
+- **Keycaps**: sculpted shading in literal greys on the drawn keyboard only (`--kb-*` in
+  styles.css, a light and a dark set).
 
 ### Named Rules
 **The Plate Not Shadow Rule.** To lift the one current or live thing, reverse it to an ink
@@ -290,8 +301,8 @@ plate (or a white plate on the ink rail). Don't add a shadow or a card.
 ## Shapes
 
 Small, tight corners: 3px for the Pause chip and keycap labels, 4px for key and picture
-chips, 6px for buttons, fields, notes and rail items, 10px for dialogs (and the legacy
-`card`). Full pills only for the switch and editor choice pills. Key chips have a 1.5px ink
+chips, 6px for buttons, fields, notes and rail items, 10px for dialogs, the code box and the
+"starts again" loop line (and the legacy `card`). Full pills only for the switch and editor choice pills. Key chips have a 1.5px ink
 border with a 3px bottom edge, like a keycap. Pixel icons are 8×8 grids drawn at 16px with
 `crispEdges`.
 
