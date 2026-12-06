@@ -1,10 +1,12 @@
 // Full-screen editor from docs/design/macros-studio-mockup.html (open view).
 import { WindowControls } from "../../shell/WindowControls";
-import { useEffect, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { api } from "../api";
 import { useMacros } from "../store";
 import { placeName, sentence, triggerLabel } from "../sentence";
 import { Sentence, Switch } from "../parts";
+import { exitsOf, leadFor, leadOf, leadWords, setLead, type Exit, type Lead } from "./exits";
+import { EXIT_WORD, ExitStrip, exitId, laneRoom, links, Wires, type Pull } from "./Wires";
 import { keyLabel } from "../keyboard";
 import type { HotkeyMode, Macro, Step } from "../types";
 import { ACTIONS, NEW_STEPS, STEP_LOOK, StepSettings, TriggerSettings } from "./Settings";
@@ -34,6 +36,11 @@ export function MacroEditor({ saved }: { saved: Macro }) {
   const [tested, setTested] = useState(false);
   /** The step being dragged by its top bar; the cards reorder live under the pointer. */
   const [dragging, setDragging] = useState<number | null>(null);
+  /** The exit whose strip is open, the wire being pulled from one, and the exit a new step connects to (ADR 0030). */
+  const [exit, setExit] = useState<Exit | null>(null);
+  const [pull, setPull] = useState<Pull | null>(null);
+  const [pending, setPending] = useState<Exit | null>(null);
+  const row = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (tab !== "code" || draft.code_manual) return;
@@ -75,16 +82,106 @@ export function MacroEditor({ saved }: { saved: Macro }) {
     }
   };
 
+  const setLeadAt = (e: Exit, lead: Lead) => setFlow(setCard(flow, e.card, setLead(flow.cards[e.card], e.which, lead)));
+
   const addStep = (step: Step) => {
-    setFlow(addCard(flow, step));
+    let f = addCard(flow, step);
+    // Made from an exit's "New step": that exit goes to it, like n8n's "+".
+    const lead = pending && leadFor(pending, flow.cards.length);
+    if (pending && lead) f = setCard(f, pending.card, setLead(f.cards[pending.card], pending.which, lead));
+    setFlow(f);
     setSel(flow.cards.length);
     setAdding(false);
+    setPending(null);
+    setExit(null);
+  };
+
+  /** Pointer down on an exit: past 5 px it pulls a wire; let go on a card to connect, on Add step to make one. */
+  const pullWire = (e: ReactPointerEvent, ex: Exit) => {
+    const box = row.current;
+    if (e.button !== 0 || !box) return;
+    const start = { x: e.clientX, y: e.clientY };
+    const port = e.currentTarget.getBoundingClientRect();
+    let over: string | null = null;
+    let active = false;
+    const move = (ev: PointerEvent) => {
+      if (!active && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 5) return;
+      active = true;
+      const c = box.getBoundingClientRect();
+      over = document.elementFromPoint(ev.clientX, ev.clientY)?.closest<HTMLElement>("[data-card-box]")?.dataset.cardBox ?? null;
+      setPull({
+        x1: port.left + port.width / 2 - c.left,
+        y1: port.bottom - c.top,
+        x2: ev.clientX - c.left,
+        y2: ev.clientY - c.top,
+        over,
+      });
+    };
+    const end = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+      window.removeEventListener("blur", end);
+      setPull(null);
+      if (!active || over === null) return;
+      if (over === "add") {
+        setPending(ex);
+        setAdding(true);
+        return;
+      }
+      const lead = leadFor(ex, over === "hotkey" ? "hotkey" : Number(over));
+      if (lead) setLeadAt(ex, lead);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+    window.addEventListener("blur", end);
+  };
+
+  const ports = (s: Step, i: number) => {
+    const list = exitsOf(s);
+    if (list.length === 0) return undefined;
+    return (
+      <span className="flex border-t border-border">
+        {list.map((which) => {
+          const ex = { card: i, which };
+          const words = leadWords(leadOf(s, which), flow.cards.length);
+          const open = exit?.card === i && exit.which === which;
+          return (
+            <button
+              key={which}
+              type="button"
+              data-exit={exitId(ex)}
+              onPointerDown={(e) => pullWire(e, ex)}
+              onClick={() => setExit(open ? null : ex)}
+              aria-expanded={open}
+              aria-label={`Exit of step ${i + 2}, ${which === "repeat" ? "goes back" : `if it's ${EXIT_WORD[which]}`}: ${words}`}
+              title="Click to choose, or drag onto a card"
+              className={`flex min-h-10 flex-1 cursor-grab touch-none flex-col items-center justify-center gap-0.5 border-none px-1 font-ui text-[11px] leading-tight ${open ? "bg-ink text-surface" : "bg-surface text-ink hover:bg-chip"}`}
+            >
+              <span className="flex items-center gap-1 font-semibold whitespace-nowrap">
+                <span
+                  aria-hidden="true"
+                  className={`size-2 rounded-full border-[1.5px] border-current ${which === "missing" ? "" : "bg-current"}`}
+                />
+                {EXIT_WORD[which]}
+              </span>
+              <span className={open ? "" : "text-muted"}>{words}</span>
+            </button>
+          );
+        })}
+      </span>
+    );
   };
 
   // Functional: a drag moves several times before the next render.
   const moveStep = (from: number, to: number) => {
-    setDraft((d) => ({ ...d, steps: fromFlow(moveCard(toFlow(d.steps), from, to)) }));
+    setDraft((d) => ({
+      ...d,
+      steps: fromFlow(moveCard(toFlow(d.steps), from, to)),
+    }));
     setStatus(null);
+    setExit(null);
     // The selection follows its step; the ones in between shift by one.
     setSel((s) =>
       s === from ? to : typeof s === "number" && s >= Math.min(from, to) && s <= Math.max(from, to) ? s + (from < to ? -1 : 1) : s,
@@ -130,6 +227,12 @@ export function MacroEditor({ saved }: { saved: Macro }) {
     // Cards are keyed by position, so focus the card's new place.
     setTimeout(() => document.querySelector<HTMLElement>(`[data-card="${to}"] button`)?.focus(), 0);
   };
+
+  const close = () => {
+    setAdding(false);
+    setPending(null);
+  };
+  const wires = links(flow.cards);
 
   // Everything but a "once" hotkey starts its steps again when they end (ADR 0021).
   const repeats = !(draft.trigger.kind === "hotkey" && draft.trigger.mode === "once");
@@ -183,26 +286,22 @@ export function MacroEditor({ saved }: { saved: Macro }) {
         })}
       </aside>
 
-      <section
-        aria-label={`Edit ${draft.name}`}
-        className="box-border flex min-w-0 flex-[999_1_640px] flex-col gap-5 pt-5 pr-8 pb-9 pl-9"
-      >
+      <section aria-label={`Edit ${draft.name}`} className="box-border flex min-w-0 flex-[999_1_640px] flex-col gap-5 pt-5 pr-8 pb-9 pl-9">
         <div className="flex flex-col gap-3">
-        <div data-tauri-drag-region className="flex items-start gap-3">
-        <div data-tauri-drag-region className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
-          {back("hidden @max-[880px]:flex")}
-          <h1 className="sr-only">{draft.name}</h1>
-          <input
-            aria-label="Macro name"
-            value={draft.name}
-            onChange={(e) => update({ name: e.target.value })}
-            className="field-sizing-content min-w-[4ch] rounded-[6px] border-[1.5px] border-transparent bg-transparent px-1 font-heading text-[30px] font-bold tracking-[-0.02em] text-ink hover:border-border focus:border-ink"
-          />
-          <span className="rounded-full bg-chip px-2.5 py-1 text-[13px] text-muted">{triggerLabel(draft)}</span>
-        </div>
-        <WindowControls />
-        </div>
-        {/* Its own row, right edge under the window's ×. */}
+          <div data-tauri-drag-region className="flex items-start gap-3">
+            <div data-tauri-drag-region className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
+              {back("hidden @max-[880px]:flex")}
+              <h1 className="sr-only">{draft.name}</h1>
+              <input
+                aria-label="Macro name"
+                value={draft.name}
+                onChange={(e) => update({ name: e.target.value })}
+                className="field-sizing-content min-w-[4ch] rounded-[6px] border-[1.5px] border-transparent bg-transparent px-1 font-heading text-[30px] font-bold tracking-[-0.02em] text-ink hover:border-border focus:border-ink"
+              />
+            </div>
+            <WindowControls />
+          </div>
+          {/* Its own row, right edge under the window's ×. */}
           <div className="flex flex-wrap items-center justify-end gap-2.5">
             {/* Hotkey macros are on while they sit on a key (ADR 0008); only the rest switch. */}
             {saved.trigger.kind !== "hotkey" && (
@@ -222,7 +321,7 @@ export function MacroEditor({ saved }: { saved: Macro }) {
               type="button"
               onClick={() => (confirmDelete ? void remove(saved.id) : setConfirmDelete(true))}
               onBlur={() => setConfirmDelete(false)}
-              className={outlineBtn}
+              className={`min-h-11 cursor-pointer border-none bg-transparent px-1 font-ui text-sm font-semibold underline underline-offset-4 ${confirmDelete ? "text-danger" : "text-muted hover:text-ink"}`}
             >
               {confirmDelete ? "Click again to delete" : "Delete"}
             </button>
@@ -251,7 +350,15 @@ export function MacroEditor({ saved }: { saved: Macro }) {
           <div className="flex flex-col gap-3">
             <ManualBanner onReset={() => update(resetToSteps(draft))} />
             <div className="flex">
-              <StepCard num={1} kind="luau" title="Edited by hand" detail="Open the Code tab to change it." selected onPick={() => setTab("code")} />
+              <StepCard
+                box="manual"
+                num={1}
+                kind="luau"
+                title="Edited by hand"
+                detail="Open the Code tab to change it."
+                selected
+                onPick={() => setTab("code")}
+              />
             </div>
           </div>
         )}
@@ -259,12 +366,24 @@ export function MacroEditor({ saved }: { saved: Macro }) {
         {tab === "steps" && !draft.code_manual && (
           <div className="flex flex-col gap-5">
             <div className="flex flex-col">
-              <div className={`flex flex-wrap items-stretch gap-y-4 ${dragging === null ? "" : "cursor-grabbing select-none"}`}>
+              <div
+                ref={row}
+                style={{
+                  rowGap: 16 + laneRoom(wires.length),
+                  paddingBottom: laneRoom(wires.length),
+                }}
+                className={`relative flex flex-wrap items-stretch ${dragging === null && pull === null ? "" : "cursor-grabbing select-none"}`}
+              >
+                <Wires row={row} list={wires} pull={pull} mine={typeof sel === "number" ? sel : null} />
                 <StepCard
+                  box="hotkey"
+                  drop={pull?.over === "hotkey"}
                   num={1}
                   kind="hotkey"
                   title="Hotkey"
-                  detail={draft.trigger.kind === "hotkey" ? `${modeWord(draft.trigger.mode)} · ${keyLabel(draft.trigger.keys)}` : "Always on"}
+                  detail={
+                    draft.trigger.kind === "hotkey" ? `${modeWord(draft.trigger.mode)} · ${keyLabel(draft.trigger.keys)}` : "Always on"
+                  }
                   selected={sel === "trigger"}
                   onPick={() => setSel("trigger")}
                 />
@@ -277,6 +396,9 @@ export function MacroEditor({ saved }: { saved: Macro }) {
                       onChange={(ms) => setFlow(setGap(flow, i, ms))}
                     />
                     <StepCard
+                      box={String(i)}
+                      drop={pull?.over === String(i)}
+                      ports={ports(s, i)}
                       num={i + 2}
                       kind={s.kind}
                       title={cardTitle(s)}
@@ -297,15 +419,16 @@ export function MacroEditor({ saved }: { saved: Macro }) {
                   onChange={(ms) => setFlow(setGap(flow, flow.cards.length, ms))}
                 />
                 <div
+                  data-card-box="add"
                   className="relative flex"
-                  onKeyDown={(e) => e.key === "Escape" && setAdding(false)}
-                  onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setAdding(false)}
+                  onKeyDown={(e) => e.key === "Escape" && close()}
+                  onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && close()}
                 >
                   <button
                     type="button"
-                    onClick={() => setAdding((a) => !a)}
+                    onClick={() => (adding ? close() : setAdding(true))}
                     aria-expanded={adding}
-                    className="min-h-[120px] w-24 cursor-pointer rounded-[6px] border-2 border-dashed border-off bg-transparent font-ui text-sm font-semibold text-muted"
+                    className={`min-h-[120px] w-24 cursor-pointer rounded-[6px] border-2 border-dashed bg-transparent font-ui text-sm font-semibold text-muted ${pull?.over === "add" ? "border-hot" : "border-off"}`}
                   >
                     Add step
                   </button>
@@ -315,6 +438,11 @@ export function MacroEditor({ saved }: { saved: Macro }) {
                       aria-label="Step types"
                       className="absolute top-full left-0 z-10 mt-2 flex w-52 flex-col gap-1 rounded-[6px] border border-border bg-surface p-2 shadow-[0_8px_24px_color-mix(in_srgb,var(--color-shade)_15%,transparent)]"
                     >
+                      {pending && (
+                        <span className="px-2 pt-1 text-xs text-muted">
+                          Step {pending.card + 2}, {pending.which === "repeat" ? "back" : `if it's ${EXIT_WORD[pending.which]}`}, goes to it
+                        </span>
+                      )}
                       {/* Waits live on the lines between cards, not in this menu. */}
                       {NEW_STEPS.filter((n) => n.kind !== "wait").map((n) => (
                         <button
@@ -323,7 +451,13 @@ export function MacroEditor({ saved }: { saved: Macro }) {
                           onClick={() => addStep(n.make())}
                           className="flex min-h-11 cursor-pointer items-center gap-2 rounded-[6px] border-none bg-transparent px-2 text-left font-ui text-sm text-ink hover:bg-chip"
                         >
-                          <span className="size-3 rounded-sm border" style={{ background: STEP_LOOK[n.kind].head, borderColor: STEP_LOOK[n.kind].line }} />
+                          <span
+                            className="size-3 rounded-sm border"
+                            style={{
+                              background: STEP_LOOK[n.kind].head,
+                              borderColor: STEP_LOOK[n.kind].line,
+                            }}
+                          />
                           {n.label}
                         </button>
                       ))}
@@ -338,6 +472,20 @@ export function MacroEditor({ saved }: { saved: Macro }) {
                 </div>
               )}
             </div>
+
+            {exit && flow.cards[exit.card] && (
+              <ExitStrip
+                exit={exit}
+                step={flow.cards[exit.card]}
+                names={flow.cards.map((c, j) => `${j + 2} · ${cardTitle(c)}`)}
+                onLead={(lead) => setLeadAt(exit, lead)}
+                onNew={() => {
+                  setPending(exit);
+                  setAdding(true);
+                }}
+                onClose={() => setExit(null)}
+              />
+            )}
 
             <div className="flex flex-col gap-[18px] border-t border-ink pt-6">
               {sel === "trigger" ? (
@@ -354,6 +502,7 @@ export function MacroEditor({ saved }: { saved: Macro }) {
                   onRemove={() => {
                     setFlow(removeCard(flow, sel));
                     setSel("trigger");
+                    setExit(null);
                   }}
                 />
               ) : null}
@@ -443,9 +592,9 @@ function cardTitle(s: Step): string {
     case "watch_area":
       return "Watch an area";
     case "find_image":
-      return s.if_found === "go_to" ? "If a picture shows" : s.keep_looking ? "Wait for a picture" : "Find a picture";
+      return s.keep_looking ? "Wait for a picture" : "Find a picture";
     case "read_text":
-      return s.if_found === "go_to" ? "If text shows" : s.keep_looking ? "Wait for text" : "Read text";
+      return s.keep_looking ? "Wait for text" : "Read text";
     case "wait":
       return "Wait";
     case "click":
@@ -472,23 +621,24 @@ function doDetail(s: Extract<Step, { kind: "do" }>): string {
   }
 }
 
-const CLICK_PLACE = { mouse: "wherever the mouse is", picture: "the found picture", spot: "a set spot" } as const;
+const CLICK_PLACE = {
+  mouse: "wherever the mouse is",
+  picture: "the found picture",
+  spot: "a set spot",
+} as const;
 
 function clickDetail(s: Extract<Step, { kind: "click" }>): string {
   return [CLICK_PLACE[s.at], s.hold_ms > 0 ? `${s.hold_ms} ms` : "", s.times > 1 ? `${s.times}×` : ""].filter(Boolean).join(" · ");
 }
-
-/** "→ step 4" when a find/read step jumps if it's there (card numbers count the hotkey as 1). */
-const jumpNote = (s: { if_found?: string; found_go_to?: number }) => (s.if_found === "go_to" ? ` → step ${(s.found_go_to ?? 0) + 2}` : "");
 
 function cardDetail(s: Step): string {
   switch (s.kind) {
     case "watch_area":
       return placeName(s.area);
     case "find_image":
-      return `${s.template || "no picture yet"} · ${Math.round(s.similarity * 100)}%${jumpNote(s)}`;
+      return `${s.template || "no picture yet"} · ${Math.round(s.similarity * 100)}%`;
     case "read_text":
-      return `“${s.look_for}” · ${s.match}${jumpNote(s)}`;
+      return `“${s.look_for}” · ${s.match}`;
     case "wait":
       return `${s.ms} ms`;
     case "click":
@@ -498,7 +648,7 @@ function cardDetail(s: Step): string {
     case "luau":
       return `${s.code.split("\n").length} lines`;
     case "repeat":
-      return `from step ${s.go_to + 2} · ${s.times}× in all`;
+      return `${s.times}× in all`;
     default:
       return "";
   }
@@ -533,6 +683,12 @@ function Gap({ running, ms, label, onChange }: { running: boolean; ms: number; l
 }
 
 function StepCard(props: {
+  /** What the box is for wires and drops: a card number, "hotkey" or "manual". */
+  box: string;
+  /** An exit's wire is over this card. */
+  drop?: boolean;
+  /** Its exits, under the card (ADR 0030). */
+  ports?: ReactNode;
   num: number;
   kind: keyof typeof STEP_LOOK;
   title: string;
@@ -547,28 +703,39 @@ function StepCard(props: {
   active?: boolean;
 }) {
   const look = STEP_LOOK[props.kind];
+  const edge = props.drop || props.active ? "border-hot" : props.selected ? "border-ink" : "border-border hover:border-ink";
   return (
-    <button
-      type="button"
-      onClick={props.onPick}
-      onKeyDown={props.onKeyDown}
-      aria-pressed={props.selected}
-      aria-keyshortcuts={props.onKeyDown ? "Alt+ArrowLeft Alt+ArrowRight" : undefined}
-      aria-label={`Step ${props.num}: ${props.title}${props.active ? " (running)" : ""}`}
-      aria-current={props.active ? "step" : undefined}
-      className={`flex flex-[0_0_142px] cursor-pointer flex-col overflow-hidden rounded-[6px] border-2 bg-surface p-0 text-left font-ui text-ink ${props.active ? "live-dot" : ""} ${props.selected ? "border-[3px]" : ""} ${props.active ? "border-hot" : props.selected ? "border-ink" : "border-border hover:border-ink"} ${props.lifted ? "relative z-10 -translate-y-1 shadow-[0_10px_24px_-6px_color-mix(in_srgb,var(--color-shade)_45%,transparent)]" : ""}`}
+    <div
+      data-card-box={props.box}
+      className={`flex flex-[0_0_142px] flex-col overflow-hidden rounded-[6px] border-2 bg-surface ${props.selected ? "border-[3px]" : ""} ${edge} ${props.active ? "live-dot" : ""} ${props.lifted ? "relative z-10 -translate-y-1 shadow-[0_10px_24px_-6px_color-mix(in_srgb,var(--color-shade)_45%,transparent)]" : ""}`}
     >
-      <span
-        onPointerDown={props.onGrab}
-        className={`box-border w-full border-b px-2.5 py-1.5 text-sm leading-tight font-semibold ${props.onGrab ? "cursor-grab touch-none" : ""}`}
-        style={{ background: look.head, color: look.ink, borderColor: look.line }}
+      <button
+        type="button"
+        onClick={props.onPick}
+        onKeyDown={props.onKeyDown}
+        aria-pressed={props.selected}
+        aria-keyshortcuts={props.onKeyDown ? "Alt+ArrowLeft Alt+ArrowRight" : undefined}
+        aria-label={`Step ${props.num}: ${props.title}${props.active ? " (running)" : ""}`}
+        aria-current={props.active ? "step" : undefined}
+        className="flex flex-1 cursor-pointer flex-col border-none bg-surface p-0 text-left font-ui text-ink"
       >
-        {props.title}
-      </span>
-      <span className="box-border flex w-full flex-col gap-2 p-2.5">
-        <span className="text-xs leading-snug break-words text-muted">{props.detail}</span>
-        {props.active && <span className="text-xs font-semibold text-hot-ink">Running</span>}
-      </span>
-    </button>
+        <span
+          onPointerDown={props.onGrab}
+          className={`box-border w-full border-b px-2.5 py-1.5 text-sm leading-tight font-semibold ${props.onGrab ? "cursor-grab touch-none" : ""}`}
+          style={{
+            background: look.head,
+            color: look.ink,
+            borderColor: look.line,
+          }}
+        >
+          {props.title}
+        </span>
+        <span className="box-border flex w-full flex-col gap-2 p-2.5">
+          <span className="text-xs leading-snug break-words text-muted">{props.detail}</span>
+          {props.active && <span className="text-xs font-semibold text-hot-ink">Running</span>}
+        </span>
+      </button>
+      {props.ports}
+    </div>
   );
 }

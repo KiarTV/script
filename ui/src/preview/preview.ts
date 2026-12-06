@@ -214,3 +214,6 @@ if (!params.has("card")) setInterval(() => (card++, walk()), 1200);
 // ?pick=N clicks card N (from 0) once the editor is up, to screenshot its settings.
 const pick = params.get("pick");
 if (pick) setTimeout(() => document.querySelector<HTMLElement>(`[data-card="${pick}"] button`)?.click(), 1500);
+// ?exit=2-missing opens that exit's strip (for screenshots).
+const exitParam = params.get("exit");
+if (exitParam) setTimeout(() => document.querySelector<HTMLElement>(`[data-exit="${exitParam}"]`)?.click(), 1700);

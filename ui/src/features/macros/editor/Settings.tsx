@@ -2,8 +2,8 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { placeName } from "../sentence";
-import { Pill, Pills } from "../parts";
-import type { Action, ActionName, Area, ClickAt, ClickStep, DoStep, HotkeyMode, IfMissing, Macro, Preset, Step, StepKind } from "../types";
+import { Seg } from "../parts";
+import type { Action, ActionName, Area, ClickAt, ClickStep, DoStep, HotkeyMode, Macro, Preset, Step, StepKind } from "../types";
 import { CaptureModal } from "./CaptureModal";
 import { useBoardPrefs } from "../boardPrefs";
 import { LookTest } from "./LookTest";
@@ -14,53 +14,119 @@ const ink = "var(--color-ink)";
 const white = "var(--color-surface)";
 export const STEP_LOOK: Record<StepKind | "hotkey", { label: string; head: string; ink: string; line: string }> = {
   hotkey: { label: "HOTKEY", head: ink, ink: white, line: ink },
-  watch_area: { label: "WATCH AREA", head: "var(--color-step-watch)", ink, line: "var(--color-off)" },
-  find_image: { label: "FIND PICTURE", head: "var(--color-step-find)", ink: white, line: "var(--color-step-find)" },
+  watch_area: {
+    label: "WATCH AREA",
+    head: "var(--color-step-watch)",
+    ink,
+    line: "var(--color-off)",
+  },
+  find_image: {
+    label: "FIND PICTURE",
+    head: "var(--color-step-find)",
+    ink: white,
+    line: "var(--color-step-find)",
+  },
   // The yellow head needs a darker edge to show on white.
   // Yellow is the same in both themes, so its text is always light-theme ink.
-  read_text: { label: "READ TEXT", head: "var(--color-step-read)", ink: "var(--color-shade)", line: "color-mix(in srgb, var(--color-step-read) 80%, var(--color-ink))" },
+  read_text: {
+    label: "READ TEXT",
+    head: "var(--color-step-read)",
+    ink: "var(--color-shade)",
+    line: "color-mix(in srgb, var(--color-step-read) 80%, var(--color-ink))",
+  },
   // Click and Do both act on the game, so they share the "act" colour; the title tells them apart.
-  click: { label: "CLICK", head: "var(--color-step-do)", ink: white, line: "var(--color-step-do)" },
-  do: { label: "DO", head: "var(--color-step-do)", ink: white, line: "var(--color-step-do)" },
+  click: {
+    label: "CLICK",
+    head: "var(--color-step-do)",
+    ink: white,
+    line: "var(--color-step-do)",
+  },
+  do: {
+    label: "DO",
+    head: "var(--color-step-do)",
+    ink: white,
+    line: "var(--color-step-do)",
+  },
   wait: { label: "WAIT", head: white, ink, line: "var(--color-border)" },
   luau: { label: "CODE", head: ink, ink: white, line: ink },
   // Flow, not an action: plain like a wait, with an ink edge so it stands out from one.
   repeat: { label: "REPEAT", head: white, ink, line: ink },
-  unsupported: { label: "UNKNOWN", head: white, ink, line: "var(--color-border)" },
+  unsupported: {
+    label: "UNKNOWN",
+    head: white,
+    ink,
+    line: "var(--color-border)",
+  },
 };
 
 export const NEW_STEPS: { kind: StepKind; label: string; make: () => Step }[] = [
-  { kind: "watch_area", label: "Watch an area", make: () => ({ kind: "watch_area", area: "whole_screen" }) },
+  {
+    kind: "watch_area",
+    label: "Watch an area",
+    make: () => ({ kind: "watch_area", area: "whole_screen" }),
+  },
   {
     kind: "find_image",
     label: "Find a picture",
-    make: () => ({ kind: "find_image", template: "", similarity: 0.85, area: null, keep_looking: false, if_missing: "restart", if_found: "continue" }),
+    make: () => ({
+      kind: "find_image",
+      template: "",
+      similarity: 0.85,
+      area: null,
+      keep_looking: false,
+      if_missing: "restart",
+      if_found: "continue",
+    }),
   },
   {
     kind: "read_text",
     label: "Read text",
-    make: () => ({ kind: "read_text", area: null, look_for: "", match: "contains", keep_looking: false, if_missing: "restart", if_found: "continue" }),
-  },
-  // "If … then" (ADR 0026): a look-once step that jumps when it's there and carries on when not.
-  {
-    kind: "find_image",
-    label: "If a picture shows…",
-    make: () => ({ kind: "find_image", template: "", similarity: 0.85, area: null, keep_looking: false, if_missing: "continue", if_found: "go_to", found_go_to: 0 }),
-  },
-  {
-    kind: "read_text",
-    label: "If text shows…",
-    make: () => ({ kind: "read_text", area: null, look_for: "", match: "contains", keep_looking: false, if_missing: "continue", if_found: "go_to", found_go_to: 0 }),
+    make: () => ({
+      kind: "read_text",
+      area: null,
+      look_for: "",
+      match: "contains",
+      keep_looking: false,
+      if_missing: "restart",
+      if_found: "continue",
+    }),
   },
   {
     kind: "click",
     label: "Click",
-    make: () => ({ kind: "click", at: "mouse", x: 0.5, y: 0.5, button: "left", hold_ms: 0, times: 1, gap_ms: 0 }),
+    make: () => ({
+      kind: "click",
+      at: "mouse",
+      x: 0.5,
+      y: 0.5,
+      button: "left",
+      hold_ms: 0,
+      times: 1,
+      gap_ms: 0,
+    }),
   },
-  { kind: "do", label: "Press, type or run", make: () => ({ kind: "do", action: "press_key", key: "E", times: 1, gap_ms: 0 }) },
-  { kind: "repeat", label: "Repeat", make: () => ({ kind: "repeat", go_to: 0, times: 2 }) },
+  {
+    kind: "do",
+    label: "Press, type or run",
+    make: () => ({
+      kind: "do",
+      action: "press_key",
+      key: "E",
+      times: 1,
+      gap_ms: 0,
+    }),
+  },
+  {
+    kind: "repeat",
+    label: "Repeat",
+    make: () => ({ kind: "repeat", go_to: 0, times: 2 }),
+  },
   { kind: "wait", label: "Wait", make: () => ({ kind: "wait", ms: 500 }) },
-  { kind: "luau", label: "Code", make: () => ({ kind: "luau", code: "-- your Lua here\n" }) },
+  {
+    kind: "luau",
+    label: "Code",
+    make: () => ({ kind: "luau", code: "-- your Lua here\n" }),
+  },
 ];
 
 export const ACTIONS: { name: ActionName; label: string }[] = [
@@ -81,27 +147,6 @@ const DEFAULTS: Record<ActionName, Action> = {
   run_macro: { action: "run_macro", name: "" },
 };
 
-const PRESETS: { value: Preset; label: string }[] = [
-  { value: "middle", label: "Middle" },
-  { value: "top_left", label: "Top left" },
-  { value: "top_right", label: "Top right" },
-  { value: "bottom_right", label: "Bottom right" },
-  { value: "whole_screen", label: "Whole window" },
-];
-
-const IF_MISSING: { value: IfMissing; label: string }[] = [
-  { value: "restart", label: "Start over" },
-  { value: "stop", label: "Stop the macro" },
-  { value: "continue", label: "Carry on" },
-];
-const IF_FOUND: { value: IfMissing; label: string }[] = [
-  { value: "continue", label: "Carry on" },
-  { value: "stop", label: "Stop the macro" },
-  { value: "restart", label: "Start over" },
-];
-const GO_TO = { value: "go_to" as const, label: "Go to a step" };
-
-
 const num = (v: string, fallback = 0) => {
   const n = Number.parseInt(v, 10);
   return Number.isFinite(n) && n >= 0 ? n : fallback;
@@ -120,7 +165,7 @@ export function TriggerSettings({ draft, update }: { draft: Macro; update: (p: P
               <TextInput label="Hotkey" value={t.keys} placeholder="Ctrl+Alt+C" onChange={(keys) => update({ trigger: { ...t, keys } })} />
             </Field>
             <Field label="Mode">
-              <Pills<HotkeyMode>
+              <Seg<HotkeyMode>
                 value={t.mode}
                 options={[
                   { value: "toggle", label: "Toggle" },
@@ -129,11 +174,11 @@ export function TriggerSettings({ draft, update }: { draft: Macro; update: (p: P
                 ]}
                 onPick={(mode) => update({ trigger: { ...t, mode } })}
               />
-              <p className="m-0 text-[13px] leading-snug text-muted">
+              <Hint>
                 {t.mode === "once"
                   ? "Runs the steps once per press."
                   : "Starts the steps again each time they end. For a pause, put a wait on the line after the last step."}
-              </p>
+              </Hint>
             </Field>
           </>
         )}
@@ -142,7 +187,11 @@ export function TriggerSettings({ draft, update }: { draft: Macro; update: (p: P
             label="Only in window"
             value={draft.window?.value ?? ""}
             placeholder="RobloxPlayerBeta.exe"
-            onChange={(v) => update({ window: v.trim() ? { match: "process", value: v.trim() } : null })}
+            onChange={(v) =>
+              update({
+                window: v.trim() ? { match: "process", value: v.trim() } : null,
+              })
+            }
           />
         </Field>
         <Field label="Key colour while it runs">
@@ -160,10 +209,9 @@ export function TriggerSettings({ draft, update }: { draft: Macro; update: (p: P
               </button>
             )}
           </div>
-          <p className="m-0 text-[13px] leading-snug text-muted">
-            Its key pulses in this colour on your keyboard. The default is in Settings. A G-key running on another M bank
-            pulses yellow.
-          </p>
+          <Hint>
+            Its key pulses in this colour on your keyboard. The default is in Settings. A G-key running on another M bank pulses yellow.
+          </Hint>
         </Field>
       </Grid>
     </>
@@ -189,7 +237,21 @@ export function StepSettings(props: StepProps) {
   const title = NEW_STEPS.find((n) => n.kind === step.kind)?.label ?? "Step";
   return (
     <>
-      <Heading kind={step.kind} title={`Step ${props.num} · ${title}`} />
+      <Heading kind={step.kind} title={`Step ${props.num} · ${title}`}>
+        {/* Only this card becomes code; the rest stay steps (ADR 0029). Jumps need the loop around them. */}
+        {step.kind !== "luau" && step.kind !== "unsupported" && !jumps(step) && (
+          <button
+            type="button"
+            onClick={() => void api.stepCode(step).then((code) => props.onChange({ kind: "luau", code }))}
+            className={linkBtn}
+          >
+            Turn into code
+          </button>
+        )}
+        <button type="button" onClick={props.onRemove} className={linkBtn}>
+          Remove step
+        </button>
+      </Heading>
       {step.kind === "watch_area" && (
         <Grid>
           <Field label="Area">
@@ -205,10 +267,15 @@ export function StepSettings(props: StepProps) {
               <AreaPicker area={step.area} draft={props.draft} allowWatched onPick={(area) => props.onChange({ ...step, area })} />
             </Field>
             <Field label="Look for">
-              <TextInput label="Look for" value={step.look_for} placeholder="Caught!" onChange={(look_for) => props.onChange({ ...step, look_for })} />
+              <TextInput
+                label="Look for"
+                value={step.look_for}
+                placeholder="Caught!"
+                onChange={(look_for) => props.onChange({ ...step, look_for })}
+              />
             </Field>
             <Field label="Match">
-              <Pills
+              <Seg
                 value={step.match}
                 options={[
                   { value: "contains", label: "Contains" },
@@ -217,7 +284,7 @@ export function StepSettings(props: StepProps) {
                 onPick={(match) => props.onChange({ ...step, match })}
               />
             </Field>
-            <MissingFields step={step} cards={props.cards} self={props.self} onChange={(p) => props.onChange({ ...step, ...p })} />
+            <LookFields step={step} onChange={(p) => props.onChange({ ...step, ...p })} />
           </Grid>
           <LookTest draft={props.draft} step={step} />
         </>
@@ -233,23 +300,18 @@ export function StepSettings(props: StepProps) {
       {step.kind === "do" && <DoSettings {...props} step={step} />}
       {step.kind === "luau" && (
         <Field label="Lua code (runs in the sandbox, like the Code tab)">
-          <CodeEditor label="Lua code" value={step.code} errorLine={null} minHeight="200px" onChange={(code) => props.onChange({ ...step, code })} />
+          <CodeEditor
+            label="Lua code"
+            value={step.code}
+            errorLine={null}
+            minHeight="200px"
+            onChange={(code) => props.onChange({ ...step, code })}
+          />
           <span className="text-[13px] text-muted">Start typing for the functions you can use; rest the pointer on one for help.</span>
         </Field>
       )}
       {step.kind === "repeat" && <RepeatSettings {...props} step={step} />}
       {step.kind === "unsupported" && <p className="m-0 text-sm text-muted">This step needs a newer version of Macro tool.</p>}
-      <div className="flex flex-wrap gap-2.5">
-        <button type="button" onClick={props.onRemove} className={smallBtn}>
-          Remove step
-        </button>
-        {/* Only this card becomes code; the rest stay steps (ADR 0029). Jumps need the loop around them. */}
-        {step.kind !== "luau" && step.kind !== "unsupported" && !jumps(step) && (
-          <button type="button" onClick={() => void api.stepCode(step).then((code) => props.onChange({ kind: "luau", code }))} className={smallBtn}>
-            Turn into code
-          </button>
-        )}
-      </div>
     </>
   );
 }
@@ -279,7 +341,10 @@ function FindImageSettings(props: StepProps & { step: Extract<Step, { kind: "fin
       const bytes = Array.from(new Uint8Array(await file.arrayBuffer()));
       const m = await api.uploadTemplate(draft.id, file.name, bytes);
       props.onMacro(m);
-      props.onChange({ ...step, template: file.name.endsWith(".png") ? file.name : `${file.name}.png` });
+      props.onChange({
+        ...step,
+        template: file.name.endsWith(".png") ? file.name : `${file.name}.png`,
+      });
     } catch (e) {
       setError(String(e));
     }
@@ -289,7 +354,11 @@ function FindImageSettings(props: StepProps & { step: Extract<Step, { kind: "fin
     <>
       <div className="flex flex-wrap items-center gap-3.5">
         {thumbUrl ? (
-          <img src={thumbUrl} alt={step.template} className="max-h-16 max-w-40 rounded-[6px] border border-border bg-ground object-contain" />
+          <img
+            src={thumbUrl}
+            alt={step.template}
+            className="max-h-16 max-w-40 rounded-[6px] border border-border bg-ground object-contain"
+          />
         ) : (
           <span className="flex size-16 items-center justify-center rounded-[6px] bg-chip text-xs text-muted">No picture</span>
         )}
@@ -328,7 +397,12 @@ function FindImageSettings(props: StepProps & { step: Extract<Step, { kind: "fin
               max={100}
               aria-label="How similar it has to be"
               value={Math.round(step.similarity * 100)}
-              onChange={(e) => props.onChange({ ...step, similarity: Number(e.target.value) / 100 })}
+              onChange={(e) =>
+                props.onChange({
+                  ...step,
+                  similarity: Number(e.target.value) / 100,
+                })
+              }
               className="flex-1 accent-lens"
             />
             <span className="min-w-11 font-mono text-sm">{Math.round(step.similarity * 100)}%</span>
@@ -337,7 +411,7 @@ function FindImageSettings(props: StepProps & { step: Extract<Step, { kind: "fin
         <Field label="Area (empty = the watched area)">
           <AreaPicker area={step.area} draft={draft} allowWatched onPick={(area) => props.onChange({ ...step, area })} />
         </Field>
-        <MissingFields step={step} cards={props.cards} self={props.self} onChange={(p) => props.onChange({ ...step, ...p })} />
+        <LookFields step={step} onChange={(p) => props.onChange({ ...step, ...p })} />
       </Grid>
       <LookTest draft={props.draft} step={step} onSimilarity={(similarity) => props.onChange({ ...step, similarity })} />
       {capturing && (
@@ -364,12 +438,8 @@ function ClickSettings(props: StepProps & { step: ClickStep }) {
   return (
     <Grid>
       <Field label="Where">
-        <Pills<ClickAt> value={step.at} options={CLICK_AT} onPick={(at) => set({ at })} />
-        {step.at === "picture" && (
-          <p className="m-0 text-[13px] leading-snug text-muted">
-            The middle of the picture an earlier Find step found. If it found nothing, there's no click.
-          </p>
-        )}
+        <Seg<ClickAt> value={step.at} options={CLICK_AT} onPick={(at) => set({ at })} />
+        {step.at === "picture" && <Hint>The middle of the picture an earlier Find step found. If it found nothing, there's no click.</Hint>}
         {step.at === "spot" && (
           <div className="flex flex-wrap items-center gap-3">
             <span className="font-mono text-sm">
@@ -391,7 +461,7 @@ function ClickSettings(props: StepProps & { step: ClickStep }) {
         )}
       </Field>
       <Field label="Button">
-        <Pills<"left" | "right">
+        <Seg<"left" | "right">
           value={step.button}
           options={[
             { value: "left", label: "Left" },
@@ -401,7 +471,7 @@ function ClickSettings(props: StepProps & { step: ClickStep }) {
         />
       </Field>
       <Field label="Press">
-        <Pills<"click" | "hold">
+        <Seg<"click" | "hold">
           value={held ? "hold" : "click"}
           options={[
             { value: "click", label: "Quick click" },
@@ -429,11 +499,17 @@ function ClickSettings(props: StepProps & { step: ClickStep }) {
 
 function DoSettings(props: StepProps & { step: DoStep }) {
   const { step } = props;
-  const set = (a: Action) => props.onChange({ kind: "do", times: step.times, gap_ms: step.gap_ms, ...a } as DoStep);
+  const set = (a: Action) =>
+    props.onChange({
+      kind: "do",
+      times: step.times,
+      gap_ms: step.gap_ms,
+      ...a,
+    } as DoStep);
   return (
     <Grid>
       <Field label="Action">
-        <Pills<ActionName>
+        <Seg<ActionName>
           value={step.action}
           options={ACTIONS.map((a) => ({ value: a.name, label: a.label }))}
           onPick={(name) => set(DEFAULTS[name])}
@@ -450,23 +526,35 @@ function DoSettings(props: StepProps & { step: DoStep }) {
             <TextInput
               label="Text"
               value={step.text}
-              onChange={(text) => set({ action: "type_text", text, as_text: step.as_text ?? false })}
+              onChange={(text) =>
+                set({
+                  action: "type_text",
+                  text,
+                  as_text: step.as_text ?? false,
+                })
+              }
             />
           </Field>
           <Field label="Send it as">
-            <Pills<"keys" | "text">
+            <Seg<"keys" | "text">
               value={step.as_text ? "text" : "keys"}
               options={[
                 { value: "keys", label: "Key presses" },
                 { value: "text", label: "Text" },
               ]}
-              onPick={(how) => set({ action: "type_text", text: step.text, as_text: how === "text" })}
+              onPick={(how) =>
+                set({
+                  action: "type_text",
+                  text: step.text,
+                  as_text: how === "text",
+                })
+              }
             />
-            <p className="m-0 text-[13px] leading-snug text-muted">
+            <Hint>
               {step.as_text
                 ? "Types any character, emoji too. Games that read keys directly, like ARK, can misread it."
                 : "Presses the real keys, like your fingers. Works in games; click into the text field first."}
-            </p>
+            </Hint>
           </Field>
         </>
       )}
@@ -495,92 +583,113 @@ function RepeatSettings(props: StepProps & { step: Extract<Step, { kind: "repeat
   return (
     <Grid>
       <Field label="Repeat from">
-        <Pills value={String(from)} options={earlier} onPick={(v) => props.onChange({ ...step, go_to: Number(v) })} />
+        <Seg value={String(from)} options={earlier} onPick={(v) => props.onChange({ ...step, go_to: Number(v) })} />
       </Field>
       <Field label="Times in all">
-        <TextInput label="Times in all" value={String(step.times)} onChange={(v) => props.onChange({ ...step, times: Math.max(1, num(v, 1)) })} />
-        <p className="m-0 text-[13px] leading-snug text-muted">
-          {from + 2 === self + 1 ? `Runs step ${self + 1}` : `Runs steps ${from + 2} to ${self + 1}`}, {step.times} times in all, then carries on.
-        </p>
+        <TextInput
+          label="Times in all"
+          value={String(step.times)}
+          onChange={(v) => props.onChange({ ...step, times: Math.max(1, num(v, 1)) })}
+        />
+        <Hint>
+          {from + 2 === self + 1 ? `Runs step ${self + 1}` : `Runs steps ${from + 2} to ${self + 1}`}, {step.times} times in all, then
+          carries on.
+        </Hint>
       </Field>
     </Grid>
   );
 }
 
-type Missing = { keep_looking: boolean; give_up_ms?: number; if_missing: IfMissing; go_to?: number; if_found?: IfMissing; found_go_to?: number };
+type Looking = { keep_looking: boolean; give_up_ms?: number };
 
-function MissingFields(props: { step: Missing; cards: string[]; self: number; onChange: (p: Partial<Missing>) => void }) {
-  const { step, cards, self } = props;
+/** How it looks. What happens next is on the card's exits (ADR 0030). */
+function LookFields(props: { step: Looking; onChange: (p: Partial<Looking>) => void }) {
+  const { step } = props;
   const giveUp = step.give_up_ms ?? 0;
-  const found = step.if_found ?? "continue";
-  // "Go to" needs another card to go to.
-  const others = cards.map((name, j) => ({ value: String(j), label: name })).filter((_, j) => j !== self);
-  const withGoTo = (list: typeof IF_MISSING) => (others.length > 0 ? [...list, GO_TO] : list);
-  const canMiss = !step.keep_looking || giveUp > 0;
-  // Until one is picked, a jump goes to the first other card; it's stored as soon as "Go to" is chosen.
-  const first = Number(others[0]?.value ?? 0);
-  const goTo = (label: string, at: number | undefined, pick: (n: number) => void) => (
-    <Field label={label}>
-      <Pills value={String(at ?? first)} options={others} onPick={(v) => pick(Number(v))} />
-    </Field>
-  );
   return (
-    <>
-      <Field label="Look">
-        <Pills<"once" | "wait">
-          value={props.step.keep_looking ? "wait" : "once"}
+    <Field label="Look">
+      <div className="flex flex-wrap items-center gap-3">
+        <Seg<"once" | "wait">
+          value={step.keep_looking ? "wait" : "once"}
           options={[
             { value: "once", label: "Look once" },
             { value: "wait", label: "Wait until it shows" },
           ]}
           onPick={(how) => props.onChange({ keep_looking: how === "wait" })}
         />
-        {step.keep_looking && giveUp === 0 && (
-          <p className="m-0 text-[13px] leading-snug text-muted">Stays on this step, however long it takes. Stop or Pause ends it.</p>
+        {step.keep_looking && (
+          <label className="flex items-center gap-2 text-[13px] text-muted">
+            give up after
+            <input
+              inputMode="numeric"
+              aria-label="Give up after"
+              value={giveUp > 0 ? String(giveUp) : ""}
+              placeholder="never"
+              onChange={(e) => props.onChange({ give_up_ms: num(e.target.value) })}
+              className="field-sizing-content box-border min-h-9 min-w-[7ch] rounded-[6px] border-[1.5px] border-border bg-surface px-2.5 font-mono text-sm text-ink"
+            />
+            {giveUp > 0 && "ms"}
+          </label>
         )}
-      </Field>
-      {step.keep_looking && (
-        <Field label="Give up after (ms, empty = never)">
-          <TextInput
-            label="Give up after"
-            value={giveUp > 0 ? String(giveUp) : ""}
-            placeholder="never"
-            onChange={(v) => props.onChange({ give_up_ms: num(v) })}
-          />
-        </Field>
-      )}
-      <Field label="If it's there">
-        <Pills<IfMissing> value={found} options={withGoTo(IF_FOUND)} onPick={(if_found) => props.onChange({ if_found, found_go_to: step.found_go_to ?? first })} />
-      </Field>
-      {found === "go_to" && others.length > 0 && goTo("If it's there, go to", step.found_go_to, (found_go_to) => props.onChange({ found_go_to }))}
-      {canMiss && (
-        <Field label="If it's not there">
-          <Pills<IfMissing> value={step.if_missing} options={withGoTo(IF_MISSING)} onPick={(if_missing) => props.onChange({ if_missing, go_to: step.go_to ?? first })} />
-        </Field>
-      )}
-      {canMiss && step.if_missing === "go_to" && others.length > 0 && (
-        <>
-          {goTo("If it's not there, go to", step.go_to, (go_to) => props.onChange({ go_to }))}
-          <p className="m-0 text-[13px] leading-snug text-muted">Runs on from that step, e.g. to redo a click a laggy game missed.</p>
-        </>
-      )}
-    </>
+      </div>
+      <Hint>
+        {step.keep_looking && giveUp === 0
+          ? "Stays on this step, however long it takes. Stop or Pause ends it."
+          : "Where it goes next, found or not, is on the card: drag its exits."}
+      </Hint>
+    </Field>
   );
 }
 
+/** The area as a little window you click: four parts, the whole window, or a marked spot. */
 function AreaPicker(props: { area: Area | null; draft: Macro; allowWatched?: boolean; onPick: (a: Area | null) => void }) {
   const [drawing, setDrawing] = useState(false);
-  const custom = props.area !== null && typeof props.area !== "string";
+  const { area } = props;
+  const rect = area !== null && typeof area !== "string" ? area : null;
+  const part = (p: Preset, at: string, label: string) => (
+    <button
+      type="button"
+      aria-label={label}
+      aria-pressed={area === p}
+      onClick={() => props.onPick(p)}
+      className={`absolute ${at} cursor-pointer rounded-[2px] border ${area === p ? "border-lens bg-lens" : "border-dashed border-off bg-transparent hover:border-ink"}`}
+    />
+  );
+  const link = (on: boolean, label: string, pick: () => void) => (
+    <button type="button" aria-pressed={on} onClick={pick} className={`${linkBtn} ${on ? "text-ink no-underline" : ""}`}>
+      {label}
+    </button>
+  );
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap gap-1.5">
-        {props.allowWatched && <Pill on={props.area === null} label="Watched area" onPick={() => props.onPick(null)} />}
-        {PRESETS.map((p) => (
-          <Pill key={p.value} on={props.area === p.value} label={p.label} onPick={() => props.onPick(p.value)} />
-        ))}
-        <Pill on={custom} label={custom ? "Marked area ✓" : "Mark on screen"} onPick={() => setDrawing(true)} />
+    <div className="flex flex-wrap items-center gap-3.5">
+      <div
+        className={`relative h-[54px] w-[90px] flex-none rounded-[4px] border-[1.5px] ${area === "whole_screen" ? "border-lens bg-lens-soft" : "border-ink"}`}
+      >
+        {part("top_left", "top-1 left-1 h-3.5 w-6", "Top left")}
+        {part("top_right", "top-1 right-1 h-3.5 w-6", "Top right")}
+        {part("middle", "top-1/2 left-1/2 h-4 w-7 -translate-1/2", "Middle")}
+        {part("bottom_right", "right-1 bottom-1 h-3.5 w-6", "Bottom right")}
+        {rect && (
+          <span
+            aria-hidden="true"
+            className="absolute rounded-[2px] bg-lens"
+            style={{
+              left: `${rect.x * 100}%`,
+              top: `${rect.y * 100}%`,
+              width: `${rect.w * 100}%`,
+              height: `${rect.h * 100}%`,
+            }}
+          />
+        )}
       </div>
-      <span className="text-xs text-muted">Looks in {placeName(props.area)}.</span>
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <span className="text-sm font-semibold">Looks in {placeName(area)}</span>
+        <span className="flex flex-wrap gap-x-3.5">
+          {link(area === "whole_screen", "Whole window", () => props.onPick("whole_screen"))}
+          {props.allowWatched && link(area === null, "Watched area", () => props.onPick(null))}
+          {link(rect !== null, rect ? "Mark again" : "Mark on screen", () => setDrawing(true))}
+        </span>
+      </div>
       {drawing && (
         <CaptureModal
           mode="area"
@@ -598,14 +707,19 @@ function AreaPicker(props: { area: Area | null; draft: Macro; allowWatched?: boo
 const jumps = (s: Step) =>
   s.kind === "repeat" || ((s.kind === "find_image" || s.kind === "read_text") && (s.if_missing === "go_to" || s.if_found === "go_to"));
 
+/** Quiet actions: underlined words, not boxes. */
+const linkBtn =
+  "min-h-9 cursor-pointer border-none bg-transparent p-0 font-ui text-[13px] font-semibold text-muted underline underline-offset-4 hover:text-ink";
+
 const smallBtn = "min-h-11 cursor-pointer rounded-[6px] border border-off bg-surface px-3.5 font-ui text-[13px] font-semibold text-ink";
 
-export function Heading({ kind, title }: { kind: StepKind | "hotkey"; title: string }) {
+export function Heading({ kind, title, children }: { kind: StepKind | "hotkey"; title: string; children?: React.ReactNode }) {
   const look = STEP_LOOK[kind];
   return (
-    <div className="flex items-center gap-2.5">
+    <div className="flex flex-wrap items-center gap-2.5">
       <span aria-hidden="true" className="size-3 flex-none border" style={{ background: look.head, borderColor: look.line }} />
-      <h2 className="m-0 font-heading text-xl font-semibold">{title}</h2>
+      <h2 className="m-0 flex-1 font-heading text-xl font-semibold">{title}</h2>
+      {children && <div className="flex flex-wrap items-center gap-x-5">{children}</div>}
     </div>
   );
 }
@@ -616,11 +730,16 @@ function Grid({ children }: { children: React.ReactNode }) {
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div role="group" aria-label={label} className="flex flex-col gap-2">
+    <div role="group" aria-label={label} className="group/f flex flex-col gap-2">
       <span className="text-[13px] font-semibold text-muted">{label}</span>
       {children}
     </div>
   );
+}
+
+/** Help for a field, shown while you're in it. */
+function Hint({ children }: { children: React.ReactNode }) {
+  return <p className="m-0 hidden text-[13px] leading-snug text-muted group-focus-within/f:block">{children}</p>;
 }
 
 function TextInput(props: { label: string; value: string; placeholder?: string; onChange: (v: string) => void }) {
@@ -635,4 +754,3 @@ function TextInput(props: { label: string; value: string; placeholder?: string; 
     />
   );
 }
-

@@ -95,6 +95,35 @@ export function Pill({ on, label, onPick }: { on: boolean; label: string; onPick
   );
 }
 
+/**
+ * One choice of a few as one joined control: quieter than a row of pills, so the editor
+ * uses it (ADR 0030). The picked part is the reversed plate.
+ */
+export function Seg<V extends string>(props: { value: V; options: { value: V; label: string }[]; onPick: (v: V) => void; label?: string }) {
+  return (
+    <div
+      role="group"
+      aria-label={props.label}
+      className="inline-flex flex-wrap self-start overflow-hidden rounded-[6px] border-[1.5px] border-border"
+    >
+      {props.options.map((o, i) => {
+        const on = o.value === props.value;
+        return (
+          <button
+            key={o.value}
+            type="button"
+            onClick={() => props.onPick(o.value)}
+            aria-pressed={on}
+            className={`min-h-9 cursor-pointer px-3 font-ui text-[13px] font-semibold whitespace-nowrap ${i > 0 ? "border-l border-border" : ""} ${on ? "bg-ink text-surface" : "bg-surface text-ink hover:bg-chip"}`}
+          >
+            {o.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 export function Pills<V extends string>(props: { value: V; options: { value: V; label: string }[]; onPick: (v: V) => void }) {
   return (
     <div className="flex flex-wrap gap-1.5">

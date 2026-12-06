@@ -19,7 +19,8 @@ instead of appending history (history goes in `sessions/`).
   Repeat card [[0027-a-repeat-card-goes-back-over-earlier-cards-n-times]]; now(),
   read_number(), remember/recall [[0028-scripts-get-now-read-number-and-remember]];
   "Turn into code" per card and the real editor with API help in Code cards
-  [[0029-code-where-you-need-it-one-card-turns-into-code-code-cards-get-a-real-editor]].
+  [[0029-code-where-you-need-it-one-card-turns-into-code-code-cards-get-a-real-editor]]; branches are exits on the cards, connected like n8n, and a quieter
+  step panel [[0030-branches-are-exits-on-the-cards-connected-like-n8n]].
 
 ## In progress
 - Nothing open.

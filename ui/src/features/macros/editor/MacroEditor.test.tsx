@@ -51,10 +51,15 @@ test("adding a step from the menu selects it and shows its settings", () => {
   fireEvent.click(screen.getByRole("button", { name: "Add step" }));
   fireEvent.click(screen.getByRole("button", { name: "Read text" }));
   fireEvent.change(screen.getByRole("textbox", { name: "Look for" }), { target: { value: "Caught!" } });
-  const missing = () => within(screen.getByRole("group", { name: "If it's not there" }));
-  fireEvent.click(missing().getByRole("button", { name: "Stop the macro" }));
+  // What happens next is on the card's exits (ADR 0030), not in the panel.
+  fireEvent.click(screen.getByRole("button", { name: "Exit of step 3, if it's not there: start over" }));
+  const strip = () => within(screen.getByRole("group", { name: "Step 3, if it's not there" }));
+  fireEvent.click(strip().getByRole("button", { name: "Stop" }));
   expect(document.body.textContent).toContain("then check that the window reads Caught!");
-  expect(missing().getByRole("button", { name: "Stop the macro" }).getAttribute("aria-pressed")).toBe("true");
+  expect(strip().getByRole("button", { name: "Stop" }).getAttribute("aria-pressed")).toBe("true");
+  expect(screen.getByRole("button", { name: "Exit of step 3, if it's not there: stop" })).toBeTruthy();
+  fireEvent.keyDown(strip().getByRole("button", { name: "Stop" }), { key: "Escape" });
+  expect(screen.queryByRole("group", { name: "Step 3, if it's not there" })).toBeNull();
 });
 
 test("hand-editing code sets the manual flag and reset clears it", () => {
@@ -146,12 +151,13 @@ test("a wait can give up after a while and go to another card", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Add step" }));
   fireEvent.click(screen.getByRole("button", { name: "Read text" }));
   fireEvent.click(screen.getByRole("button", { name: "Wait until it shows" }));
-  expect(screen.queryByRole("group", { name: "If it's not there" })).toBeNull(); // waits forever: never missing
+  expect(screen.queryByRole("button", { name: /if it's not there/ })).toBeNull(); // waits forever: never missing
   fireEvent.change(screen.getByRole("textbox", { name: "Give up after" }), { target: { value: "3000" } });
-  fireEvent.click(within(screen.getByRole("group", { name: "If it's not there" })).getByRole("button", { name: "Go to a step" }));
-  const target = within(screen.getByRole("group", { name: "If it's not there, go to" }));
-  expect(target.getByRole("button", { name: "2 · Click" }).getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(screen.getByRole("button", { name: /^Exit of step 3, if it's not there/ }));
+  const target = within(screen.getByRole("group", { name: "Go to" }));
   expect(target.queryByRole("button", { name: /^3 ·/ })).toBeNull(); // not itself
+  fireEvent.click(target.getByRole("button", { name: "2 · Click" }));
+  expect(screen.getByRole("button", { name: "Exit of step 3, if it's not there: → step 2" })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   await screen.findByText("Changes saved.");
   expect(api.saveMacro).toHaveBeenLastCalledWith(
@@ -161,15 +167,29 @@ test("a wait can give up after a while and go to another card", async () => {
   );
 });
 
-test("an If step jumps to the picked card when the text is there", () => {
+test("an exit goes to the picked card when the text is there", () => {
   show();
   fireEvent.click(screen.getByRole("button", { name: "Add step" }));
   fireEvent.click(screen.getByRole("button", { name: "Read text" })); // card 3
   fireEvent.click(screen.getByRole("button", { name: "Add step" }));
-  fireEvent.click(screen.getByRole("button", { name: "If text shows…" })); // card 4
-  fireEvent.click(within(screen.getByRole("group", { name: "If it's there, go to" })).getByRole("button", { name: "3 · Read text" }));
-  expect(screen.getByRole("button", { name: /^Step 4/ }).textContent).toContain("If text shows");
-  expect(screen.getByRole("button", { name: /^Step 4/ }).textContent).toContain("→ step 3");
+  fireEvent.click(screen.getByRole("button", { name: "Read text" })); // card 4
+  fireEvent.click(screen.getByRole("button", { name: "Exit of step 4, if it's there: carry on" }));
+  fireEvent.click(within(screen.getByRole("group", { name: "Go to" })).getByRole("button", { name: "3 · Read text" }));
+  expect(screen.getByRole("button", { name: "Exit of step 4, if it's there: → step 3" }).getAttribute("aria-expanded")).toBe("true");
+});
+
+test("New step on an exit makes a card that exit goes to, like n8n's +", () => {
+  show();
+  fireEvent.click(screen.getByRole("button", { name: "Add step" }));
+  fireEvent.click(screen.getByRole("button", { name: "Read text" })); // card 3
+  fireEvent.click(screen.getByRole("button", { name: "Add step" }));
+  fireEvent.click(screen.getByRole("button", { name: "Click" })); // card 4
+  fireEvent.click(screen.getByRole("button", { name: /^Exit of step 3, if it's not there/ }));
+  fireEvent.click(screen.getByRole("button", { name: "New step" }));
+  expect(screen.getByRole("group", { name: "Step types" }).textContent).toContain("Step 3, if it's not there, goes to it");
+  fireEvent.click(within(screen.getByRole("group", { name: "Step types" })).getByRole("button", { name: "Click" })); // card 5
+  expect(screen.getByRole("button", { name: "Exit of step 3, if it's not there: → step 5" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: /^Step 5/ }).getAttribute("aria-pressed")).toBe("true");
 });
 
 test("a Repeat card goes back over earlier cards a number of times", () => {
@@ -179,7 +199,8 @@ test("a Repeat card goes back over earlier cards a number of times", () => {
   fireEvent.change(screen.getByRole("textbox", { name: "Times in all" }), { target: { value: "5" } });
   expect(screen.getByRole("button", { name: "2 · Click" }).getAttribute("aria-pressed")).toBe("true");
   expect(document.body.textContent).toContain("Runs step 2, 5 times in all, then carries on.");
-  expect(screen.getByRole("button", { name: /^Step 3/ }).textContent).toBe("Repeatfrom step 2 · 5× in all");
+  expect(screen.getByRole("button", { name: /^Step 3/ }).textContent).toBe("Repeat5× in all");
+  expect(screen.getByRole("button", { name: "Exit of step 3, goes back: → step 2" })).toBeTruthy();
   expect(document.body.textContent).toContain("repeat from step 2, 5 times in all");
 });
 
@@ -191,7 +212,9 @@ test("one card turns into code; the others stay steps", async () => {
   expect(screen.queryByText(/You edited this code by hand/)).toBeNull();
   // A card that goes to another card can't: its code needs the loop around it.
   fireEvent.click(screen.getByRole("button", { name: "Add step" }));
-  fireEvent.click(screen.getByRole("button", { name: "If text shows…" }));
+  fireEvent.click(screen.getByRole("button", { name: "Read text" }));
+  fireEvent.click(screen.getByRole("button", { name: "Exit of step 3, if it's there: carry on" }));
+  fireEvent.click(within(screen.getByRole("group", { name: "Go to" })).getByRole("button", { name: "2 · Code" }));
   expect(screen.queryByRole("button", { name: "Turn into code" })).toBeNull();
 });
 
