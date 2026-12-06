@@ -139,6 +139,11 @@ notify(text)
 light(key_or_zone, color)          -- no-op when no lighting backend
 running() -> bool                  -- false once stopped or panic key pressed
 step(n)                            -- "now on card n": lights the card in the editor (ADR 0025)
+now() -> ms                        -- since the script started (ADR 0028)
+read_number(area) -> number?       -- first number in the text read there
+remember(name, v) / recall(name, default) -- numbers/text/bools kept across runs until
+                                   -- the app closes; 100 names, 1000 chars each
+math.random(a, b)                  -- Luau's own, already allowed
 ```
 
 Limits: a per-tick instruction budget and a memory cap (Luau interrupts) so a bad

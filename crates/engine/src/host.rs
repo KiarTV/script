@@ -278,6 +278,28 @@ impl script::Host for MacroHost {
         self.flag.wait(Duration::from_millis(ms))
     }
 
+    // shortcut: kept in memory until the app closes; save it with the macro if friends
+    // want counts that survive a restart.
+    fn remember(&self, name: &str, value: Option<script::Memo>) -> Result<(), String> {
+        let mut memory = lock(&self.inner.memory);
+        let mine = memory.entry(self.m.id.clone()).or_default();
+        match value {
+            Some(v) => mine.insert(name.to_owned(), v),
+            None => mine.remove(name),
+        };
+        Ok(())
+    }
+
+    fn recall(&self, name: &str) -> Option<script::Memo> {
+        lock(&self.inner.memory).get(&self.m.id)?.get(name).cloned()
+    }
+
+    fn memo_count(&self) -> usize {
+        lock(&self.inner.memory)
+            .get(&self.m.id)
+            .map_or(0, HashMap::len)
+    }
+
     fn at_step(&self, n: u32) {
         lock(&self.at).now = n;
         self.show_step(false);

@@ -127,6 +127,8 @@ pub(crate) struct Inner {
     run_color: Mutex<(u8, u8, u8)>,
     /// Keys lit for running macros and their colours (`refresh_lights`).
     run_lit: Mutex<HashMap<String, (u8, u8, u8)>>,
+    /// What each macro's scripts `remember`, by macro id, until the app closes (ADR 0028).
+    pub(crate) memory: Mutex<HashMap<String, HashMap<String, script::Memo>>>,
     pub(crate) backends: Backends,
     pub(crate) sink: Box<dyn Fn(EngineEvent) + Send + Sync>,
 }
@@ -155,6 +157,7 @@ impl Engine {
                 bank: AtomicU8::new(0),
                 run_color: Mutex::new(crate::light::RUN_COLOR),
                 run_lit: Mutex::default(),
+                memory: Mutex::default(),
                 backends,
                 sink: Box::new(sink),
             }),

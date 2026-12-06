@@ -350,3 +350,140 @@ fn absurd_waits_are_clamped_not_crashing() {
     assert!(waits[0] <= 1_200_000, "{waits:?}");
     assert_eq!(waits[1], 0);
 }
+
+#[test]
+fn math_random_is_there_for_random_numbers() {
+    let (r, log) = go(
+        "local n = math.random(1, 6); if n >= 1 and n <= 6 then notify('ok') end",
+        Fake::default(),
+    );
+    r.unwrap();
+    assert_eq!(log, ["notify ok"]);
+}
+
+#[test]
+fn read_number_finds_the_first_number() {
+    for (text, want) in [
+        ("HP 1,234 / 2,000", Some(1234.0)),
+        ("x3.5 speed", Some(3.5)),
+        ("3,5", Some(3.5)),
+        ("1.234,56", Some(1234.56)),
+        ("0.125", Some(0.125)),
+        ("-12 gold", Some(-12.0)),
+        ("Level 7.", Some(7.0)),
+        ("no digits", None),
+    ] {
+        assert_eq!(parse_number(text), want, "{text:?}");
+    }
+    let fake = Fake {
+        text: "Bag 17/20".into(),
+        ..Fake::default()
+    };
+    let (r, log) = go("if read_number() == 17 then notify('17') end", fake);
+    r.unwrap();
+    assert_eq!(log, ["notify 17"]);
+}
+
+#[test]
+fn now_counts_milliseconds_since_the_start() {
+    let (r, log) = go(
+        "local t = now(); if t >= 0 and t < 5000 then notify('ok') end",
+        Fake::default(),
+    );
+    r.unwrap();
+    assert_eq!(log, ["notify ok"]);
+}
+
+/// A host that keeps `remember`ed values, like the engine does.
+#[derive(Default)]
+struct Memory(Fake, Mutex<std::collections::HashMap<String, Memo>>);
+
+impl Host for Memory {
+    fn find_image(&self, t: &str, a: Area, s: f32) -> Result<Option<Hit>, String> {
+        self.0.find_image(t, a, s)
+    }
+    fn read_text(&self, a: Area) -> Result<String, String> {
+        self.0.read_text(a)
+    }
+    fn pixel(&self, x: f32, y: f32) -> Result<(u8, u8, u8), String> {
+        self.0.pixel(x, y)
+    }
+    fn mouse_move(&self, x: f32, y: f32) -> Result<(), String> {
+        self.0.mouse_move(x, y)
+    }
+    fn mouse_button(&self, b: Button, p: Press) -> Result<(), String> {
+        self.0.mouse_button(b, p)
+    }
+    fn key(&self, n: &str, p: Press) -> Result<(), String> {
+        self.0.key(n, p)
+    }
+    fn type_text(&self, t: &str, a: bool) -> Result<(), String> {
+        self.0.type_text(t, a)
+    }
+    fn wait(&self, ms: u64) -> bool {
+        self.0.wait(ms)
+    }
+    fn running(&self) -> bool {
+        self.0.running()
+    }
+    fn in_window(&self) -> bool {
+        self.0.in_window()
+    }
+    fn run_macro(&self, n: &str) -> Result<(), String> {
+        self.0.run_macro(n)
+    }
+    fn notify(&self, t: &str) {
+        self.0.notify(t);
+    }
+    fn remember(&self, name: &str, v: Option<Memo>) -> Result<(), String> {
+        let mut m = self.1.lock().unwrap();
+        match v {
+            Some(v) => m.insert(name.into(), v),
+            None => m.remove(name),
+        };
+        Ok(())
+    }
+    fn recall(&self, name: &str) -> Option<Memo> {
+        self.1.lock().unwrap().get(name).cloned()
+    }
+    fn memo_count(&self) -> usize {
+        self.1.lock().unwrap().len()
+    }
+}
+
+#[test]
+fn remember_keeps_values_between_runs_within_limits() {
+    let host = Arc::new(Memory::default());
+    let count = "local n = recall('fish', 0) + 1; remember('fish', n); notify(tostring(n))";
+    for _ in 0..2 {
+        run(count, host.clone(), Options::default()).unwrap();
+    }
+    assert_eq!(host.0.log(), ["notify 1", "notify 2"]);
+    run(
+        "remember('fish', nil); remember('ok', true); remember('who', 'Kiar')",
+        host.clone(),
+        Options::default(),
+    )
+    .unwrap();
+    assert_eq!(host.recall("fish"), None);
+    assert_eq!(host.recall("who"), Some(Memo::Text("Kiar".into())));
+    // Tables, functions and huge text are refused; so is name 101.
+    for bad in [
+        "remember('t', {})",
+        "remember('f', wait)",
+        "remember('s', string.rep('x', 1001))",
+    ] {
+        assert!(run(bad, host.clone(), Options::default()).is_err(), "{bad}");
+    }
+    let fill = "for i = 1, 98 do remember('n' .. i, i) end";
+    run(fill, host.clone(), Options::default()).unwrap();
+    assert!(
+        run(
+            "remember('one too many', 1)",
+            host.clone(),
+            Options::default()
+        )
+        .is_err()
+    );
+    run("remember('ok', false)", host.clone(), Options::default()).unwrap(); // replacing is fine
+}

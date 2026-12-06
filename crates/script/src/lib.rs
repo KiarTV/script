@@ -7,7 +7,7 @@ use mlua::{Function, Lua, Table, UserData, UserDataMethods, Value, VmState};
 use std::{
     cell::Cell,
     sync::{Arc, Mutex},
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Instant, SystemTime, UNIX_EPOCH},
 };
 use vision::Area;
 
@@ -42,6 +42,18 @@ pub struct Hit {
     pub score: f32,
 }
 
+/// A value kept with `remember` (ADR 0028).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Memo {
+    Number(f64),
+    Text(String),
+    Bool(bool),
+}
+
+/// Most names one macro can `remember`, and the longest text it keeps.
+pub const MEMO_NAMES: usize = 100;
+pub const MEMO_TEXT: usize = 1000;
+
 /// What a script can do to the outside world. Implemented by the engine.
 pub trait Host: Send + Sync {
     fn find_image(
@@ -70,6 +82,18 @@ pub trait Host: Send + Sync {
     }
     /// The script reached card `n` (from 1) of the macro's steps, for the editor (ADR 0025).
     fn at_step(&self, _n: u32) {}
+    /// Keeps `value` under `name` for this macro's later runs; `None` forgets it. The
+    /// limits (`MEMO_NAMES`, `MEMO_TEXT`) are checked before this is called.
+    fn remember(&self, _name: &str, _value: Option<Memo>) -> Result<(), String> {
+        Err("remember isn't available here".into())
+    }
+    fn recall(&self, _name: &str) -> Option<Memo> {
+        None
+    }
+    /// How many names this macro remembers now.
+    fn memo_count(&self) -> usize {
+        0
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -212,6 +236,70 @@ pub fn text_equals(text: &str, s: &str) -> bool {
     text.trim().eq_ignore_ascii_case(s.trim())
 }
 
+/// The first number in OCR text, or None. A `,` or `.` before exactly three digits at the
+/// end of a group is a thousands separator ("1,234" → 1234, "1.234,5" → 1234.5), any
+/// other is the decimal point ("3.5", "3,5" → 3.5).
+/// shortcut: "12.500" reads as 12500 (German style); add a per-macro choice if a game needs 12.5.
+pub fn parse_number(text: &str) -> Option<f64> {
+    let chars: Vec<char> = text.chars().collect();
+    let start = chars.iter().position(char::is_ascii_digit)?;
+    let negative = start > 0 && matches!(chars[start - 1], '-' | '\u{2212}');
+    // Digits, and `,` or `.` only when a digit follows.
+    let mut raw = String::new();
+    for (i, &c) in chars.iter().enumerate().skip(start) {
+        let digit_next = chars.get(i + 1).is_some_and(char::is_ascii_digit);
+        match c {
+            '0'..='9' => raw.push(c),
+            ',' | '.' if digit_next => raw.push(c),
+            _ => break,
+        }
+    }
+    let groups: Vec<&str> = raw.split([',', '.']).collect();
+    let mut number = groups[0].to_owned();
+    if let [middle @ .., last] = &groups[1..] {
+        number.extend(middle.iter().copied());
+        if last.len() == 3 && groups[0] != "0" {
+            number.push_str(last);
+        } else {
+            number.push('.');
+            number.push_str(last);
+        }
+    }
+    let n: f64 = number.parse().ok()?;
+    Some(if negative { -n } else { n })
+}
+
+fn memo_from(v: Value) -> mlua::Result<Option<Memo>> {
+    match v {
+        Value::Nil => Ok(None),
+        Value::Boolean(b) => Ok(Some(Memo::Bool(b))),
+        Value::Integer(n) => Ok(Some(Memo::Number(n as f64))),
+        Value::Number(n) => Ok(Some(Memo::Number(n))),
+        Value::String(s) => {
+            let s = s.to_str()?.to_string();
+            if s.chars().count() > MEMO_TEXT {
+                return Err(host_err(format!(
+                    "remember keeps text up to {MEMO_TEXT} characters"
+                )));
+            }
+            Ok(Some(Memo::Text(s)))
+        }
+        other => Err(host_err(format!(
+            "remember keeps numbers, text or true/false, not a {}",
+            other.type_name()
+        ))),
+    }
+}
+
+fn memo_value(lua: &Lua, m: Option<Memo>) -> mlua::Result<Value> {
+    Ok(match m {
+        None => Value::Nil,
+        Some(Memo::Number(n)) => Value::Number(n),
+        Some(Memo::Bool(b)) => Value::Boolean(b),
+        Some(Memo::Text(s)) => Value::String(lua.create_string(&s)?),
+    })
+}
+
 /// Text from `read_text`: `text:contains(s)`, `text:equals(s)`, `tostring(text)`.
 struct Text(String);
 
@@ -315,6 +403,45 @@ fn register_api(lua: &Lua, g: &Table, host: Arc<dyn Host>, opts: Options) -> mlu
             let text = h.read_text(area_from(v)?).map_err(host_err)?;
             Ok(Text(text))
         })?,
+    )?;
+
+    let h = host.clone();
+    g.set(
+        "read_number",
+        lua.create_function(move |_, v: Value| {
+            let text = h.read_text(area_from(v)?).map_err(host_err)?;
+            Ok(parse_number(&text))
+        })?,
+    )?;
+
+    let started = Instant::now();
+    g.set(
+        "now",
+        lua.create_function(move |_, ()| Ok(started.elapsed().as_secs_f64() * 1000.0))?,
+    )?;
+
+    let h = host.clone();
+    g.set(
+        "remember",
+        lua.create_function(move |_, (name, v): (String, Value)| {
+            let v = memo_from(v)?;
+            if v.is_some() && h.recall(&name).is_none() && h.memo_count() >= MEMO_NAMES {
+                return Err(host_err(format!(
+                    "a macro can remember up to {MEMO_NAMES} names"
+                )));
+            }
+            h.remember(&name, v).map_err(host_err)
+        })?,
+    )?;
+    let h = host.clone();
+    g.set(
+        "recall",
+        lua.create_function(
+            move |lua, (name, default): (String, Value)| match h.recall(&name) {
+                Some(m) => memo_value(lua, Some(m)),
+                None => Ok(default),
+            },
+        )?,
     )?;
 
     let h = host.clone();

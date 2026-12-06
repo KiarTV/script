@@ -125,17 +125,14 @@ pub fn generate(m: &Macro) -> String {
 }
 
 // "Wait until it shows" helpers re-check every 80 ms, like fish_macro.py's POLL, for as
-// long as it takes (ADR 0021) or until `ms` runs out (ADR 0022); Stop and the panic key
-// end the wait.
-// shortcut: counts the 80 ms pauses, not the time spent looking, so giving up comes a bit
-// late; add a clock to the script API if that ever matters.
+// long as it takes (ADR 0021) or until `ms` have passed (ADR 0022, timed with `now()` since
+// ADR 0028); Stop and the panic key end the wait.
 const HELPER_IMAGE: &str = "
 local function wait_for_image(name, opts, ms)
+  local start = now()
   local found = find_image(name, opts)
-  local waited = 0
-  while not found and (not ms or waited < ms) do
+  while not found and (not ms or now() - start < ms) do
     wait(80)
-    waited += 80
     found = find_image(name, opts)
   end
   return found
@@ -144,13 +141,12 @@ end
 
 const HELPER_TEXT: &str = "
 local function wait_for_text(where, test, ms)
-  local waited = 0
+  local start = now()
   while not test(read_text(where)) do
-    if ms and waited >= ms then
+    if ms and now() - start >= ms then
       return false
     end
     wait(80)
-    waited += 80
   end
   return true
 end
