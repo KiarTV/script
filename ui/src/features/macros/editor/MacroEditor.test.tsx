@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MacroEditor } from "./MacroEditor";
-import { toFractions, toFramePx } from "./CaptureModal";
+import { boxBetween, resizeBox, toFractions } from "./CaptureModal";
 import { editCode, resetToSteps } from "./CodeEditor";
 import { useMacros } from "../store";
 import { autoClick } from "../testMacro";
@@ -68,11 +68,14 @@ test("hand-editing code sets the manual flag and reset clears it", () => {
   expect(resetToSteps(edited)).toMatchObject({ code: null, code_manual: false, steps: autoClick.steps });
 });
 
-test("a drag on the shown screenshot becomes frame pixels and window fractions", () => {
-  // Screenshot 1920x1080 shown at half size; drag from bottom-right to top-left, past the edge.
-  const box = toFramePx({ x: 500, y: 300 }, { x: 100, y: -20 }, { w: 960, h: 540 }, { w: 1920, h: 1080 });
+test("a drag makes a box in frame pixels; its edges and the box move, inside the frame", () => {
+  const frame = { w: 1920, h: 1080 };
+  const box = boxBetween({ x: 1000.4, y: 600 }, { x: 200, y: 0 }); // any direction
   expect(box).toEqual({ x: 200, y: 0, w: 800, h: 600 });
-  expect(toFractions(box, { w: 1920, h: 1080 })).toEqual({ x: 0.104, y: 0, w: 0.417, h: 0.556 });
+  expect(toFractions(box, frame)).toEqual({ x: 0.104, y: 0, w: 0.417, h: 0.556 });
+  expect(resizeBox(box, "se", 50, -100, frame)).toEqual({ x: 200, y: 0, w: 850, h: 500 });
+  expect(resizeBox(box, "w", 900, 0, frame)).toEqual({ x: 999, y: 0, w: 1, h: 600 }); // never past the other edge
+  expect(resizeBox(box, "move", 5000, -50, frame)).toEqual({ x: 1120, y: 0, w: 800, h: 600 }); // stays inside
 });
 
 test("the add-step list closes with Escape", () => {
@@ -229,4 +232,16 @@ test("Test now shows the best % even below the bar, and can set the bar to it", 
   expect(api.testLook).toHaveBeenCalledWith(expect.objectContaining({ id: "1" }), 1, 3000); // step 1 of [click, find, wait]
   fireEvent.click(screen.getByRole("button", { name: "Set to 70%" }));
   expect(screen.getByRole("status").textContent).toContain("Found72% similar · needs 70%");
+});
+
+test("the area is a 3×3 grid; Shift-click picks the block between two cells", () => {
+  show();
+  fireEvent.click(screen.getByRole("button", { name: "Add step" }));
+  fireEvent.click(screen.getByRole("button", { name: "Read text" }));
+  const grid = within(screen.getByRole("group", { name: "Part of the window (Shift-click for more)" }));
+  fireEvent.click(grid.getByRole("button", { name: "Top right" }));
+  expect(document.body.textContent).toContain("check that the top right reads");
+  fireEvent.click(grid.getByRole("button", { name: "Middle middle" }), { shiftKey: true });
+  expect(document.body.textContent).toContain("check that 4 squares of the window reads");
+  expect(grid.getAllByRole("button", { pressed: true })).toHaveLength(4);
 });

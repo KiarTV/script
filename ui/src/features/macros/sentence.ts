@@ -1,6 +1,7 @@
 // Turns a macro into the readable sentence the list and editor show (PLAN.md §7):
 // pictures as lens-blue chips, read text highlighted, places underlined, keys as keycaps.
 import { keyLabel } from "./keyboard";
+import { gridName } from "./areaGrid";
 import type { Action, Area, ClickStep, Macro, Step } from "./types";
 
 export type Part = { kind: "text" | "key" | "image" | "read" | "place"; t: string };
@@ -21,7 +22,7 @@ const PLACES: Record<string, string> = {
 
 export function placeName(a: Area | null | undefined): string {
   if (!a) return "the window";
-  return typeof a === "string" ? (PLACES[a] ?? a) : "a marked area";
+  return typeof a === "string" ? (PLACES[a] ?? a) : (gridName(a) ?? "a marked area");
 }
 
 function clickWords(s: ClickStep): string {

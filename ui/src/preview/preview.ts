@@ -103,6 +103,10 @@ const params = new URLSearchParams(location.search);
 const running = ["fish"];
 let ghub = true;
 
+// A drawn stand-in for a game frame, with a "bobber" a bit off from the template.
+const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080"><rect width="1920" height="1080" fill="#2d5b6e"/><rect y="700" width="1920" height="380" fill="#1d3f52"/><circle cx="960" cy="560" r="46" fill="#e8443a"/><circle cx="960" cy="560" r="18" fill="#fff"/><text x="1500" y="120" font-size="54" fill="#fff" font-family="sans-serif">Caught!</text></svg>`;
+const frame = `data:image/svg+xml,${encodeURIComponent(svg)}`;
+
 mockIPC(
   (cmd, args) => {
     const a = (args ?? {}) as Record<string, unknown>;
@@ -124,13 +128,13 @@ mockIPC(
         return 1;
       case "template_url":
         return "";
+      case "capture_window":
+        return { data_url: frame, width: 1920, height: 1080 };
       case "test_look": {
-        // A drawn stand-in for a game frame, with a "bobber" a bit off from the template.
-        const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080"><rect width="1920" height="1080" fill="#2d5b6e"/><rect y="700" width="1920" height="380" fill="#1d3f52"/><circle cx="960" cy="560" r="46" fill="#e8443a"/><circle cx="960" cy="560" r="18" fill="#fff"/><text x="1500" y="120" font-size="54" fill="#fff" font-family="sans-serif">Caught!</text></svg>`;
         const step = (a.m as Macro).steps[a.index as number];
         const text = step.kind === "read_text";
         return {
-          frame: { data_url: `data:image/svg+xml,${encodeURIComponent(svg)}`, width: 1920, height: 1080 },
+          frame: { data_url: frame, width: 1920, height: 1080 },
           area: text ? { x: 0.75, y: 0, w: 0.25, h: 0.2 } : { x: 0.3, y: 0.25, w: 0.4, h: 0.5 },
           best: text ? null : { x: 0.476, y: 0.476, w: 0.048, h: 0.085 },
           score: text ? null : 0.78,
@@ -217,3 +221,16 @@ if (pick) setTimeout(() => document.querySelector<HTMLElement>(`[data-card="${pi
 // ?exit=2-missing opens that exit's strip (for screenshots).
 const exitParam = params.get("exit");
 if (exitParam) setTimeout(() => document.querySelector<HTMLElement>(`[data-exit="${exitParam}"]`)?.click(), 1700);
+// ?capture opens "Capture from screen" on the picked card (for screenshots).
+if (params.has("capture")) setTimeout(() => [...document.querySelectorAll("button")].find((b) => b.textContent === "Capture from screen")?.click(), 1900);
+// …and drags a box on it, so the handles and the cut-out show.
+if (params.has("capture"))
+  setTimeout(() => {
+    const img = document.querySelector<HTMLImageElement>('img[alt="Frozen screenshot of the window"]');
+    const r = img?.getBoundingClientRect();
+    if (!img || !r) return;
+    const at = (fx: number, fy: number) => ({ clientX: r.left + r.width * fx, clientY: r.top + r.height * fy, bubbles: true, button: 0 });
+    img.dispatchEvent(new PointerEvent("pointerdown", at(0.47, 0.47)));
+    window.dispatchEvent(new PointerEvent("pointermove", at(0.53, 0.57)));
+    window.dispatchEvent(new PointerEvent("pointerup", at(0.53, 0.57)));
+  }, 2600);

@@ -2,8 +2,9 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import { placeName } from "../sentence";
+import { block, cellsOf, firstCell, gridName } from "../areaGrid";
 import { Seg } from "../parts";
-import type { Action, ActionName, Area, ClickAt, ClickStep, DoStep, HotkeyMode, Macro, Preset, Step, StepKind } from "../types";
+import type { Action, ActionName, Area, ClickAt, ClickStep, DoStep, HotkeyMode, Macro, Step, StepKind } from "../types";
 import { CaptureModal } from "./CaptureModal";
 import { useBoardPrefs } from "../boardPrefs";
 import { LookTest } from "./LookTest";
@@ -389,6 +390,8 @@ function FindImageSettings(props: StepProps & { step: Extract<Step, { kind: "fin
         </p>
       )}
       <Grid>
+        {/* Slider and Look share a column, so the area's taller picker doesn't leave a hole under the slider. */}
+        <div className="flex flex-col gap-[18px]">
         <Field label="How similar it has to be">
           <div className="flex items-center gap-3">
             <input
@@ -408,10 +411,11 @@ function FindImageSettings(props: StepProps & { step: Extract<Step, { kind: "fin
             <span className="min-w-11 font-mono text-sm">{Math.round(step.similarity * 100)}%</span>
           </div>
         </Field>
+        <LookFields step={step} onChange={(p) => props.onChange({ ...step, ...p })} />
+        </div>
         <Field label="Area (empty = the watched area)">
           <AreaPicker area={step.area} draft={draft} allowWatched onPick={(area) => props.onChange({ ...step, area })} />
         </Field>
-        <LookFields step={step} onChange={(p) => props.onChange({ ...step, ...p })} />
       </Grid>
       <LookTest draft={props.draft} step={step} onSimilarity={(similarity) => props.onChange({ ...step, similarity })} />
       {capturing && (
@@ -644,50 +648,57 @@ function LookFields(props: { step: Looking; onChange: (p: Partial<Looking>) => v
 /** The area as a little window you click: four parts, the whole window, or a marked spot. */
 function AreaPicker(props: { area: Area | null; draft: Macro; allowWatched?: boolean; onPick: (a: Area | null) => void }) {
   const [drawing, setDrawing] = useState(false);
+  /** The cell clicked last: Shift-click picks the block from it. */
+  const [anchor, setAnchor] = useState<number | null>(null);
   const { area } = props;
   const rect = area !== null && typeof area !== "string" ? area : null;
-  const part = (p: Preset, at: string, label: string) => (
-    <button
-      type="button"
-      aria-label={label}
-      aria-pressed={area === p}
-      onClick={() => props.onPick(p)}
-      className={`absolute ${at} cursor-pointer rounded-[2px] border ${area === p ? "border-lens bg-lens" : "border-dashed border-off bg-transparent hover:border-ink"}`}
-    />
-  );
+  const on = cellsOf(area);
+  const pickCell = (i: number, shift: boolean) => {
+    if (shift) {
+      props.onPick(block(anchor ?? firstCell(area), i));
+      return;
+    }
+    setAnchor(i);
+    props.onPick(block(i, i));
+  };
   const link = (on: boolean, label: string, pick: () => void) => (
-    <button type="button" aria-pressed={on} onClick={pick} className={`${linkBtn} ${on ? "text-ink no-underline" : ""}`}>
+    <button type="button" aria-pressed={on} onClick={pick} className={on ? linkBtn.replace("text-muted underline", "text-ink no-underline") : linkBtn}>
       {label}
     </button>
   );
+  // A marked box that isn't whole cells is drawn as it is, over the grid.
+  const exact = rect && gridName(rect) === null ? rect : null;
   return (
     <div className="flex flex-wrap items-center gap-3.5">
       <div
-        className={`relative h-[54px] w-[90px] flex-none rounded-[4px] border-[1.5px] ${area === "whole_screen" ? "border-lens bg-lens-soft" : "border-ink"}`}
+        role="group"
+        aria-label="Part of the window (Shift-click for more)"
+        className="relative grid h-[72px] w-[120px] flex-none grid-cols-3 grid-rows-3 gap-0.5 rounded-[4px] border-[1.5px] border-ink p-0.5"
       >
-        {part("top_left", "top-1 left-1 h-3.5 w-6", "Top left")}
-        {part("top_right", "top-1 right-1 h-3.5 w-6", "Top right")}
-        {part("middle", "top-1/2 left-1/2 h-4 w-7 -translate-1/2", "Middle")}
-        {part("bottom_right", "right-1 bottom-1 h-3.5 w-6", "Bottom right")}
-        {rect && (
+        {on.map((cell, i) => (
+          <button
+            key={i}
+            type="button"
+            aria-label={`${["Top", "Middle", "Bottom"][Math.floor(i / 3)]} ${["left", "middle", "right"][i % 3]}`}
+            aria-pressed={cell && !exact}
+            onClick={(e) => pickCell(i, e.shiftKey)}
+            className={`cursor-pointer rounded-[2px] border p-0 ${cell && !exact ? "border-lens bg-lens" : "border-dashed border-off bg-transparent hover:border-ink"}`}
+          />
+        ))}
+        {exact && (
           <span
             aria-hidden="true"
-            className="absolute rounded-[2px] bg-lens"
-            style={{
-              left: `${rect.x * 100}%`,
-              top: `${rect.y * 100}%`,
-              width: `${rect.w * 100}%`,
-              height: `${rect.h * 100}%`,
-            }}
+            className="pointer-events-none absolute rounded-[2px] border-2 border-lens bg-lens-soft"
+            style={{ left: `${exact.x * 100}%`, top: `${exact.y * 100}%`, width: `${exact.w * 100}%`, height: `${exact.h * 100}%` }}
           />
         )}
       </div>
       <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <span className="text-sm font-semibold">Looks in {placeName(area)}</span>
+        <span className="text-sm font-semibold">Looks in {props.allowWatched && area === null ? "the watched area" : placeName(area)}</span>
         <span className="flex flex-wrap gap-x-3.5">
           {link(area === "whole_screen", "Whole window", () => props.onPick("whole_screen"))}
           {props.allowWatched && link(area === null, "Watched area", () => props.onPick(null))}
-          {link(rect !== null, rect ? "Mark again" : "Mark on screen", () => setDrawing(true))}
+          {link(exact !== null, exact ? "Mark again" : "Mark on screen", () => setDrawing(true))}
         </span>
       </div>
       {drawing && (
