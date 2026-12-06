@@ -365,12 +365,13 @@ impl Macro {
             name: name.to_owned(),
             version: 1,
             enabled: false,
+            // Empty: not on a key yet (ADR 0008), no steps.
             trigger: Trigger::Hotkey {
-                keys: "Ctrl+Alt+C".to_owned(),
+                keys: String::new(),
                 mode: HotkeyMode::Toggle,
             },
             window: None,
-            steps: vec![Step::click(), Step::Wait { ms: 80 }],
+            steps: Vec::new(),
             code: None,
             code_manual: false,
             assets: Vec::new(),
@@ -561,7 +562,9 @@ mod tests {
     #[test]
     fn permissions_follow_the_steps() {
         let mut m = Macro::new("x");
-        assert_eq!(m.permissions, vec!["input"]);
+        assert!(m.permissions.is_empty());
+        assert!(m.steps.is_empty());
+        m.steps.push(Step::click());
         m.steps.push(Step::ReadText {
             area: None,
             look_for: "Caught".into(),

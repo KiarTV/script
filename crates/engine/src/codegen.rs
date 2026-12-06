@@ -405,7 +405,12 @@ pub(crate) mod tests {
 
     #[test]
     fn auto_click_matches_the_mockup() {
-        let m = Macro::new("Auto-click");
+        let mut m = Macro::new("Auto-click");
+        m.trigger = Trigger::Hotkey {
+            keys: "Ctrl+Alt+C".into(),
+            mode: HotkeyMode::Toggle,
+        };
+        m.steps = vec![Step::click(), Step::Wait { ms: 80 }];
         assert_eq!(
             generate(&m),
             "-- Auto-click\ntoggle_with(\"Ctrl+Alt+C\", function()\n  forever(function()\n    mouse.left_click()\n    wait(80)\n  end)\nend)\n"
