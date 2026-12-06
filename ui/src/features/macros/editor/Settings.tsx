@@ -23,6 +23,8 @@ export const STEP_LOOK: Record<StepKind | "hotkey", { label: string; head: strin
   do: { label: "DO", head: "var(--color-step-do)", ink: white, line: "var(--color-step-do)" },
   wait: { label: "WAIT", head: white, ink, line: "var(--color-border)" },
   luau: { label: "CODE", head: ink, ink: white, line: ink },
+  // Flow, not an action: plain like a wait, with an ink edge so it stands out from one.
+  repeat: { label: "REPEAT", head: white, ink, line: ink },
   unsupported: { label: "UNKNOWN", head: white, ink, line: "var(--color-border)" },
 };
 
@@ -55,6 +57,7 @@ export const NEW_STEPS: { kind: StepKind; label: string; make: () => Step }[] = 
     make: () => ({ kind: "click", at: "mouse", x: 0.5, y: 0.5, button: "left", hold_ms: 0, times: 1, gap_ms: 0 }),
   },
   { kind: "do", label: "Press, type or run", make: () => ({ kind: "do", action: "press_key", key: "E", times: 1, gap_ms: 0 }) },
+  { kind: "repeat", label: "Repeat", make: () => ({ kind: "repeat", go_to: 0, times: 2 }) },
   { kind: "wait", label: "Wait", make: () => ({ kind: "wait", ms: 500 }) },
   { kind: "luau", label: "Code", make: () => ({ kind: "luau", code: "-- your Lua here\n" }) },
 ];
@@ -238,6 +241,7 @@ export function StepSettings(props: StepProps) {
           />
         </Field>
       )}
+      {step.kind === "repeat" && <RepeatSettings {...props} step={step} />}
       {step.kind === "unsupported" && <p className="m-0 text-sm text-muted">This step needs a newer version of Macro tool.</p>}
       <button
         type="button"
@@ -479,6 +483,26 @@ function DoSettings(props: StepProps & { step: DoStep }) {
           <TextInput label="Pause between" value={String(step.gap_ms)} onChange={(v) => props.onChange({ ...step, gap_ms: num(v) })} />
         </Field>
       )}
+    </Grid>
+  );
+}
+
+function RepeatSettings(props: StepProps & { step: Extract<Step, { kind: "repeat" }> }) {
+  const { step, cards, self } = props;
+  const earlier = cards.slice(0, self).map((name, j) => ({ value: String(j), label: name }));
+  if (earlier.length === 0) return <p className="m-0 text-sm text-muted">Add the steps to repeat before this one.</p>;
+  const from = Math.min(step.go_to, earlier.length - 1);
+  return (
+    <Grid>
+      <Field label="Repeat from">
+        <Pills value={String(from)} options={earlier} onPick={(v) => props.onChange({ ...step, go_to: Number(v) })} />
+      </Field>
+      <Field label="Times in all">
+        <TextInput label="Times in all" value={String(step.times)} onChange={(v) => props.onChange({ ...step, times: Math.max(1, num(v, 1)) })} />
+        <p className="m-0 text-[13px] leading-snug text-muted">
+          {from + 2 === self + 1 ? `Runs step ${self + 1}` : `Runs steps ${from + 2} to ${self + 1}`}, {step.times} times in all, then carries on.
+        </p>
+      </Field>
     </Grid>
   );
 }

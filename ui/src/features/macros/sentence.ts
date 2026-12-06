@@ -61,6 +61,8 @@ function stepParts(s: Step, watch: Area | null): Part[] {
     }
     case "luau":
       return [T("run some code")];
+    case "repeat":
+      return [T(`repeat from step ${s.go_to + 2}, ${s.times} times in all`)];
     default:
       return [];
   }

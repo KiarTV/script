@@ -454,6 +454,8 @@ function cardTitle(s: Step): string {
       return ACTIONS.find((a) => a.name === s.action)?.label ?? s.action;
     case "luau":
       return "Code";
+    case "repeat":
+      return "Repeat";
     default:
       return "Not supported yet";
   }
@@ -495,6 +497,8 @@ function cardDetail(s: Step): string {
       return s.times > 1 ? `${doDetail(s)} · ${s.times}×` : doDetail(s);
     case "luau":
       return `${s.code.split("\n").length} lines`;
+    case "repeat":
+      return `from step ${s.go_to + 2} · ${s.times}× in all`;
     default:
       return "";
   }

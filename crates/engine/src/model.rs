@@ -283,6 +283,14 @@ pub enum Step {
     Luau {
         code: String,
     },
+    /// Goes back to card `go_to` (from 0) until the cards from there to here have run
+    /// `times` times in all, then carries on (ADR 0027).
+    Repeat {
+        #[serde(default)]
+        go_to: u32,
+        #[serde(default = "two")]
+        times: u32,
+    },
     /// Step kinds from a newer version. Not runnable.
     #[serde(other)]
     Unsupported,
@@ -290,6 +298,10 @@ pub enum Step {
 
 fn default_similarity() -> f32 {
     0.85
+}
+
+fn two() -> u32 {
+    2
 }
 
 fn half() -> f32 {

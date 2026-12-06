@@ -171,6 +171,17 @@ test("an If step jumps to the picked card when the text is there", () => {
   expect(screen.getByRole("button", { name: /^Step 4/ }).textContent).toContain("→ step 3");
 });
 
+test("a Repeat card goes back over earlier cards a number of times", () => {
+  show();
+  fireEvent.click(screen.getByRole("button", { name: "Add step" }));
+  fireEvent.click(screen.getByRole("button", { name: "Repeat" }));
+  fireEvent.change(screen.getByRole("textbox", { name: "Times in all" }), { target: { value: "5" } });
+  expect(screen.getByRole("button", { name: "2 · Click" }).getAttribute("aria-pressed")).toBe("true");
+  expect(document.body.textContent).toContain("Runs step 2, 5 times in all, then carries on.");
+  expect(screen.getByRole("button", { name: /^Step 3/ }).textContent).toBe("Repeatfrom step 2 · 5× in all");
+  expect(document.body.textContent).toContain("repeat from step 2, 5 times in all");
+});
+
 test("Test now shows the best % even below the bar, and can set the bar to it", async () => {
   show();
   fireEvent.click(screen.getByRole("button", { name: "Add step" }));

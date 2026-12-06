@@ -100,7 +100,8 @@ A macro is data. Steps are the editable form, and Luau is what actually runs.
 
 Step kinds: `watch_area`, `find_image`, `read_text`, `check`, `click` (mouse | found
 picture | spot, left/right, quick or held, ADR 0019), `do` (press_key | type_text |
-run_macro), `hotkey`, `luau` (raw code block).
+run_macro), `repeat` (back to card `go_to` until it ran `times` times, ADR 0027), `hotkey`,
+`luau` (raw code block).
 `find_image`/`read_text` either look once or wait until it shows (`keep_looking`), optionally
 giving up after `give_up_ms`; then "if it's not there": restart | stop | continue | go_to
 (card `go_to`, e.g. to redo a missed click). "If it's there" (`if_found`, default continue)

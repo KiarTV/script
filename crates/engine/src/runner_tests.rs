@@ -763,6 +763,35 @@ fn a_run_tells_the_editor_which_card_it_is_on() {
 }
 
 #[test]
+fn repeat_runs_the_cards_from_its_target_that_many_times_in_all() {
+    let r = rig("repeat");
+    let mut m = macro_with(HotkeyMode::Once, None);
+    m.steps = vec![
+        Step::act(Action::PressKey { key: "E".into() }),
+        Step::Wait { ms: 1 },
+        Step::act(Action::PressKey { key: "F".into() }),
+        Step::Repeat { go_to: 1, times: 3 },
+        Step::act(Action::PressKey { key: "G".into() }),
+    ];
+    let id = m.id.clone();
+    r.engine.upsert(m).unwrap();
+    r.engine.start(&id, true).unwrap();
+    wait_until("finish", || stopped(&r, &id));
+    assert!(errors(&r).is_empty(), "{:?}", errors(&r));
+    let log = lock(&r.input.log).clone();
+    assert_eq!(
+        log,
+        [
+            "key 0x45 Tap",
+            "key 0x46 Tap",
+            "key 0x46 Tap",
+            "key 0x46 Tap",
+            "key 0x47 Tap"
+        ]
+    );
+}
+
+#[test]
 fn if_the_text_is_there_the_run_skips_ahead() {
     let r = rig("iffound");
     *lock(&r.ocr.0) = "Bag full".into();

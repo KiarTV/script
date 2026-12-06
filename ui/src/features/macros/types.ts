@@ -75,6 +75,8 @@ export type Step =
   | ClickStep
   | DoStep
   | { kind: "luau"; code: string }
+  /** Back to card `go_to` (from 0) until the cards from there to here ran `times` times in all (ADR 0027). */
+  | { kind: "repeat"; go_to: number; times: number }
   | { kind: "unsupported" };
 
 export type StepKind = Step["kind"];

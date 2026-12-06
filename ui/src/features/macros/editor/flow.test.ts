@@ -35,3 +35,8 @@ test("a go-to follows its card when cards move or one is removed", () => {
   // a goes: b slides to 1; the jump to a lands on what's there now.
   expect(removeCard(f, 0).cards[0]).toMatchObject({ go_to: 1, found_go_to: 0 });
 });
+
+test("a Repeat keeps pointing at its card when cards move", () => {
+  const rep: Step = { kind: "repeat", go_to: 1, times: 3 };
+  expect(moveCard(toFlow([a, b, rep]), 1, 0).cards[2]).toEqual({ ...rep, go_to: 0 });
+});

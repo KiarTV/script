@@ -56,6 +56,8 @@ const macros: Macro[] = [
     steps: [
       { kind: "read_text", area: "top_right", look_for: "Bag full", match: "contains", keep_looking: false, if_missing: "restart" },
       { kind: "do", action: "press_key", key: "G", times: 1, gap_ms: 0 },
+      { kind: "wait", ms: 300 },
+      { kind: "repeat", go_to: 1, times: 3 },
       { kind: "do", action: "run_macro", name: "Auto-fish", times: 1, gap_ms: 0 },
       { kind: "wait", ms: 1000 },
     ],

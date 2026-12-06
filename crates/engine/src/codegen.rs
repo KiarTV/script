@@ -58,6 +58,12 @@ pub fn generate(m: &Macro) -> String {
     }
     if m.steps.iter().any(jumps) {
         // A step can send the run to another one (ADR 0022, 0026): number the steps.
+        // Each Repeat counts its rounds in `r<step>`, from 0 on every pass (ADR 0027).
+        for (i, s) in m.steps.iter().enumerate() {
+            if matches!(s, Step::Repeat { .. }) {
+                let _ = writeln!(body, "local r{} = 0", i + 1);
+            }
+        }
         let mut states = String::new();
         for (i, step) in m.steps.iter().enumerate() {
             let mut code = mark(&m.steps, i);
@@ -177,15 +183,18 @@ fn jumps(s: &Step) -> bool {
             if_found,
             ..
         } => to(if_missing) || to(if_found),
+        Step::Repeat { .. } => true,
         _ => false,
     }
 }
 
-/// Where a step's jumps land: step numbers (from 1) in the numbered loop.
+/// Where a step's jumps land: step numbers (from 1) in the numbered loop. A Repeat uses
+/// `missing` and `here`, its own number, which names its counter.
 #[derive(Default, Clone, Copy)]
 struct Targets {
     missing: usize,
     found: usize,
+    here: usize,
 }
 
 /// The step number (from 1) of card `card` (from 0). Only cards count: a wait is a number
@@ -209,6 +218,13 @@ fn cards_before(steps: &[Step], i: usize) -> usize {
 }
 
 fn targets(steps: &[Step], i: usize) -> Targets {
+    if let Step::Repeat { go_to, .. } = &steps[i] {
+        return Targets {
+            missing: card_state(steps, *go_to as usize),
+            found: 0,
+            here: i + 1,
+        };
+    }
     let (Step::FindImage {
         if_missing,
         back_steps,
@@ -233,6 +249,7 @@ fn targets(steps: &[Step], i: usize) -> Targets {
     Targets {
         missing: card_state(steps, missing),
         found: card_state(steps, *found_go_to as usize),
+        here: i + 1,
     }
 }
 
@@ -343,6 +360,14 @@ fn step_code(step: &Step, to: Targets, out: &mut String) {
         Step::Luau { code } => {
             out.push_str(code.trim_end());
             out.push('\n');
+        }
+        Step::Repeat { times, .. } => {
+            let (r, to) = (format!("r{}", to.here), to.missing);
+            // Counted back to 0 when done, so a later pass through here repeats again.
+            let _ = writeln!(
+                out,
+                "{r} += 1\nif {r} < {times} then\n  at = {to}\n  continue\nend\n{r} = 0"
+            );
         }
         Step::Unsupported => out.push_str("-- (this step needs a newer version)\n"),
     }
