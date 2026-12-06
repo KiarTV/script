@@ -27,6 +27,8 @@ interface MacrosState {
    */
   changed: Record<string, { running: boolean; at: number; ran?: number }>;
   seen: (id: string) => void;
+  /** The card (from 1) each running macro is on, from its `step(n)` markers (ADR 0025). */
+  at: Record<string, number>;
   /** Last `notify(text)` from a script. */
   notice: { id: string; text: string } | null;
   load: () => Promise<void>;
@@ -77,6 +79,7 @@ export const useMacros = create<MacrosState>()((set) => ({
       return { changed: Object.fromEntries(Object.entries(s.changed).filter(([k]) => k !== id)) };
     }),
   notice: null,
+  at: {},
 
   load: async () => {
     const [macros, running] = await Promise.all([api.listMacros(), api.runningIds()]);
@@ -100,6 +103,7 @@ export const useMacros = create<MacrosState>()((set) => ({
         set((s) => ({
           running: s.running.filter((id) => id !== e.payload.id),
           changed: { ...s.changed, [e.payload.id]: { running: false, at: now, ran } },
+          at: Object.fromEntries(Object.entries(s.at).filter(([k]) => k !== e.payload.id)),
         }));
       }),
       listen<MacroEvent>("macro-error", (e) =>
@@ -113,6 +117,7 @@ export const useMacros = create<MacrosState>()((set) => ({
         })),
       ),
       listen<MacroEvent>("macro-notify", (e) => set({ notice: { id: e.payload.id, text: e.payload.message ?? "" } })),
+      listen<[string, number]>("macro-step", (e) => set((s) => ({ at: { ...s.at, [e.payload[0]]: e.payload[1] } }))),
       listen<number>("gkey-bank", (e) => set({ bank: e.payload })),
     ]);
     const bank = await api.gkeyBank().catch(() => 0);

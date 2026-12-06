@@ -10,7 +10,7 @@ use script::{Button, Hit, Press};
 use std::{
     collections::{BTreeSet, HashMap},
     sync::{Arc, Mutex},
-    time::Duration,
+    time::{Duration, Instant},
 };
 use vision::{Area, Captured, Target, Template, matcher::best_match};
 
@@ -50,7 +50,20 @@ pub(crate) struct MacroHost {
     geometry: Mutex<Option<(u32, u32, i32, i32)>>,
     /// Keys this run lit; given back when it ends.
     lit: Mutex<BTreeSet<String>>,
+    /// The card the script is on, the one the editor was last told, and when (ADR 0025).
+    at: Mutex<At>,
 }
+
+#[derive(Default)]
+struct At {
+    now: u32,
+    shown: u32,
+    when: Option<Instant>,
+}
+
+/// A fast loop changes card every few ms; the editor hears at most this often, and again
+/// whenever the script waits, so a card it stays on is always shown.
+const STEP_EVERY: Duration = Duration::from_millis(50);
 
 impl MacroHost {
     pub(crate) fn new(
@@ -69,7 +82,22 @@ impl MacroHost {
             templates: Mutex::default(),
             geometry: Mutex::default(),
             lit: Mutex::default(),
+            at: Mutex::default(),
         }
+    }
+
+    /// Tells the editor which card runs, if that changed and `force` or it's been a while.
+    fn show_step(&self, force: bool) {
+        let mut at = lock(&self.at);
+        if at.now == at.shown || !(force || at.when.is_none_or(|t| t.elapsed() >= STEP_EVERY)) {
+            return;
+        }
+        at.shown = at.now;
+        at.when = Some(Instant::now());
+        (self.inner.sink)(EngineEvent::Step {
+            id: self.m.id.clone(),
+            n: at.now,
+        });
     }
 
     // shortcut: keys lit by `light()` in Code steps aren't shared: two macros lighting the
@@ -246,7 +274,13 @@ impl script::Host for MacroHost {
     }
 
     fn wait(&self, ms: u64) -> bool {
+        self.show_step(true);
         self.flag.wait(Duration::from_millis(ms))
+    }
+
+    fn at_step(&self, n: u32) {
+        lock(&self.at).now = n;
+        self.show_step(false);
     }
 
     fn running(&self) -> bool {

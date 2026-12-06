@@ -717,3 +717,32 @@ fn a_test_look_reports_the_best_match_even_below_the_bar_and_the_text_read() {
     assert_eq!(read.text.as_deref(), Some("Click Fast! (120)"));
     assert!(r.engine.look(&m, 3).is_err(), "a wait can't be tested");
 }
+
+#[test]
+fn a_run_tells_the_editor_which_card_it_is_on() {
+    let r = rig("steps");
+    let mut m = macro_with(HotkeyMode::Once, None);
+    m.steps = vec![
+        Step::click(),
+        Step::Wait { ms: 1 },
+        Step::click(),
+        Step::Wait { ms: 1 },
+    ];
+    let id = m.id.clone();
+    r.engine.upsert(m).unwrap();
+    r.engine.start(&id, true).unwrap();
+    wait_until("stopped", || {
+        lock(&r.events)
+            .iter()
+            .any(|e| matches!(e, EngineEvent::Stopped { .. }))
+    });
+    let cards: Vec<u32> = lock(&r.events)
+        .iter()
+        .filter_map(|e| match e {
+            EngineEvent::Step { n, .. } => Some(*n),
+            _ => None,
+        })
+        .collect();
+    // Card 2 comes within 50 ms of card 1; the wait after it still shows it.
+    assert_eq!(cards, [1, 2]);
+}

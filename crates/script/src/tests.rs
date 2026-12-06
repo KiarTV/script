@@ -77,12 +77,24 @@ impl Host for Fake {
     fn notify(&self, t: &str) {
         self.push(format!("notify {t}"));
     }
+    fn at_step(&self, n: u32) {
+        self.push(format!("step {n}"));
+    }
 }
 
 fn go(code: &str, fake: Fake) -> (Result<(), ScriptError>, Vec<String>) {
     let fake = Arc::new(fake);
     let r = run(code, fake.clone(), Options::default());
     (r, fake.log())
+}
+
+#[test]
+fn step_reports_the_card_and_rejects_non_numbers() {
+    let (r, log) = go("step(1); mouse.left_click(); step(2)", Fake::default());
+    r.unwrap();
+    assert_eq!(log, ["step 1", "mouse Left Tap", "step 2"]);
+    let (r, _) = go("step(\"x\")", Fake::default());
+    assert!(r.is_err());
 }
 
 #[test]

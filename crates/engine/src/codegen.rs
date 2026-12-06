@@ -72,7 +72,7 @@ pub fn generate(m: &Macro) -> String {
         // A step can send the run back to an earlier one (ADR 0022): number the steps.
         let mut states = String::new();
         for (i, step) in m.steps.iter().enumerate() {
-            let mut code = String::new();
+            let mut code = mark(&m.steps, i);
             step_code(step, back_target(&m.steps, i), &mut code);
             let word = if i == 0 { "if" } else { "elseif" };
             let _ = write!(states, "{word} at == {} then\n{}", i + 1, indent(&code));
@@ -85,7 +85,8 @@ pub fn generate(m: &Macro) -> String {
             indent(&states)
         );
     } else {
-        for step in &m.steps {
+        for (i, step) in m.steps.iter().enumerate() {
+            body.push_str(&mark(&m.steps, i));
             step_code(step, 0, &mut body);
         }
     }
@@ -160,6 +161,22 @@ local function wait_for_text(where, test, ms)
   return true
 end
 ";
+
+/// `step(n)` before card `n` tells the editor where the run is (ADR 0025). Waits are the
+/// lines between cards: they get none.
+fn mark(steps: &[Step], i: usize) -> String {
+    if matches!(steps[i], Step::Wait { .. }) {
+        return String::new();
+    }
+    let n = steps[..=i]
+        .iter()
+        .filter(|s| !matches!(s, Step::Wait { .. }))
+        .count();
+    format!(
+        "step({n})
+"
+    )
+}
 
 /// The step number (from 1) that step `i`'s "go back" lands on. Only cards count: a wait
 /// is a number on the line between cards.
@@ -413,7 +430,7 @@ pub(crate) mod tests {
         m.steps = vec![Step::click(), Step::Wait { ms: 80 }];
         assert_eq!(
             generate(&m),
-            "-- Auto-click\ntoggle_with(\"Ctrl+Alt+C\", function()\n  forever(function()\n    mouse.left_click()\n    wait(80)\n  end)\nend)\n"
+            "-- Auto-click\ntoggle_with(\"Ctrl+Alt+C\", function()\n  forever(function()\n    step(1)\n    mouse.left_click()\n    wait(80)\n  end)\nend)\n"
         );
     }
 

@@ -185,12 +185,21 @@ setTimeout(() => useMacros.setState({ changed: { click: { running: false, at: Da
 
 const open = params.get("open");
 if (open) {
-  const tryOpen = (st: ReturnType<typeof useMacros.getState>) => {
-    if (!st.macros.some((m) => m.id === open)) return false;
-    st.open(open);
-    return true;
-  };
-  if (!tryOpen(useMacros.getState())) {
-    const unsub = useMacros.subscribe((st) => tryOpen(st) && unsub());
+  const has = (st: ReturnType<typeof useMacros.getState>) => st.macros.some((m) => m.id === open);
+  if (has(useMacros.getState())) useMacros.getState().open(open);
+  else {
+    // Unsubscribe before opening: open() sets state, which would call this again.
+    const unsub = useMacros.subscribe((st) => {
+      if (!has(st)) return;
+      unsub();
+      st.open(open);
+    });
   }
 }
+
+// The running Auto-fish walks its cards, like `step(n)` events from a real run (ADR 0025).
+// ?card=N holds it on card N (for screenshots).
+let card = Number(params.get("card") ?? 1) - 1;
+const walk = () => useMacros.setState((s) => ({ running: ["fish"], at: { ...s.at, fish: (card % 4) + 1 } }));
+setTimeout(walk, 500);
+if (!params.has("card")) setInterval(() => (card++, walk()), 1200);

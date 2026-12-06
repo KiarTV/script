@@ -136,6 +136,7 @@ run_macro(name)
 notify(text)
 light(key_or_zone, color)          -- no-op when no lighting backend
 running() -> bool                  -- false once stopped or panic key pressed
+step(n)                            -- "now on card n": lights the card in the editor (ADR 0025)
 ```
 
 Limits: a per-tick instruction budget and a memory cap (Luau interrupts) so a bad

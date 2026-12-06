@@ -158,6 +158,11 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn on_engine_event(app: &AppHandle, event: EngineEvent) {
+    // Often and only for the editor: no tray update. Payload: [macro id, card from 1].
+    if let EngineEvent::Step { id, n } = event {
+        let _ = app.emit("macro-step", (id, n));
+        return;
+    }
     let ev =
         |id: String, message: Option<String>, line: Option<u32>| MacroEvent { id, message, line };
     let (name, payload) = match event {
@@ -169,6 +174,7 @@ fn on_engine_event(app: &AppHandle, event: EngineEvent) {
         }
         EngineEvent::Trace { id, line } => ("macro-trace", ev(id, Some(line), None)),
         EngineEvent::Notify { id, text } => ("macro-notify", ev(id, Some(text), None)),
+        EngineEvent::Step { .. } => return,
     };
     let _ = app.emit(name, payload);
     update_tray(app);

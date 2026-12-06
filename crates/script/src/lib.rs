@@ -68,6 +68,8 @@ pub trait Host: Send + Sync {
     fn light(&self, _key: &str, _color: &str) -> Result<(), String> {
         Ok(())
     }
+    /// The script reached card `n` (from 1) of the macro's steps, for the editor (ADR 0025).
+    fn at_step(&self, _n: u32) {}
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -481,6 +483,14 @@ fn register_api(lua: &Lua, g: &Table, host: Arc<dyn Host>, opts: Options) -> mlu
     g.set(
         "light",
         lua.create_function(move |_, (k, c): (String, String)| h.light(&k, &c).map_err(host_err))?,
+    )?;
+    let h = host.clone();
+    g.set(
+        "step",
+        lua.create_function(move |_, n: u32| {
+            h.at_step(n);
+            Ok(())
+        })?,
     )?;
     let h = host;
     g.set(

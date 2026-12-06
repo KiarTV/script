@@ -80,6 +80,11 @@ pub enum EngineEvent {
         id: String,
         text: String,
     },
+    /// The running macro is on card `n` (from 1) of its steps (ADR 0025).
+    Step {
+        id: String,
+        n: u32,
+    },
 }
 
 #[derive(Default)]

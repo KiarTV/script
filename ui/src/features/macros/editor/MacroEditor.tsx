@@ -20,6 +20,7 @@ export function MacroEditor({ saved }: { saved: Macro }) {
   const running = useMacros((s) => s.running);
   const lastError = useMacros((s) => (s.lastError?.id === saved.id ? s.lastError : null));
   const traces = useMacros((s) => s.traces[saved.id]);
+  const at = useMacros((s) => (isRunning ? s.at[saved.id] : undefined));
   const notice = useMacros((s) => (s.notice?.id === saved.id ? s.notice.text : null));
   const { open, save, remove, setEnabled, testRun, replace } = useMacros.getState();
 
@@ -281,6 +282,7 @@ export function MacroEditor({ saved }: { saved: Macro }) {
                       title={cardTitle(s)}
                       detail={cardDetail(s)}
                       selected={sel === i}
+                      active={at === i + 1}
                       onPick={() => setSel(i)}
                       lifted={dragging === i}
                       onGrab={(e) => grab(e, i)}
@@ -533,6 +535,8 @@ function StepCard(props: {
   onGrab?: (e: ReactPointerEvent) => void;
   onKeyDown?: (e: KeyboardEvent) => void;
   lifted?: boolean;
+  /** The running macro is on this card (ADR 0025). */
+  active?: boolean;
 }) {
   const look = STEP_LOOK[props.kind];
   return (
@@ -542,8 +546,9 @@ function StepCard(props: {
       onKeyDown={props.onKeyDown}
       aria-pressed={props.selected}
       aria-keyshortcuts={props.onKeyDown ? "Alt+ArrowLeft Alt+ArrowRight" : undefined}
-      aria-label={`Step ${props.num}: ${props.title}`}
-      className={`flex flex-[0_0_142px] cursor-pointer flex-col overflow-hidden rounded-[6px] border-2 bg-surface p-0 text-left font-ui text-ink ${props.selected ? "border-[3px] border-ink" : "border-border hover:border-ink"} ${props.lifted ? "relative z-10 -translate-y-1 shadow-[0_10px_24px_-6px_color-mix(in_srgb,var(--color-shade)_45%,transparent)]" : ""}`}
+      aria-label={`Step ${props.num}: ${props.title}${props.active ? " (running)" : ""}`}
+      aria-current={props.active ? "step" : undefined}
+      className={`flex flex-[0_0_142px] cursor-pointer flex-col overflow-hidden rounded-[6px] border-2 bg-surface p-0 text-left font-ui text-ink ${props.active ? "live-dot" : ""} ${props.selected ? "border-[3px]" : ""} ${props.active ? "border-hot" : props.selected ? "border-ink" : "border-border hover:border-ink"} ${props.lifted ? "relative z-10 -translate-y-1 shadow-[0_10px_24px_-6px_color-mix(in_srgb,var(--color-shade)_45%,transparent)]" : ""}`}
     >
       <span
         onPointerDown={props.onGrab}
@@ -554,6 +559,7 @@ function StepCard(props: {
       </span>
       <span className="box-border flex w-full flex-col gap-2 p-2.5">
         <span className="text-xs leading-snug break-words text-muted">{props.detail}</span>
+        {props.active && <span className="text-xs font-semibold text-hot-ink">Running</span>}
       </span>
     </button>
   );
