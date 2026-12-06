@@ -16,6 +16,8 @@ const BUDGET: u32 = 2_000_000;
 const MEMORY_LIMIT: usize = 64 * 1024 * 1024;
 /// Longest single `wait` (and jitter): 10 minutes.
 const MAX_WAIT_MS: f64 = 600_000.0;
+/// `click(at)`: hover this long before clicking (~2 frames at 60 fps).
+const AIM_SETTLE_MS: u64 = 30;
 /// Marker error that unwinds a script when it was stopped; not shown as an error.
 const STOPPED: &str = "__macro_stopped__";
 
@@ -460,9 +462,15 @@ fn register_api(lua: &Lua, g: &Table, host: Arc<dyn Host>, opts: Options) -> mlu
         "click",
         lua.create_function(move |_, (at, button): (Option<Table>, Option<String>)| {
             let b = button_from(button)?;
-            if let Some(t) = at {
-                let (x, y) = point_from(&t)?;
-                h.mouse_move(x, y).map_err(host_err)?;
+            let Some(t) = at else {
+                return h.mouse_button(b, Press::Tap).map_err(host_err);
+            };
+            let (x, y) = point_from(&t)?;
+            // Games read the mouse once a frame: a jump and a same-instant tap is missed
+            // (Roblox buttons). Hover a couple of frames first.
+            h.mouse_move(x, y).map_err(host_err)?;
+            if h.wait(AIM_SETTLE_MS) {
+                return Err(stopped());
             }
             h.mouse_button(b, Press::Tap).map_err(host_err)
         })?,

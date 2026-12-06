@@ -294,8 +294,8 @@ fn find_image_click_and_text() {
     );
     r.unwrap();
     assert_eq!(log[0], "find bobber.png (0.28, 0.26, 0.44, 0.48) 0.9");
-    assert_eq!(log[1], "move 0.55 0.60");
-    assert_eq!(log[2], "mouse Left Tap");
+    // An aimed click hovers first (games miss a jump and a same-instant tap).
+    assert_eq!(log[1..4], ["move 0.55 0.60", "wait 30", "mouse Left Tap"]);
 }
 
 #[test]

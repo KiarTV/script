@@ -159,7 +159,8 @@ fn ccoeff_rows(
             )
         })
         .collect();
-    let n = pts.len() as f32;
+    let n_px = pts.len() as u64;
+    let n = n_px as f32;
     let mean = pts.iter().map(|p| p.1).sum::<f32>() / n;
     let pts: Vec<(usize, f32)> = pts.into_iter().map(|(i, t)| (i, t - mean)).collect();
     let t_var: f32 = pts.iter().map(|p| p.1 * p.1).sum();
@@ -175,16 +176,18 @@ fn ccoeff_rows(
                 let mut best = (0, y, f32::MIN);
                 for x in xs.clone() {
                     let base = y as usize * stride + x as usize;
-                    let (mut s_it, mut s_i, mut s_ii) = (0.0f32, 0.0f32, 0.0f32);
+                    let (mut s_it, mut s_i, mut s_ii) = (0.0f32, 0u64, 0u64);
                     for &(off, t) in &pts {
-                        let i = f32::from(raw[base + off]);
-                        s_it += i * t;
-                        s_i += i;
-                        s_ii += i * i;
+                        let i = raw[base + off];
+                        s_it += f32::from(i) * t;
+                        s_i += u64::from(i);
+                        s_ii += u64::from(i) * u64::from(i);
                     }
-                    let i_var = s_ii - s_i * s_i / n;
+                    // Exact integers: in f32, s_ii - s_i²/n on a near-flat patch (camera
+                    // swinging) was rounding noise and gave "141% similar".
+                    let i_var = (n_px * s_ii - s_i * s_i) as f32 / n;
                     let score = if i_var > 1e-3 {
-                        s_it / (t_var * i_var).sqrt()
+                        (s_it / (t_var * i_var).sqrt()).min(1.0)
                     } else {
                         0.0
                     };
@@ -341,6 +344,17 @@ mod tests {
         let m = best_match(&frame, &tpl, area).unwrap();
         println!("missing picture best score: {:.3}", m.score);
         assert!(m.score < 0.6, "{m:?}");
+    }
+
+    #[test]
+    fn near_flat_patch_never_scores_above_one() {
+        // A blurred, almost flat game frame: big sums, tiny variance (gave "141% similar").
+        let checker = |x: u32, y: u32| ((x / 6 + y / 6) % 2) as u8;
+        let img = GrayImage::from_fn(330, 330, |x, y| Luma([254 + checker(x, y)]));
+        let tpl = GrayImage::from_fn(300, 300, |x, y| Luma([checker(x, y) * 200]));
+        let rows = ccoeff_rows(&img, &tpl, None, 0..31, 0..31).unwrap();
+        let worst = rows.iter().map(|r| r.2).fold(f32::MIN, f32::max);
+        assert!(worst <= 1.0, "score {worst}");
     }
 
     #[test]

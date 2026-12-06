@@ -2,7 +2,7 @@
 type: memory
 description: Things that bit us and must not bite again — Windows, games, tooling quirks.
 inject: always
-updated: 2026-12-04
+updated: 2026-12-06
 ---
 # Gotchas
 
@@ -24,3 +24,7 @@ took more than one try to understand.
   `@codemirror/autocomplete` via `codemirror`) can't be imported until it's a direct dep.
 - Jump targets (`go_to`, `found_go_to`, Repeat) are card indexes from 0: when cards move
   or go, `retarget` in flow.ts must follow them. [[0026-picture-and-text-steps-can-go-to-any-step-found-or-not]]
+- Games read the mouse once a frame (Roblox): a cursor jump plus a same-instant tap is
+  missed → `click(at)` hovers `AIM_SETTLE_MS` first (script/lib.rs).
+- Matcher sums in f32 cancel on bright, near-flat patches (scores over 100%) → patch sums
+  are exact integers in `ccoeff_rows` (vision/matcher.rs).
