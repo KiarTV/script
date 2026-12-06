@@ -243,13 +243,17 @@ export function StepSettings(props: StepProps) {
       )}
       {step.kind === "repeat" && <RepeatSettings {...props} step={step} />}
       {step.kind === "unsupported" && <p className="m-0 text-sm text-muted">This step needs a newer version of Macro tool.</p>}
-      <button
-        type="button"
-        onClick={props.onRemove}
-        className="min-h-11 cursor-pointer self-start rounded-[6px] border border-off bg-surface px-3.5 font-ui text-[13px] font-semibold text-ink"
-      >
-        Remove step
-      </button>
+      <div className="flex flex-wrap gap-2.5">
+        <button type="button" onClick={props.onRemove} className={smallBtn}>
+          Remove step
+        </button>
+        {/* Only this card becomes code; the rest stay steps (ADR 0029). Jumps need the loop around them. */}
+        {step.kind !== "luau" && step.kind !== "unsupported" && !jumps(step) && (
+          <button type="button" onClick={() => void api.stepCode(step).then((code) => props.onChange({ kind: "luau", code }))} className={smallBtn}>
+            Turn into code
+          </button>
+        )}
+      </div>
     </>
   );
 }
@@ -593,6 +597,10 @@ function AreaPicker(props: { area: Area | null; draft: Macro; allowWatched?: boo
     </div>
   );
 }
+
+/** A card that sends the run to another card (ADR 0026, 0027). */
+const jumps = (s: Step) =>
+  s.kind === "repeat" || ((s.kind === "find_image" || s.kind === "read_text") && (s.if_missing === "go_to" || s.if_found === "go_to"));
 
 const smallBtn = "min-h-11 cursor-pointer rounded-[6px] border border-off bg-surface px-3.5 font-ui text-[13px] font-semibold text-ink";
 

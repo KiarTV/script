@@ -108,6 +108,12 @@ pub fn preview_code(m: Macro) -> String {
     codegen::generate(&m)
 }
 
+/// "Turn into code" on one card (ADR 0029).
+#[tauri::command]
+pub fn step_code(step: engine::model::Step) -> String {
+    codegen::card_code(&step)
+}
+
 #[derive(serde::Serialize)]
 pub struct Frozen {
     data_url: String,

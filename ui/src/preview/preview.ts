@@ -110,6 +110,8 @@ mockIPC(
       case "save_macro":
       case "set_enabled":
         return a.m ?? { ...macros.find((m) => m.id === a.id), enabled: a.enabled };
+      case "step_code":
+        return "if hit then click(hit) end\n";
       case "preview_code":
         return "-- generated from steps\nevery_ms(400, function()\n  local hit = find_image(\"bobber.png\", { area = area(\"middle\"), similarity = 0.85 })\n  if hit then click(hit) end\nend)\n";
       case "ghub_backlight":

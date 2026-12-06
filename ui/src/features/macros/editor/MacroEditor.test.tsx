@@ -11,6 +11,7 @@ vi.mock("../api", () => ({
   api: {
     saveMacro: vi.fn(async (m: Macro) => m),
     previewCode: vi.fn(async () => "-- code"),
+    stepCode: vi.fn(async () => "mouse.left_click()\n"),
     templateUrl: vi.fn(async () => "data:,"),
     testLook: vi.fn(async () => ({
       frame: { data_url: "data:,", width: 100, height: 50 },
@@ -180,6 +181,18 @@ test("a Repeat card goes back over earlier cards a number of times", () => {
   expect(document.body.textContent).toContain("Runs step 2, 5 times in all, then carries on.");
   expect(screen.getByRole("button", { name: /^Step 3/ }).textContent).toBe("Repeatfrom step 2 · 5× in all");
   expect(document.body.textContent).toContain("repeat from step 2, 5 times in all");
+});
+
+test("one card turns into code; the others stay steps", async () => {
+  show();
+  fireEvent.click(screen.getByRole("button", { name: /^Step 2/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Turn into code" }));
+  expect(await screen.findByRole("button", { name: "Step 2: Code" })).toBeTruthy();
+  expect(screen.queryByText(/You edited this code by hand/)).toBeNull();
+  // A card that goes to another card can't: its code needs the loop around it.
+  fireEvent.click(screen.getByRole("button", { name: "Add step" }));
+  fireEvent.click(screen.getByRole("button", { name: "If text shows…" }));
+  expect(screen.queryByRole("button", { name: "Turn into code" })).toBeNull();
 });
 
 test("Test now shows the best % even below the bar, and can set the bar to it", async () => {

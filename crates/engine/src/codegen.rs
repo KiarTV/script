@@ -11,26 +11,36 @@ pub fn generate(m: &Macro) -> String {
         let _ = writeln!(out, "-- only while {} is in front", w.value);
     }
     let needs = |f: fn(&Step) -> bool| m.steps.iter().any(f);
-    if needs(|s| {
-        matches!(
-            s,
-            Step::FindImage {
-                keep_looking: true,
-                ..
-            }
-        )
-    }) {
+    // A Code card made with "Turn into code" (ADR 0029) still uses what its step used.
+    let in_code = |w: &str| {
+        m.steps
+            .iter()
+            .any(|s| matches!(s, Step::Luau { code } if code.contains(w)))
+    };
+    if in_code("wait_for_image(")
+        || needs(|s| {
+            matches!(
+                s,
+                Step::FindImage {
+                    keep_looking: true,
+                    ..
+                }
+            )
+        })
+    {
         out.push_str(HELPER_IMAGE);
     }
-    if needs(|s| {
-        matches!(
-            s,
-            Step::ReadText {
-                keep_looking: true,
-                ..
-            }
-        )
-    }) {
+    if in_code("wait_for_text(")
+        || needs(|s| {
+            matches!(
+                s,
+                Step::ReadText {
+                    keep_looking: true,
+                    ..
+                }
+            )
+        })
+    {
         out.push_str(HELPER_TEXT);
     }
 
@@ -41,19 +51,21 @@ pub fn generate(m: &Macro) -> String {
             Step::WatchArea { .. } | Step::FindImage { .. } | Step::ReadText { .. }
         )
     });
-    if uses_area {
+    if uses_area || in_code("watch") {
         body.push_str("local watch = area(\"whole_screen\")\n");
     }
-    if needs(|s| {
-        matches!(
-            s,
-            Step::FindImage { .. }
-                | Step::Click {
-                    at: ClickAt::Picture,
-                    ..
-                }
-        )
-    }) {
+    if in_code("hit")
+        || needs(|s| {
+            matches!(
+                s,
+                Step::FindImage { .. }
+                    | Step::Click {
+                        at: ClickAt::Picture,
+                        ..
+                    }
+            )
+        })
+    {
         body.push_str("local hit = nil\n");
     }
     if m.steps.iter().any(jumps) {
@@ -247,6 +259,14 @@ fn targets(steps: &[Step], i: usize) -> Targets {
         found: card_state(steps, *found_go_to as usize),
         here: i + 1,
     }
+}
+
+/// One card's code for "Turn into code" (ADR 0029). Not for cards that jump: their code
+/// needs the numbered loop around them.
+pub fn card_code(step: &Step) -> String {
+    let mut out = String::new();
+    step_code(step, Targets::default(), &mut out);
+    out
 }
 
 fn step_code(step: &Step, to: Targets, out: &mut String) {
@@ -650,6 +670,28 @@ pub(crate) mod tests {
             "wait(3500)",
         ] {
             assert!(code.contains(want), "missing {want:?} in:\n{code}");
+        }
+    }
+
+    #[test]
+    fn a_card_turned_into_code_runs_like_the_card() {
+        let mut fish = auto_fish();
+        let before = generate(&fish);
+        // Every card that doesn't jump becomes a Code card with its own code.
+        for s in &mut fish.steps {
+            if !matches!(s, Step::Wait { .. }) {
+                *s = Step::Luau { code: card_code(s) };
+            }
+        }
+        let after = generate(&fish);
+        for want in [
+            "local function wait_for_image(name, opts, ms)",
+            "local function wait_for_text(where, test, ms)",
+            "local watch = area(\"whole_screen\")",
+            "local hit = nil",
+            "hit = wait_for_image(\"hold_to_cast.png\"",
+        ] {
+            assert!(before.contains(want) && after.contains(want), "{want:?}");
         }
     }
 

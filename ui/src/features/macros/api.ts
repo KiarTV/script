@@ -1,6 +1,6 @@
 // Typed wrappers for the Tauri commands in src-tauri/src/commands.rs.
 import { invoke } from "@tauri-apps/api/core";
-import type { Macro } from "./types";
+import type { Macro, Step } from "./types";
 
 export interface Frozen {
   data_url: string;
@@ -60,6 +60,8 @@ export const api = {
   runMacro: (id: string) => invoke<null>("run_macro", { id }),
   stopAll: () => invoke<null>("stop_all"),
   previewCode: (m: Macro) => invoke<string>("preview_code", { m }),
+  /** One card's code, for "Turn into code" (ADR 0029). */
+  stepCode: (step: Step) => invoke<string>("step_code", { step }),
   captureWindow: (id: string, delayMs: number) => invoke<Frozen>("capture_window", { id, delayMs }),
   /** Settings: the pulse colour for macros without their own (ADR 0024). */
   setRunColor: (color: string) => invoke<null>("set_run_color", { color }),
