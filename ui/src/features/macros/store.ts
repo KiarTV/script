@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { api, type GhubReport, type MacroEvent } from "./api";
 import type { Macro } from "./types";
 import { useBoardPrefs } from "./boardPrefs";
+import { fromBase64, type MacroClip } from "./clip";
 
 export interface MacroError {
   id: string;
@@ -47,6 +48,9 @@ interface MacrosState {
   assignKey: (id: string, keys: string, replace: boolean) => Promise<void>;
   /** Takes a macro off its key, which turns it off. */
   unassign: (id: string) => Promise<void>;
+  /** Adds a copied macro with its pictures (ADR 0032): a new id, off and on no key, so it
+   * can't run until you put it on one. */
+  paste: (clip: MacroClip) => Promise<void>;
   importGhub: () => Promise<GhubReport>;
   testRun: (id: string) => Promise<void>;
   stopAll: () => Promise<void>;
@@ -176,6 +180,15 @@ export const useMacros = create<MacrosState>()((set) => ({
     const { macros, save } = useMacros.getState();
     const m = macros.find((x) => x.id === id);
     if (m) await save(offKey(m));
+  },
+
+  paste: async ({ macro, pictures }) => {
+    const m = offKey({ ...macro, id: crypto.randomUUID(), name: `${macro.name} (copy)` });
+    const saved = await api.putMacro(
+      m,
+      pictures.map((p) => [p.name, fromBase64(p.png)]),
+    );
+    set((s) => ({ macros: [...s.macros, saved] }));
   },
 
   importGhub: async () => {

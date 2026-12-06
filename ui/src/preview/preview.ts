@@ -115,6 +115,14 @@ mockIPC(
         return macros;
       case "running_ids":
         return running;
+      case "put_macro":
+        return a.m;
+      case "template_bytes":
+        return new Uint8Array([137, 80, 78, 71]).buffer;
+      case "upload_template": {
+        const m = macros.find((x) => x.id === a.id);
+        return m && { ...m, assets: [...m.assets, a.name] };
+      }
       case "save_macro":
       case "set_enabled":
         return a.m ?? { ...macros.find((m) => m.id === a.id), enabled: a.enabled };
@@ -221,6 +229,15 @@ if (pick) setTimeout(() => document.querySelector<HTMLElement>(`[data-card="${pi
 // ?exit=2-missing opens that exit's strip (for screenshots).
 const exitParam = params.get("exit");
 if (exitParam) setTimeout(() => document.querySelector<HTMLElement>(`[data-exit="${exitParam}"]`)?.click(), 1700);
+// ?menu=<id> right-clicks that macro's row on the Macros page (for screenshots).
+const menuParam = params.get("menu");
+if (menuParam)
+  setTimeout(() => {
+    const name = macros.find((m) => m.id === menuParam)?.name;
+    const row = document.querySelector<HTMLElement>(`[aria-label="Edit ${name}"]`);
+    const r = row?.getBoundingClientRect();
+    if (r) row?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: r.left + 60, clientY: r.top + 30 }));
+  }, 1500);
 // ?capture opens "Capture from screen" on the picked card (for screenshots).
 if (params.has("capture")) setTimeout(() => [...document.querySelectorAll("button")].find((b) => b.textContent === "Capture from screen")?.click(), 1900);
 // …and drags a box on it, so the handles and the cut-out show.

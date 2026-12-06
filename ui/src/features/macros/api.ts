@@ -69,8 +69,9 @@ export const api = {
   testLook: (m: Macro, index: number, delayMs: number) => invoke<Tested>("test_look", { m, index, delayMs }),
   saveTemplate: (id: string, name: string, rect: PxBox, round: boolean) =>
     invoke<Macro>("save_template", { id, name, rect, round }),
-  uploadTemplate: (id: string, name: string, bytes: number[]) =>
-    invoke<Macro>("upload_template", { id, name, bytes }),
+  /** `window`: the size of the window it was cut from, when known (a pasted card's picture). */
+  uploadTemplate: (id: string, name: string, bytes: number[], window?: [number, number]) =>
+    invoke<Macro>("upload_template", { id, name, bytes, window }),
   templateUrl: (id: string, name: string) => invoke<string>("template_url", { id, name }),
   /** A picture file's bytes as stored (sync hashes these). */
   templateBytes: (id: string, name: string) => invoke<ArrayBuffer>("template_bytes", { id, name }),

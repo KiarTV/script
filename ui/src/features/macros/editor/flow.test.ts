@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { addCard, fromFlow, moveCard, removeCard, setGap, toFlow } from "./flow";
+import { addCard, fromFlow, insertCard, moveCard, removeCard, setGap, toFlow } from "./flow";
 import type { Step } from "../types";
 
 const a: Step = { kind: "click", at: "mouse", x: 0.5, y: 0.5, button: "left", hold_ms: 0, times: 1, gap_ms: 0 };
@@ -34,6 +34,16 @@ test("a go-to follows its card when cards move or one is removed", () => {
   expect(moveCard(f, 2, 0).cards[2]).toMatchObject({ go_to: 0, found_go_to: 1 });
   // a goes: b slides to 1; the jump to a lands on what's there now.
   expect(removeCard(f, 0).cards[0]).toMatchObject({ go_to: 1, found_go_to: 0 });
+});
+
+test("a duplicate goes right after its card, keeps the wait after it, and jumps still land on the same cards", () => {
+  const jump: Step = { kind: "find_image", template: "x.png", similarity: 0.8, area: null, keep_looking: false, if_missing: "go_to", go_to: 2, if_found: "go_to", found_go_to: 0 };
+  const f = toFlow([a, jump, w(100), b]);
+  const g = insertCard(f, 2, f.cards[1]);
+  expect(fromFlow(g).map((s) => s.kind)).toEqual(["click", "find_image", "find_image", "wait", "do"]);
+  // b moved from 2 to 3: both copies follow it; a stays 0.
+  expect(g.cards[1]).toMatchObject({ go_to: 3, found_go_to: 0 });
+  expect(g.cards[2]).toMatchObject({ go_to: 3, found_go_to: 0 });
 });
 
 test("a Repeat keeps pointing at its card when cards move", () => {

@@ -46,6 +46,13 @@ pub fn run() -> tauri::Result<()> {
     tauri::Builder::default()
         .setup(|app| {
             init_log(app.handle());
+            // Built here, not from the config ("create": false), only so the page may read the
+            // clipboard: pasting cards and macros (ADR 0032).
+            if let Some(main) = app.config().app.windows.first() {
+                tauri::WebviewWindowBuilder::from_config(app.handle(), main)?
+                    .enable_clipboard_access()
+                    .build()?;
+            }
             setup(app.handle())?;
             Ok(())
         })

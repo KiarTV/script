@@ -283,18 +283,20 @@ pub fn save_template(
     store_template(&state, &id, &name, &img, frame.dimensions())
 }
 
-/// A picture from disk. Its source window size is unknown, so it's matched unscaled.
+/// A picture from disk, or pasted with a card (ADR 0032) with the window size it was cut
+/// from. Without one it's matched unscaled.
 #[tauri::command]
 pub fn upload_template(
     state: State<AppState>,
     id: String,
     name: String,
     bytes: Vec<u8>,
+    window: Option<(u32, u32)>,
 ) -> CmdResult<Macro> {
     let img = image::load_from_memory(&bytes)
         .map_err(|e| format!("only PNG pictures work: {e}"))?
         .to_rgba8();
-    store_template(&state, &id, &name, &img, (0, 0))
+    store_template(&state, &id, &name, &img, window.unwrap_or((0, 0)))
 }
 
 #[tauri::command]

@@ -64,6 +64,13 @@ export const removeCard = (f: Flow, k: number): Flow => ({
   gaps: [...f.gaps.slice(0, k), (f.gaps[k] ?? 0) + (f.gaps[k + 1] ?? 0), ...f.gaps.slice(k + 2)],
 });
 
+/** A card goes in at `at` with no wait before it (pasted or duplicated). Jumps to the cards
+ * from `at` on follow them, the new card's own jumps too. */
+export const insertCard = (f: Flow, at: number, s: Step): Flow => ({
+  cards: retarget([...f.cards.slice(0, at), s, ...f.cards.slice(at)], (old) => (old >= at ? old + 1 : old)),
+  gaps: [...f.gaps.slice(0, at), 0, ...f.gaps.slice(at)],
+});
+
 /** A new card goes after the last one; the wait after every card stays at the end. */
 export const addCard = (f: Flow, s: Step): Flow => ({
   cards: [...f.cards, s],

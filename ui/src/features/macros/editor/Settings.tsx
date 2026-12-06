@@ -229,6 +229,8 @@ interface StepProps {
   draft: Macro;
   onChange: (s: Step) => void;
   onRemove: () => void;
+  /** A copy right after it (Ctrl+D). */
+  onDuplicate: () => void;
   /** The backend changed the macro (a picture was saved). */
   onMacro: (m: Macro) => void;
 }
@@ -249,6 +251,15 @@ export function StepSettings(props: StepProps) {
             Turn into code
           </button>
         )}
+        <button
+          type="button"
+          onClick={props.onDuplicate}
+          title="Ctrl+D. Ctrl+C and Ctrl+V copy a step into another macro too."
+          aria-keyshortcuts="Control+D"
+          className={linkBtn}
+        >
+          Duplicate
+        </button>
         <button type="button" onClick={props.onRemove} className={linkBtn}>
           Remove step
         </button>

@@ -7,13 +7,14 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useMacros } from "./store";
 import { sentence } from "./sentence";
-import { Dialog, ErrorNote, Switch, field, outlineBtn, headerRow, pageHeader, pageTitle, primaryBtn } from "./parts";
+import { Dialog, ErrorNote, InfoNote, Switch, field, outlineBtn, headerRow, pageHeader, pageTitle, primaryBtn } from "./parts";
 import { WindowControls } from "../shell/WindowControls";
 import { KeyboardMap } from "./KeyboardMap";
 import { hotkeyFor, keyLabel, parseHotkey } from "./keyboard";
 import { api, type Backlight } from "./api";
 import type { Macro } from "./types";
 import { ago, span } from "./time";
+import { copyClip, macroClip, readClip } from "./clip";
 
 interface Drag {
   id: string;
@@ -40,7 +41,10 @@ export function MacroList() {
   const macros = useMacros((s) => s.macros);
   const running = useMacros((s) => s.running);
   const lastError = useMacros((s) => s.lastError);
-  const { create, open, assignKey, unassign } = useMacros.getState();
+  const { create, open, assignKey, unassign, paste, remove } = useMacros.getState();
+  /** The right-click menu: which macro, where. */
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [hot, setHot] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   /** A key clicked on the board: the list shows only the macros on it, in every bank. */
@@ -95,6 +99,43 @@ export function MacroList() {
 
   const takeOff = (id: string) => void unassign(id).catch((e) => fail(id, e));
 
+  // Copy, paste and duplicate whole macros through the Windows clipboard (ADR 0032).
+  const oops = (e: unknown) => setNote({ ok: false, text: String(e) });
+  const copyMacro = (m: Macro) =>
+    void macroClip(m)
+      .then(copyClip)
+      .then(() => setNote({ ok: true, text: `“${m.name}” copied. Ctrl+V pastes it here, also on another PC.` }))
+      .catch(oops);
+  const duplicate = (m: Macro) => {
+    setNote(null);
+    void macroClip(m).then(paste).catch(oops);
+  };
+  const pasteMacro = () => {
+    setNote(null);
+    void readClip()
+      .then((clip) => {
+        if (clip && "macro" in clip) return paste(clip);
+        oops(clip ? "That's a step: open a macro and press Ctrl+V there." : "Nothing to paste: copy a macro first.");
+      })
+      .catch(oops);
+  };
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const k = e.key.toLowerCase();
+      if (!e.ctrlKey || e.altKey || e.shiftKey || e.repeat || !["c", "v", "d"].includes(k)) return;
+      if ((e.target as HTMLElement).closest("input, textarea, select, [contenteditable='true']")) return;
+      const m = macros.find((x) => x.id === hot);
+      if (k === "v") pasteMacro();
+      else if (m && k === "d") duplicate(m);
+      else if (m && k === "c" && !window.getSelection()?.toString()) copyMacro(m);
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
   /** Pointer down on a row, bound key or label: past 5 px it becomes a drag. */
   const grab = (from: Drag["from"]) => (e: ReactPointerEvent, id: string) => {
     if (e.button !== 0) return;
@@ -137,6 +178,7 @@ export function MacroList() {
   };
 
   const draggedMacro = drag && macros.find((m) => m.id === drag.id);
+  const menuMacro = menu && macros.find((m) => m.id === menu.id);
   const smallBtn =
     "min-h-11 cursor-pointer rounded-[6px] border-[1.5px] border-border bg-surface px-3 font-ui text-[13px] font-semibold text-ink hover:border-ink";
 
@@ -182,6 +224,11 @@ export function MacroList() {
           </ErrorNote>
         </div>
       )}
+      {note && (
+        <div className="flex-none px-8 pt-4">
+          {note.ok ? <InfoNote>{note.text}</InfoNote> : <ErrorNote>{note.text}</ErrorNote>}
+        </div>
+      )}
 
       <div className="flex min-h-0 flex-1 max-lg:flex-col max-lg:overflow-y-auto">
         <section
@@ -224,6 +271,7 @@ export function MacroList() {
                       setHot={setHot}
                       onOpen={openUnlessDragged}
                       onGrab={grab("list")}
+                      onMenu={(x, y) => setMenu({ id: m.id, x, y })}
                     />
                   ))}
                 </ul>
@@ -274,6 +322,19 @@ export function MacroList() {
         </div>
       )}
 
+      {menu && menuMacro && (
+        <RowMenu
+          x={menu.x}
+          y={menu.y}
+          name={menuMacro.name}
+          close={setMenu}
+          onCopy={() => copyMacro(menuMacro)}
+          onPaste={pasteMacro}
+          onDuplicate={() => duplicate(menuMacro)}
+          onDelete={() => void remove(menuMacro.id).catch(oops)}
+        />
+      )}
+
       {pending && (
         <Dialog label="Key already in use" onClose={() => setPending(null)}>
           <p className="m-0 text-[15px] text-ink">
@@ -303,6 +364,74 @@ export function MacroList() {
   );
 }
 
+/** A macro's right-click menu, styled like the editor's Add step menu. Closes on a pick,
+ * Escape, a click elsewhere or leaving the window; Delete asks for a second click. */
+function RowMenu(props: {
+  x: number;
+  y: number;
+  name: string;
+  close: (v: null) => void;
+  onCopy: () => void;
+  onPaste: () => void;
+  onDuplicate: () => void;
+  onDelete: () => void;
+}) {
+  const { close } = props;
+  const box = useRef<HTMLDivElement>(null);
+  const [confirm, setConfirm] = useState(false);
+  useEffect(() => {
+    box.current?.querySelector("button")?.focus();
+    const away = (e: PointerEvent) => !box.current?.contains(e.target as Node) && close(null);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && close(null);
+    const shut = () => close(null);
+    window.addEventListener("pointerdown", away);
+    window.addEventListener("keydown", esc);
+    window.addEventListener("blur", shut);
+    window.addEventListener("resize", shut);
+    return () => {
+      window.removeEventListener("pointerdown", away);
+      window.removeEventListener("keydown", esc);
+      window.removeEventListener("blur", shut);
+      window.removeEventListener("resize", shut);
+    };
+  }, [close]);
+  const pick = (f: () => void) => () => {
+    close(null);
+    f();
+  };
+  const item =
+    "flex min-h-11 cursor-pointer items-center gap-4 rounded-[6px] border-none bg-transparent px-2 text-left font-ui text-sm text-ink hover:bg-chip";
+  const keys = "ml-auto font-mono text-xs text-muted";
+  return (
+    <div
+      ref={box}
+      role="group"
+      aria-label={`${props.name}: actions`}
+      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && close(null)}
+      style={{ left: Math.min(props.x, window.innerWidth - 216), top: Math.min(props.y, window.innerHeight - 216) }}
+      className="fixed z-50 flex w-52 flex-col gap-1 rounded-[6px] border border-border bg-surface p-2 shadow-[0_8px_24px_color-mix(in_srgb,var(--color-shade)_15%,transparent)]"
+    >
+      <button type="button" onClick={pick(props.onCopy)} className={item}>
+        Copy <span className={keys}>Ctrl+C</span>
+      </button>
+      <button type="button" onClick={pick(props.onPaste)} className={item}>
+        Paste <span className={keys}>Ctrl+V</span>
+      </button>
+      <button type="button" onClick={pick(props.onDuplicate)} className={item}>
+        Duplicate <span className={keys}>Ctrl+D</span>
+      </button>
+      <span aria-hidden="true" className="my-0.5 border-t border-border" />
+      <button
+        type="button"
+        onClick={confirm ? pick(props.onDelete) : () => setConfirm(true)}
+        className={`${item} ${confirm ? "font-semibold text-danger" : ""}`}
+      >
+        {confirm ? "Click again to delete" : "Delete"}
+      </button>
+    </div>
+  );
+}
+
 /** "Stopped 2 min ago, ran for 1 min 20 s", kept current while the row is flagged. */
 function ChangeNote({ change }: { change: { running: boolean; at: number; ran?: number } }) {
   const [now, setNow] = useState(Date.now);
@@ -321,6 +450,7 @@ function MacroRow({
   setHot,
   onOpen,
   onGrab,
+  onMenu,
 }: {
   m: Macro;
   isRunning: boolean;
@@ -328,6 +458,8 @@ function MacroRow({
   setHot: (id: string | null) => void;
   onOpen: (id: string) => void;
   onGrab: (e: ReactPointerEvent, id: string) => void;
+  /** Right-click, or the menu key / Shift+F10 on the row: at the pointer or under the row. */
+  onMenu: (x: number, y: number) => void;
 }) {
   const { setEnabled, seen } = useMacros.getState();
   const change = useMacros((s) => s.changed[m.id]);
@@ -351,6 +483,13 @@ function MacroRow({
       }}
       onMouseLeave={() => setHot(null)}
       onPointerDown={(e) => onGrab(e, m.id)}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        // From the keyboard there's no pointer: open it under the row.
+        const r = e.currentTarget.getBoundingClientRect();
+        if (e.clientX === 0 && e.clientY === 0) onMenu(r.left + 20, r.bottom);
+        else onMenu(e.clientX, e.clientY);
+      }}
       className={`grid min-h-12 cursor-grab touch-none grid-cols-[1fr_auto] items-center gap-x-4 border-b border-border px-5 select-none ${tone}`}
     >
       <button

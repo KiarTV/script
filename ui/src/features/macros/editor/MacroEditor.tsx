@@ -11,7 +11,8 @@ import { keyLabel } from "../keyboard";
 import type { HotkeyMode, Macro, Step } from "../types";
 import { ACTIONS, NEW_STEPS, STEP_LOOK, StepSettings, TriggerSettings } from "./Settings";
 import { CodeEditor, editCode, resetToSteps } from "./CodeEditor";
-import { addCard, fromFlow, moveCard, removeCard, setCard, setGap, toFlow, type Flow } from "./flow";
+import { addCard, fromFlow, insertCard, moveCard, removeCard, setCard, setGap, toFlow, type Flow } from "./flow";
+import { cardClip, cardFor, copyClip, fromBase64, readClip } from "../clip";
 
 /** The trigger card, or a step card by its place among the cards (waits are gaps, not cards). */
 type Selected = "trigger" | number;
@@ -81,6 +82,50 @@ export function MacroEditor({ saved }: { saved: Macro }) {
       setStatus(null);
     }
   };
+
+  /** A pasted or duplicated card goes right after card `i` (-1: first) and is selected. */
+  const insertAfter = (i: number, s: Step) => {
+    setDraft((d) => ({ ...d, steps: fromFlow(insertCard(toFlow(d.steps), i + 1, s)) }));
+    setStatus(null);
+    setExit(null);
+    setSel(i + 1);
+  };
+  const fail = (e: unknown) => setStatus({ ok: false, text: String(e) });
+
+  // Ctrl+C / Ctrl+V / Ctrl+D on the selected card, through the Windows clipboard (ADR 0032).
+  // Not while typing, and Ctrl+C leaves selected text to the browser.
+  useEffect(() => {
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      const k = e.key.toLowerCase();
+      if (!e.ctrlKey || e.altKey || e.shiftKey || e.repeat || !["c", "v", "d"].includes(k)) return;
+      if (tab !== "steps" || draft.code_manual) return;
+      if ((e.target as HTMLElement).closest("input, textarea, select, [contenteditable='true']")) return;
+      const i = typeof sel === "number" && flow.cards[sel] ? sel : null;
+      if (k === "v") {
+        e.preventDefault();
+        void (async () => {
+          const clip = await readClip();
+          if (!clip) return setStatus({ ok: false, text: "Nothing to paste: copy a step first." });
+          if (!("card" in clip)) return setStatus({ ok: false, text: "That's a whole macro: paste it on the Macros page." });
+          const { card, pictures } = cardFor(draft, clip);
+          for (const p of pictures)
+            onMacro(await api.uploadTemplate(draft.id, p.name, fromBase64(p.png), [p.window_w, p.window_h]));
+          insertAfter(i ?? -1, card);
+        })().catch(fail);
+      } else if (i !== null && k === "d") {
+        e.preventDefault();
+        insertAfter(i, flow.cards[i]);
+      } else if (i !== null && k === "c" && !window.getSelection()?.toString()) {
+        e.preventDefault();
+        cardClip(draft, flow.cards[i])
+          .then(copyClip)
+          .then(() => setStatus({ ok: true, text: `Step ${i + 2} copied. Ctrl+V pastes it after the selected step, here or in another macro.` }))
+          .catch(fail);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
 
   const setLeadAt = (e: Exit, lead: Lead) => setFlow(setCard(flow, e.card, setLead(flow.cards[e.card], e.which, lead)));
 
@@ -499,6 +544,7 @@ export function MacroEditor({ saved }: { saved: Macro }) {
                   draft={draft}
                   onMacro={onMacro}
                   onChange={(s) => setFlow(setCard(flow, sel, s))}
+                  onDuplicate={() => insertAfter(sel, flow.cards[sel])}
                   onRemove={() => {
                     setFlow(removeCard(flow, sel));
                     setSel("trigger");
@@ -714,7 +760,7 @@ function StepCard(props: {
         onClick={props.onPick}
         onKeyDown={props.onKeyDown}
         aria-pressed={props.selected}
-        aria-keyshortcuts={props.onKeyDown ? "Alt+ArrowLeft Alt+ArrowRight" : undefined}
+        aria-keyshortcuts={props.onKeyDown ? "Alt+ArrowLeft Alt+ArrowRight Control+C Control+V Control+D" : undefined}
         aria-label={`Step ${props.num}: ${props.title}${props.active ? " (running)" : ""}`}
         aria-current={props.active ? "step" : undefined}
         className="flex flex-1 cursor-pointer flex-col border-none bg-surface p-0 text-left font-ui text-ink"
