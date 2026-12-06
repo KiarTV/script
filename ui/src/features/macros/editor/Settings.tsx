@@ -7,6 +7,7 @@ import type { Action, ActionName, Area, ClickAt, ClickStep, DoStep, HotkeyMode, 
 import { CaptureModal } from "./CaptureModal";
 import { useBoardPrefs } from "../boardPrefs";
 import { LookTest } from "./LookTest";
+import { CodeEditor } from "./CodeEditor";
 
 // Step colours (PLAN.md §7) as token references, so changing a token reaches the cards.
 const ink = "var(--color-ink)";
@@ -232,13 +233,8 @@ export function StepSettings(props: StepProps) {
       {step.kind === "do" && <DoSettings {...props} step={step} />}
       {step.kind === "luau" && (
         <Field label="Lua code (runs in the sandbox, like the Code tab)">
-          <textarea
-            aria-label="Lua code"
-            value={step.code}
-            onChange={(e) => props.onChange({ ...step, code: e.target.value })}
-            rows={8}
-            className="rounded-[6px] border-2 border-off bg-surface p-3 font-mono text-sm text-ink"
-          />
+          <CodeEditor label="Lua code" value={step.code} errorLine={null} minHeight="200px" onChange={(code) => props.onChange({ ...step, code })} />
+          <span className="text-[13px] text-muted">Start typing for the functions you can use; rest the pointer on one for help.</span>
         </Field>
       )}
       {step.kind === "repeat" && <RepeatSettings {...props} step={step} />}

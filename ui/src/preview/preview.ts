@@ -90,6 +90,10 @@ const macros: Macro[] = [
     steps: [
       { kind: "find_image", template: "claim.png", similarity: 0.9, area: "whole_screen", keep_looking: false, if_missing: "stop" },
       { kind: "click", at: "picture", x: 0.5, y: 0.5, button: "left", hold_ms: 0, times: 1, gap_ms: 0 },
+      {
+        kind: "luau",
+        code: '-- count the claims, across runs\nlocal n = recall("claims", 0) + 1\nremember("claims", n)\nnotify("Claimed " .. n .. " times")\n',
+      },
     ],
     assets: ["claim.png"],
   },

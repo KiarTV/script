@@ -17,6 +17,11 @@ people only need code for one part, and the Code card was a plain textarea.
 - Codegen sets up what a Code card's text uses: `wait_for_image(` / `wait_for_text(`
   helpers, `watch` and `hit` (plain `contains` on the code; a false hit only adds an
   unused local).
+- Code cards use the Code tab's CodeMirror editor (200px high) instead of a textarea.
+  Both editors complete the §5 API while typing and show its help when the pointer rests
+  on a name (`luaApi.ts`, `completeFromList` + `hoverTooltip`). `@codemirror/autocomplete`
+  became a direct dependency: it was already installed through `codemirror`'s basicSetup.
+  A test checks every function in the help is registered in `crates/script/src/lib.rs`.
 - Permissions follow as before: a Code card counts as input + screen + lighting, so a
   shared macro with a converted card asks for more than the click it was.
 
