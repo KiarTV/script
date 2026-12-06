@@ -324,6 +324,9 @@ fn find_image_then_click_match_hits_the_right_screen_spot() {
             give_up_ms: 0,
             if_missing: IfMissing::Stop,
             back_steps: 1,
+            go_to: 0,
+            if_found: IfMissing::Continue,
+            found_go_to: 0,
         },
         Step::Click {
             at: ClickAt::Picture,
@@ -398,6 +401,9 @@ fn read_text_restarts_until_the_text_shows() {
             give_up_ms: 0,
             if_missing: IfMissing::Restart,
             back_steps: 1,
+            go_to: 0,
+            if_found: IfMissing::Continue,
+            found_go_to: 0,
         },
         Step::act(Action::PressKey { key: "E".into() }),
     ];
@@ -432,6 +438,9 @@ fn a_wait_that_gives_up_goes_back_and_redoes_the_step_before() {
             give_up_ms: 80,
             if_missing: IfMissing::Back,
             back_steps: 1,
+            go_to: 0,
+            if_found: IfMissing::Continue,
+            found_go_to: 0,
         },
         Step::act(Action::PressKey { key: "F".into() }),
     ];
@@ -685,6 +694,9 @@ fn a_test_look_reports_the_best_match_even_below_the_bar_and_the_text_read() {
         give_up_ms: 0,
         if_missing: IfMissing::Restart,
         back_steps: 1,
+        go_to: 0,
+        if_found: IfMissing::Continue,
+        found_go_to: 0,
     };
     m.steps = vec![
         find(0.85),
@@ -697,6 +709,9 @@ fn a_test_look_reports_the_best_match_even_below_the_bar_and_the_text_read() {
             give_up_ms: 0,
             if_missing: IfMissing::Restart,
             back_steps: 1,
+            go_to: 0,
+            if_found: IfMissing::Continue,
+            found_go_to: 0,
         },
         Step::Wait { ms: 1 },
     ];
@@ -745,4 +760,35 @@ fn a_run_tells_the_editor_which_card_it_is_on() {
         .collect();
     // Card 2 comes within 50 ms of card 1; the wait after it still shows it.
     assert_eq!(cards, [1, 2]);
+}
+
+#[test]
+fn if_the_text_is_there_the_run_skips_ahead() {
+    let r = rig("iffound");
+    *lock(&r.ocr.0) = "Bag full".into();
+    let mut m = macro_with(HotkeyMode::Once, None);
+    m.steps = vec![
+        Step::ReadText {
+            area: None,
+            look_for: "bag full".into(),
+            matching: TextMatch::Contains,
+            keep_looking: false,
+            give_up_ms: 0,
+            if_missing: IfMissing::Continue,
+            back_steps: 1,
+            go_to: 0,
+            if_found: IfMissing::GoTo,
+            found_go_to: 2,
+        },
+        Step::Wait { ms: 1 },
+        Step::act(Action::PressKey { key: "E".into() }),
+        Step::act(Action::PressKey { key: "F".into() }),
+    ];
+    let id = m.id.clone();
+    r.engine.upsert(m).unwrap();
+    r.engine.start(&id, true).unwrap();
+    wait_until("finish", || stopped(&r, &id));
+    assert!(errors(&r).is_empty(), "{:?}", errors(&r));
+    let log = lock(&r.input.log).clone();
+    assert_eq!(log, ["key 0x46 Tap"], "E skipped, F pressed");
 }

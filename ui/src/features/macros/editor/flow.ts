@@ -36,16 +36,30 @@ export const setGap = (f: Flow, k: number, ms: number): Flow => ({ ...f, gaps: f
 
 export const setCard = (f: Flow, k: number, s: Step): Flow => ({ ...f, cards: f.cards.map((c, j) => (j === k ? s : c)) });
 
+/** "Go to card N" (ADR 0026) follows card N when cards move or go: `where(old)` is its new place. */
+const retarget = (cards: Step[], where: (old: number) => number): Step[] =>
+  cards.map((c) => {
+    if (c.kind !== "find_image" && c.kind !== "read_text") return c;
+    const to = (n: number | undefined) => (n === undefined ? n : where(n));
+    return { ...c, go_to: to(c.go_to), found_go_to: to(c.found_go_to) };
+  });
+
 /** Cards move; the gaps stay where they are in the row. */
 export function moveCard(f: Flow, from: number, to: number): Flow {
   const cards = [...f.cards];
   cards.splice(to, 0, ...cards.splice(from, 1));
-  return { ...f, cards };
+  const order = [...f.cards.keys()];
+  order.splice(to, 0, ...order.splice(from, 1));
+  return { ...f, cards: retarget(cards, (old) => (old < order.length ? order.indexOf(old) : old)) };
 }
 
-/** The waits on both sides of a removed card join, so the timing around it stays the same. */
+/** The waits on both sides of a removed card join, so the timing around it stays the same.
+ * A jump to the removed card lands on the one after it. */
 export const removeCard = (f: Flow, k: number): Flow => ({
-  cards: f.cards.filter((_, j) => j !== k),
+  cards: retarget(
+    f.cards.filter((_, j) => j !== k),
+    (old) => (old > k ? old - 1 : old),
+  ),
   gaps: [...f.gaps.slice(0, k), (f.gaps[k] ?? 0) + (f.gaps[k + 1] ?? 0), ...f.gaps.slice(k + 2)],
 });
 

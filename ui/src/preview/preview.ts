@@ -30,7 +30,7 @@ const macros: Macro[] = [
       { kind: "watch_area", area: "middle" },
       { kind: "find_image", template: "bobber.png", similarity: 0.85, area: null, keep_looking: true, if_missing: "restart" },
       { kind: "click", at: "picture", x: 0.5, y: 0.5, button: "left", hold_ms: 0, times: 1, gap_ms: 0 },
-      { kind: "read_text", area: "top_right", look_for: "Caught!", match: "contains", keep_looking: true, give_up_ms: 3000, if_missing: "back", back_steps: 1 },
+      { kind: "read_text", area: "top_right", look_for: "Caught!", match: "contains", keep_looking: true, give_up_ms: 3000, if_missing: "go_to", go_to: 2 },
       { kind: "wait", ms: 400 },
     ],
     assets: ["bobber.png"],
@@ -203,3 +203,6 @@ let card = Number(params.get("card") ?? 1) - 1;
 const walk = () => useMacros.setState((s) => ({ running: ["fish"], at: { ...s.at, fish: (card % 4) + 1 } }));
 setTimeout(walk, 500);
 if (!params.has("card")) setInterval(() => (card++, walk()), 1200);
+// ?pick=N clicks card N (from 0) once the editor is up, to screenshot its settings.
+const pick = params.get("pick");
+if (pick) setTimeout(() => document.querySelector<HTMLElement>(`[data-card="${pick}"] button`)?.click(), 1500);

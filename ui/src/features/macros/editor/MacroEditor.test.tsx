@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MacroEditor } from "./MacroEditor";
 import { toFractions, toFramePx } from "./CaptureModal";
 import { editCode, resetToSteps } from "./CodeEditor";
@@ -50,9 +50,10 @@ test("adding a step from the menu selects it and shows its settings", () => {
   fireEvent.click(screen.getByRole("button", { name: "Add step" }));
   fireEvent.click(screen.getByRole("button", { name: "Read text" }));
   fireEvent.change(screen.getByRole("textbox", { name: "Look for" }), { target: { value: "Caught!" } });
-  fireEvent.click(screen.getByRole("button", { name: "Stop the macro" }));
+  const missing = () => within(screen.getByRole("group", { name: "If it's not there" }));
+  fireEvent.click(missing().getByRole("button", { name: "Stop the macro" }));
   expect(document.body.textContent).toContain("then check that the window reads Caught!");
-  expect(screen.getByRole("button", { name: "Stop the macro" }).getAttribute("aria-pressed")).toBe("true");
+  expect(missing().getByRole("button", { name: "Stop the macro" }).getAttribute("aria-pressed")).toBe("true");
 });
 
 test("hand-editing code sets the manual flag and reset clears it", () => {
@@ -139,22 +140,35 @@ test("a click step can hold the right button on the found picture", () => {
   expect(document.body.textContent).toContain("hold the right button 1500 ms on it");
 });
 
-test("a wait can give up after a while and go back to an earlier card", async () => {
+test("a wait can give up after a while and go to another card", async () => {
   show();
   fireEvent.click(screen.getByRole("button", { name: "Add step" }));
   fireEvent.click(screen.getByRole("button", { name: "Read text" }));
   fireEvent.click(screen.getByRole("button", { name: "Wait until it shows" }));
-  expect(screen.queryByRole("button", { name: "Go back" })).toBeNull(); // waits forever: never missing
+  expect(screen.queryByRole("group", { name: "If it's not there" })).toBeNull(); // waits forever: never missing
   fireEvent.change(screen.getByRole("textbox", { name: "Give up after" }), { target: { value: "3000" } });
-  fireEvent.click(screen.getByRole("button", { name: "Go back" }));
-  expect(screen.getByRole("button", { name: "2 · Click" }).getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(within(screen.getByRole("group", { name: "If it's not there" })).getByRole("button", { name: "Go to a step" }));
+  const target = within(screen.getByRole("group", { name: "If it's not there, go to" }));
+  expect(target.getByRole("button", { name: "2 · Click" }).getAttribute("aria-pressed")).toBe("true");
+  expect(target.queryByRole("button", { name: /^3 ·/ })).toBeNull(); // not itself
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   await screen.findByText("Changes saved.");
   expect(api.saveMacro).toHaveBeenLastCalledWith(
     expect.objectContaining({
-      steps: expect.arrayContaining([expect.objectContaining({ kind: "read_text", give_up_ms: 3000, if_missing: "back" })]),
+      steps: expect.arrayContaining([expect.objectContaining({ kind: "read_text", give_up_ms: 3000, if_missing: "go_to", go_to: 0 })]),
     }),
   );
+});
+
+test("an If step jumps to the picked card when the text is there", () => {
+  show();
+  fireEvent.click(screen.getByRole("button", { name: "Add step" }));
+  fireEvent.click(screen.getByRole("button", { name: "Read text" })); // card 3
+  fireEvent.click(screen.getByRole("button", { name: "Add step" }));
+  fireEvent.click(screen.getByRole("button", { name: "If text shows…" })); // card 4
+  fireEvent.click(within(screen.getByRole("group", { name: "If it's there, go to" })).getByRole("button", { name: "3 · Read text" }));
+  expect(screen.getByRole("button", { name: /^Step 4/ }).textContent).toContain("If text shows");
+  expect(screen.getByRole("button", { name: /^Step 4/ }).textContent).toContain("→ step 3");
 });
 
 test("Test now shows the best % even below the bar, and can set the bar to it", async () => {

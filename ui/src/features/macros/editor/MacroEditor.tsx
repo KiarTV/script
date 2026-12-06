@@ -318,7 +318,7 @@ export function MacroEditor({ saved }: { saved: Macro }) {
                       {/* Waits live on the lines between cards, not in this menu. */}
                       {NEW_STEPS.filter((n) => n.kind !== "wait").map((n) => (
                         <button
-                          key={n.kind}
+                          key={n.label}
                           type="button"
                           onClick={() => addStep(n.make())}
                           className="flex min-h-11 cursor-pointer items-center gap-2 rounded-[6px] border-none bg-transparent px-2 text-left font-ui text-sm text-ink hover:bg-chip"
@@ -345,7 +345,8 @@ export function MacroEditor({ saved }: { saved: Macro }) {
               ) : flow.cards[sel] ? (
                 <StepSettings
                   num={sel + 2}
-                  earlier={flow.cards.slice(0, sel).map((c, j) => `${j + 2} · ${cardTitle(c)}`)}
+                  cards={flow.cards.map((c, j) => `${j + 2} · ${cardTitle(c)}`)}
+                  self={sel}
                   step={flow.cards[sel]}
                   draft={draft}
                   onMacro={onMacro}
@@ -442,9 +443,9 @@ function cardTitle(s: Step): string {
     case "watch_area":
       return "Watch an area";
     case "find_image":
-      return s.keep_looking ? "Wait for a picture" : "Find a picture";
+      return s.if_found === "go_to" ? "If a picture shows" : s.keep_looking ? "Wait for a picture" : "Find a picture";
     case "read_text":
-      return s.keep_looking ? "Wait for text" : "Read text";
+      return s.if_found === "go_to" ? "If text shows" : s.keep_looking ? "Wait for text" : "Read text";
     case "wait":
       return "Wait";
     case "click":
@@ -475,14 +476,17 @@ function clickDetail(s: Extract<Step, { kind: "click" }>): string {
   return [CLICK_PLACE[s.at], s.hold_ms > 0 ? `${s.hold_ms} ms` : "", s.times > 1 ? `${s.times}×` : ""].filter(Boolean).join(" · ");
 }
 
+/** "→ step 4" when a find/read step jumps if it's there (card numbers count the hotkey as 1). */
+const jumpNote = (s: { if_found?: string; found_go_to?: number }) => (s.if_found === "go_to" ? ` → step ${(s.found_go_to ?? 0) + 2}` : "");
+
 function cardDetail(s: Step): string {
   switch (s.kind) {
     case "watch_area":
       return placeName(s.area);
     case "find_image":
-      return `${s.template || "no picture yet"} · ${Math.round(s.similarity * 100)}%`;
+      return `${s.template || "no picture yet"} · ${Math.round(s.similarity * 100)}%${jumpNote(s)}`;
     case "read_text":
-      return `“${s.look_for}” · ${s.match}`;
+      return `“${s.look_for}” · ${s.match}${jumpNote(s)}`;
     case "wait":
       return `${s.ms} ms`;
     case "click":

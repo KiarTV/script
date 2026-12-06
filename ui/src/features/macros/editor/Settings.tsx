@@ -31,12 +31,23 @@ export const NEW_STEPS: { kind: StepKind; label: string; make: () => Step }[] = 
   {
     kind: "find_image",
     label: "Find a picture",
-    make: () => ({ kind: "find_image", template: "", similarity: 0.85, area: null, keep_looking: false, if_missing: "restart" }),
+    make: () => ({ kind: "find_image", template: "", similarity: 0.85, area: null, keep_looking: false, if_missing: "restart", if_found: "continue" }),
   },
   {
     kind: "read_text",
     label: "Read text",
-    make: () => ({ kind: "read_text", area: null, look_for: "", match: "contains", keep_looking: false, if_missing: "restart" }),
+    make: () => ({ kind: "read_text", area: null, look_for: "", match: "contains", keep_looking: false, if_missing: "restart", if_found: "continue" }),
+  },
+  // "If … then" (ADR 0026): a look-once step that jumps when it's there and carries on when not.
+  {
+    kind: "find_image",
+    label: "If a picture shows…",
+    make: () => ({ kind: "find_image", template: "", similarity: 0.85, area: null, keep_looking: false, if_missing: "continue", if_found: "go_to", found_go_to: 0 }),
+  },
+  {
+    kind: "read_text",
+    label: "If text shows…",
+    make: () => ({ kind: "read_text", area: null, look_for: "", match: "contains", keep_looking: false, if_missing: "continue", if_found: "go_to", found_go_to: 0 }),
   },
   {
     kind: "click",
@@ -79,6 +90,12 @@ const IF_MISSING: { value: IfMissing; label: string }[] = [
   { value: "stop", label: "Stop the macro" },
   { value: "continue", label: "Carry on" },
 ];
+const IF_FOUND: { value: IfMissing; label: string }[] = [
+  { value: "continue", label: "Carry on" },
+  { value: "stop", label: "Stop the macro" },
+  { value: "restart", label: "Start over" },
+];
+const GO_TO = { value: "go_to" as const, label: "Go to a step" };
 
 
 const num = (v: string, fallback = 0) => {
@@ -151,8 +168,10 @@ export function TriggerSettings({ draft, update }: { draft: Macro; update: (p: P
 
 interface StepProps {
   num: number;
-  /** Names of the cards before this one, first first: where "Go back" can go. */
-  earlier: string[];
+  /** Every card's name ("3 · Click"), first first: where "Go to a step" can go (ADR 0026). */
+  cards: string[];
+  /** This card's place in `cards`. */
+  self: number;
   step: Step;
   draft: Macro;
   onChange: (s: Step) => void;
@@ -194,7 +213,7 @@ export function StepSettings(props: StepProps) {
                 onPick={(match) => props.onChange({ ...step, match })}
               />
             </Field>
-            <MissingFields step={step} earlier={props.earlier} onChange={(p) => props.onChange({ ...step, ...p })} />
+            <MissingFields step={step} cards={props.cards} self={props.self} onChange={(p) => props.onChange({ ...step, ...p })} />
           </Grid>
           <LookTest draft={props.draft} step={step} />
         </>
@@ -314,7 +333,7 @@ function FindImageSettings(props: StepProps & { step: Extract<Step, { kind: "fin
         <Field label="Area (empty = the watched area)">
           <AreaPicker area={step.area} draft={draft} allowWatched onPick={(area) => props.onChange({ ...step, area })} />
         </Field>
-        <MissingFields step={step} earlier={props.earlier} onChange={(p) => props.onChange({ ...step, ...p })} />
+        <MissingFields step={step} cards={props.cards} self={props.self} onChange={(p) => props.onChange({ ...step, ...p })} />
       </Grid>
       <LookTest draft={props.draft} step={step} onSimilarity={(similarity) => props.onChange({ ...step, similarity })} />
       {capturing && (
@@ -464,13 +483,23 @@ function DoSettings(props: StepProps & { step: DoStep }) {
   );
 }
 
-type Missing = { keep_looking: boolean; give_up_ms?: number; if_missing: IfMissing; back_steps?: number };
+type Missing = { keep_looking: boolean; give_up_ms?: number; if_missing: IfMissing; go_to?: number; if_found?: IfMissing; found_go_to?: number };
 
-function MissingFields(props: { step: Missing; earlier: string[]; onChange: (p: Partial<Missing>) => void }) {
-  const { step, earlier } = props;
+function MissingFields(props: { step: Missing; cards: string[]; self: number; onChange: (p: Partial<Missing>) => void }) {
+  const { step, cards, self } = props;
   const giveUp = step.give_up_ms ?? 0;
-  // "Go back" needs a card to go back to (ADR 0022).
-  const options = earlier.length > 0 ? [...IF_MISSING, { value: "back" as const, label: "Go back" }] : IF_MISSING;
+  const found = step.if_found ?? "continue";
+  // "Go to" needs another card to go to.
+  const others = cards.map((name, j) => ({ value: String(j), label: name })).filter((_, j) => j !== self);
+  const withGoTo = (list: typeof IF_MISSING) => (others.length > 0 ? [...list, GO_TO] : list);
+  const canMiss = !step.keep_looking || giveUp > 0;
+  // Until one is picked, a jump goes to the first other card; it's stored as soon as "Go to" is chosen.
+  const first = Number(others[0]?.value ?? 0);
+  const goTo = (label: string, at: number | undefined, pick: (n: number) => void) => (
+    <Field label={label}>
+      <Pills value={String(at ?? first)} options={others} onPick={(v) => pick(Number(v))} />
+    </Field>
+  );
   return (
     <>
       <Field label="Look">
@@ -496,20 +525,20 @@ function MissingFields(props: { step: Missing; earlier: string[]; onChange: (p: 
           />
         </Field>
       )}
-      {(!step.keep_looking || giveUp > 0) && (
+      <Field label="If it's there">
+        <Pills<IfMissing> value={found} options={withGoTo(IF_FOUND)} onPick={(if_found) => props.onChange({ if_found, found_go_to: step.found_go_to ?? first })} />
+      </Field>
+      {found === "go_to" && others.length > 0 && goTo("If it's there, go to", step.found_go_to, (found_go_to) => props.onChange({ found_go_to }))}
+      {canMiss && (
         <Field label="If it's not there">
-          <Pills<IfMissing> value={step.if_missing} options={options} onPick={(if_missing) => props.onChange({ if_missing })} />
+          <Pills<IfMissing> value={step.if_missing} options={withGoTo(IF_MISSING)} onPick={(if_missing) => props.onChange({ if_missing, go_to: step.go_to ?? first })} />
         </Field>
       )}
-      {(!step.keep_looking || giveUp > 0) && step.if_missing === "back" && earlier.length > 0 && (
-        <Field label="Go back to">
-          <Pills
-            value={String(Math.min(step.back_steps ?? 1, earlier.length))}
-            options={earlier.map((name, j) => ({ value: String(earlier.length - j), label: name }))}
-            onPick={(v) => props.onChange({ back_steps: Number(v) })}
-          />
-          <p className="m-0 text-[13px] leading-snug text-muted">Runs on from that step again, e.g. to redo a click a laggy game missed.</p>
-        </Field>
+      {canMiss && step.if_missing === "go_to" && others.length > 0 && (
+        <>
+          {goTo("If it's not there, go to", step.go_to, (go_to) => props.onChange({ go_to }))}
+          <p className="m-0 text-[13px] leading-snug text-muted">Runs on from that step, e.g. to redo a click a laggy game missed.</p>
+        </>
       )}
     </>
   );
@@ -559,7 +588,7 @@ function Grid({ children }: { children: React.ReactNode }) {
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="flex flex-col gap-2">
+    <div role="group" aria-label={label} className="flex flex-col gap-2">
       <span className="text-[13px] font-semibold text-muted">{label}</span>
       {children}
     </div>

@@ -26,3 +26,12 @@ test("cards move past the gaps, removing one joins its gaps, adding keeps the en
   expect(fromFlow(removeCard(f, 0))).toEqual([w(30), b, w(30)]);
   expect(fromFlow(addCard(f, a))).toEqual([w(10), a, w(20), b, a, w(30)]);
 });
+
+test("a go-to follows its card when cards move or one is removed", () => {
+  const jump: Step = { kind: "read_text", area: null, look_for: "ok", match: "contains", keep_looking: false, if_missing: "go_to", go_to: 2, if_found: "go_to", found_go_to: 0 };
+  const f = toFlow([a, jump, b]);
+  // b moves to the front: it was card 2, now 0; a was 0, now 1.
+  expect(moveCard(f, 2, 0).cards[2]).toMatchObject({ go_to: 0, found_go_to: 1 });
+  // a goes: b slides to 1; the jump to a lands on what's there now.
+  expect(removeCard(f, 0).cards[0]).toMatchObject({ go_to: 1, found_go_to: 0 });
+});

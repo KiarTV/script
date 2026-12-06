@@ -56,24 +56,12 @@ pub fn generate(m: &Macro) -> String {
     }) {
         body.push_str("local hit = nil\n");
     }
-    let jumps = m.steps.iter().any(|s| {
-        matches!(
-            s,
-            Step::FindImage {
-                if_missing: IfMissing::Back,
-                ..
-            } | Step::ReadText {
-                if_missing: IfMissing::Back,
-                ..
-            }
-        )
-    });
-    if jumps {
-        // A step can send the run back to an earlier one (ADR 0022): number the steps.
+    if m.steps.iter().any(jumps) {
+        // A step can send the run to another one (ADR 0022, 0026): number the steps.
         let mut states = String::new();
         for (i, step) in m.steps.iter().enumerate() {
             let mut code = mark(&m.steps, i);
-            step_code(step, back_target(&m.steps, i), &mut code);
+            step_code(step, targets(&m.steps, i), &mut code);
             let word = if i == 0 { "if" } else { "elseif" };
             let _ = write!(states, "{word} at == {} then\n{}", i + 1, indent(&code));
         }
@@ -87,7 +75,7 @@ pub fn generate(m: &Macro) -> String {
     } else {
         for (i, step) in m.steps.iter().enumerate() {
             body.push_str(&mark(&m.steps, i));
-            step_code(step, 0, &mut body);
+            step_code(step, Targets::default(), &mut body);
         }
     }
     let once = matches!(
@@ -172,31 +160,83 @@ fn mark(steps: &[Step], i: usize) -> String {
         .iter()
         .filter(|s| !matches!(s, Step::Wait { .. }))
         .count();
-    format!(
-        "step({n})
-"
-    )
+    format!("step({n})\n")
 }
 
-/// The step number (from 1) that step `i`'s "go back" lands on. Only cards count: a wait
-/// is a number on the line between cards.
-fn back_target(steps: &[Step], i: usize) -> usize {
-    let (Step::FindImage { back_steps, .. } | Step::ReadText { back_steps, .. }) = &steps[i] else {
-        return 1;
-    };
-    let mut left = (*back_steps).max(1);
-    for (j, s) in steps[..i].iter().enumerate().rev() {
-        if !matches!(s, Step::Wait { .. }) {
-            left -= 1;
-            if left == 0 {
-                return j + 1;
-            }
+/// Whether a step can send the run to another step.
+fn jumps(s: &Step) -> bool {
+    let to = |t: &IfMissing| matches!(t, IfMissing::Back | IfMissing::GoTo);
+    match s {
+        Step::FindImage {
+            if_missing,
+            if_found,
+            ..
         }
+        | Step::ReadText {
+            if_missing,
+            if_found,
+            ..
+        } => to(if_missing) || to(if_found),
+        _ => false,
     }
-    1
 }
 
-fn step_code(step: &Step, back_to: usize, out: &mut String) {
+/// Where a step's jumps land: step numbers (from 1) in the numbered loop.
+#[derive(Default, Clone, Copy)]
+struct Targets {
+    missing: usize,
+    found: usize,
+}
+
+/// The step number (from 1) of card `card` (from 0). Only cards count: a wait is a number
+/// on the line between cards. A card that isn't there (removed) is past the end: this
+/// pass ends and the next one starts.
+fn card_state(steps: &[Step], card: usize) -> usize {
+    steps
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| !matches!(s, Step::Wait { .. }))
+        .nth(card)
+        .map_or(steps.len() + 1, |(j, _)| j + 1)
+}
+
+/// Cards before step `i`.
+fn cards_before(steps: &[Step], i: usize) -> usize {
+    steps[..i]
+        .iter()
+        .filter(|s| !matches!(s, Step::Wait { .. }))
+        .count()
+}
+
+fn targets(steps: &[Step], i: usize) -> Targets {
+    let (Step::FindImage {
+        if_missing,
+        back_steps,
+        go_to,
+        found_go_to,
+        ..
+    }
+    | Step::ReadText {
+        if_missing,
+        back_steps,
+        go_to,
+        found_go_to,
+        ..
+    }) = &steps[i]
+    else {
+        return Targets::default();
+    };
+    let missing = match if_missing {
+        IfMissing::Back => cards_before(steps, i).saturating_sub((*back_steps).max(1) as usize),
+        _ => *go_to as usize,
+    };
+    Targets {
+        missing: card_state(steps, missing),
+        found: card_state(steps, *found_go_to as usize),
+    }
+}
+
+fn step_code(step: &Step, to: Targets, out: &mut String) {
     match step {
         Step::WatchArea { area } => {
             let _ = writeln!(out, "watch = {}", area_expr(area));
@@ -208,6 +248,7 @@ fn step_code(step: &Step, back_to: usize, out: &mut String) {
             keep_looking,
             give_up_ms,
             if_missing,
+            if_found,
             ..
         } => {
             let opts = format!(
@@ -221,9 +262,12 @@ fn step_code(step: &Step, back_to: usize, out: &mut String) {
                 let _ = writeln!(out, "hit = wait_for_image({name}, {opts}, {give_up_ms})");
             } else {
                 let _ = writeln!(out, "hit = wait_for_image({name}, {opts})");
-                return;
             }
-            missing(out, "not hit", *if_missing, back_to);
+            // Waiting with no time limit always finds it.
+            if !*keep_looking || *give_up_ms > 0 {
+                then(out, "not hit", *if_missing, to.missing);
+            }
+            then(out, "hit", *if_found, to.found);
         }
         Step::ReadText {
             area,
@@ -232,6 +276,7 @@ fn step_code(step: &Step, back_to: usize, out: &mut String) {
             keep_looking,
             give_up_ms,
             if_missing,
+            if_found,
             ..
         } => {
             let method = match matching {
@@ -252,11 +297,16 @@ fn step_code(step: &Step, back_to: usize, out: &mut String) {
                     out,
                     "local seen = wait_for_text({place}, {check}, {give_up_ms})"
                 );
+            } else if *if_found != IfMissing::Continue {
+                let _ = writeln!(out, "local seen = wait_for_text({place}, {check})");
             } else {
                 let _ = writeln!(out, "wait_for_text({place}, {check})");
                 return;
             }
-            missing(out, "not seen", *if_missing, back_to);
+            if !*keep_looking || *give_up_ms > 0 {
+                then(out, "not seen", *if_missing, to.missing);
+            }
+            then(out, "seen", *if_found, to.found);
         }
         Step::Wait { ms } => {
             let _ = writeln!(out, "wait({ms})");
@@ -298,10 +348,11 @@ fn step_code(step: &Step, back_to: usize, out: &mut String) {
     }
 }
 
-fn missing(out: &mut String, cond: &str, if_missing: IfMissing, back_to: usize) {
-    match if_missing {
-        IfMissing::Back => {
-            let _ = writeln!(out, "if {cond} then\n  at = {back_to}\n  continue\nend");
+/// What happens when `cond` holds: a find/read step's "if it's (not) there".
+fn then(out: &mut String, cond: &str, what: IfMissing, to: usize) {
+    match what {
+        IfMissing::Back | IfMissing::GoTo => {
+            let _ = writeln!(out, "if {cond} then\n  at = {to}\n  continue\nend");
         }
         IfMissing::Restart => {
             let _ = writeln!(out, "if {cond} then return end");
@@ -469,7 +520,7 @@ pub(crate) mod tests {
                     times,
                     gap_ms: 50,
                 },
-                0,
+                Targets::default(),
                 &mut out,
             );
             out
@@ -518,6 +569,9 @@ pub(crate) mod tests {
                 give_up_ms: 0,
                 if_missing: IfMissing::Restart,
                 back_steps: 1,
+                go_to: 0,
+                if_found: IfMissing::Continue,
+                found_go_to: 0,
             },
             Step::Click {
                 at: ClickAt::Mouse,
@@ -536,6 +590,9 @@ pub(crate) mod tests {
                 give_up_ms: 0,
                 if_missing: IfMissing::Restart,
                 back_steps: 1,
+                go_to: 0,
+                if_found: IfMissing::Continue,
+                found_go_to: 0,
             },
             Step::Click {
                 at: ClickAt::Mouse,

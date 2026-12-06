@@ -12,7 +12,18 @@ export type Preset = "middle" | "top_left" | "top_right" | "bottom_right" | "who
 export type Rect = { x: number; y: number; w: number; h: number };
 export type Area = Preset | Rect;
 
-export type IfMissing = "restart" | "stop" | "continue" | "back";
+/** Also what a find/read step does when it *is* there (`if_found`). "go_to": card `go_to`, from 0 (ADR 0026). */
+export type IfMissing = "restart" | "stop" | "continue" | "go_to";
+
+/** A find/read step's jumps (ADR 0026). Old "go back N" files load as go_to. */
+type Jumps = {
+  /** When looking once, or after giving up. */
+  if_missing: IfMissing;
+  go_to?: number;
+  /** When it is there; missing = "continue". */
+  if_found?: IfMissing;
+  found_go_to?: number;
+};
 
 export type Action =
   | { action: "press_key"; key: string }
@@ -42,7 +53,7 @@ export type ClickStep = {
 
 export type Step =
   | { kind: "watch_area"; area: Area }
-  | {
+  | ({
       kind: "find_image";
       template: string;
       similarity: number;
@@ -51,21 +62,15 @@ export type Step =
       keep_looking: boolean;
       /** With keep_looking: give up after this long; 0 or missing = never (ADR 0022). */
       give_up_ms?: number;
-      /** When looking once, or after giving up. */
-      if_missing: IfMissing;
-      /** For "back": how many cards back (waits on the lines don't count). */
-      back_steps?: number;
-    }
-  | {
+    } & Jumps)
+  | ({
       kind: "read_text";
       area: Area | null;
       look_for: string;
       match: "contains" | "exactly";
       keep_looking: boolean;
       give_up_ms?: number;
-      if_missing: IfMissing;
-      back_steps?: number;
-    }
+    } & Jumps)
   | { kind: "wait"; ms: number }
   | ClickStep
   | DoStep

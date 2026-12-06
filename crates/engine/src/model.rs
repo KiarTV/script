@@ -60,6 +60,7 @@ struct MacroFile {
 impl From<MacroFile> for Macro {
     fn from(f: MacroFile) -> Self {
         let mut steps = f.steps;
+        go_back_is_go_to(&mut steps);
         let once = matches!(
             f.trigger,
             Trigger::Hotkey {
@@ -173,8 +174,14 @@ pub enum IfMissing {
     /// Carry on with the next step anyway.
     Continue,
     /// Go back `back_steps` cards and run on from there, e.g. redo a click that a laggy
-    /// game missed (ADR 0022).
+    /// game missed (ADR 0022). Files load it as `GoTo` (ADR 0026).
     Back,
+    /// Run on from card `go_to` (from 0, waits don't count), forward or back (ADR 0026).
+    GoTo,
+}
+
+fn carry_on() -> IfMissing {
+    IfMissing::Continue
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -211,6 +218,14 @@ pub enum Step {
         /// For `IfMissing::Back`: how many cards to go back (waits on the lines don't count).
         #[serde(default = "one")]
         back_steps: u32,
+        /// For `IfMissing::GoTo`: the card to go to, from 0.
+        #[serde(default)]
+        go_to: u32,
+        /// When it is there: carry on, or go to `found_go_to`, stop, start over (ADR 0026).
+        #[serde(default = "carry_on")]
+        if_found: IfMissing,
+        #[serde(default)]
+        found_go_to: u32,
     },
     ReadText {
         #[serde(default)]
@@ -227,6 +242,12 @@ pub enum Step {
         if_missing: IfMissing,
         #[serde(default = "one")]
         back_steps: u32,
+        #[serde(default)]
+        go_to: u32,
+        #[serde(default = "carry_on")]
+        if_found: IfMissing,
+        #[serde(default)]
+        found_go_to: u32,
     },
     Wait {
         ms: u64,
@@ -273,6 +294,34 @@ fn default_similarity() -> f32 {
 
 fn half() -> f32 {
     0.5
+}
+
+/// "Go back N cards" (ADR 0022) is "go to card X" now (ADR 0026), so it can point forward
+/// too and follow the cards when they move.
+fn go_back_is_go_to(steps: &mut [Step]) {
+    let mut card = 0u32;
+    for s in steps.iter_mut() {
+        if matches!(s, Step::Wait { .. }) {
+            continue;
+        }
+        if let Step::FindImage {
+            if_missing: m @ IfMissing::Back,
+            back_steps,
+            go_to,
+            ..
+        }
+        | Step::ReadText {
+            if_missing: m @ IfMissing::Back,
+            back_steps,
+            go_to,
+            ..
+        } = s
+        {
+            *m = IfMissing::GoTo;
+            *go_to = card.saturating_sub((*back_steps).max(1));
+        }
+        card += 1;
+    }
 }
 
 /// Older step formats, local or shared, load as today's: clicks used to be `do` actions
@@ -560,6 +609,37 @@ mod tests {
     }
 
     #[test]
+    fn go_back_loads_as_go_to_that_card() {
+        let json = r#"{
+          "id": "b1", "name": "Redo", "trigger": { "kind": "hotkey", "keys": "F6", "mode": "toggle" },
+          "steps": [
+            { "kind": "click" }, { "kind": "wait", "ms": 50 }, { "kind": "click" },
+            { "kind": "read_text", "look_for": "ok", "if_missing": "back", "back_steps": 2 },
+            { "kind": "find_image", "template": "a.png", "if_missing": "back", "back_steps": 9 }
+          ]
+        }"#;
+        let m: Macro = serde_json::from_str(json).unwrap();
+        let to = |i: usize| match &m.steps[i] {
+            Step::ReadText {
+                if_missing,
+                go_to,
+                if_found,
+                ..
+            }
+            | Step::FindImage {
+                if_missing,
+                go_to,
+                if_found,
+                ..
+            } => (*if_missing, *go_to, *if_found),
+            _ => unreachable!(),
+        };
+        // Card 2 (from 0) going back 2 lands on card 0; too far back stops at the first.
+        assert_eq!(to(3), (IfMissing::GoTo, 0, IfMissing::Continue));
+        assert_eq!(to(4), (IfMissing::GoTo, 0, IfMissing::Continue));
+    }
+
+    #[test]
     fn permissions_follow_the_steps() {
         let mut m = Macro::new("x");
         assert!(m.permissions.is_empty());
@@ -573,6 +653,9 @@ mod tests {
             give_up_ms: 0,
             if_missing: IfMissing::Restart,
             back_steps: 1,
+            go_to: 0,
+            if_found: IfMissing::Continue,
+            found_go_to: 0,
         });
         m.derive_permissions();
         assert_eq!(m.permissions, vec!["input", "screen"]);
