@@ -18,3 +18,9 @@ took more than one try to understand.
   format there, never by hand in saved files. [[0019-click-step]] [[0021-repeat-when-done-and-wait-until-found]]
 - `pnpm check` must pass before every commit (fmt, clippy -D warnings, cargo test,
   eslint, tsc, vitest).
+- Another session's Vite may hold port 5173 (and its hot-reloaded modules); screenshot
+  the preview from your own: `pnpm exec vite --port 5174 --strictPort --bypass-lock`.
+- pnpm is strict: a package that's only installed through another (e.g.
+  `@codemirror/autocomplete` via `codemirror`) can't be imported until it's a direct dep.
+- Jump targets (`go_to`, `found_go_to`, Repeat) are card indexes from 0: when cards move
+  or go, `retarget` in flow.ts must follow them. [[0026-picture-and-text-steps-can-go-to-any-step-found-or-not]]

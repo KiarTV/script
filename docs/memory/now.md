@@ -2,7 +2,7 @@
 type: memory
 description: Current state of the build — phase, in progress, next up. Update after every milestone.
 inject: always
-updated: 2026-12-04
+updated: 2026-12-06
 ---
 # Now
 
@@ -13,11 +13,13 @@ instead of appending history (history goes in `sessions/`).
 - Phases 0–4 built: local core, vision + Luau, G910 lighting, Supabase accounts/sync,
   admin push to Inbox. Phase 5 Settings screen (G HUB import, first-run note) done with
   the redesign (ADR 0014).
-- Current work (2026-12-04): editor step kinds and UI polish — click step [[0019-click-step]],
-  type text keys-or-text, waits on the lines between step cards, macros start again when
-  they end + "wait until it shows" [[0021-repeat-when-done-and-wait-until-found]], a wait
-  that gives up and goes back to an earlier card [[0022-a-wait-can-give-up-and-go-back-to-an-earlier-step]],
-  "Test now" on picture/text steps [[0023-test-a-picture-or-text-step-on-the-game-from-the-editor]].
+- Current work (2026-12-06): macro flow and scripting. New macros start empty; the
+  running card lights up [[0025-the-editor-shows-which-step-is-running]]; picture/text
+  steps branch with "If it's there" / "Go to a step" [[0026-picture-and-text-steps-can-go-to-any-step-found-or-not]];
+  Repeat card [[0027-a-repeat-card-goes-back-over-earlier-cards-n-times]]; now(),
+  read_number(), remember/recall [[0028-scripts-get-now-read-number-and-remember]];
+  "Turn into code" per card and the real editor with API help in Code cards
+  [[0029-code-where-you-need-it-one-card-turns-into-code-code-cards-get-a-real-editor]].
 
 ## In progress
 - Nothing open.
