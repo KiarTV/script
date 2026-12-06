@@ -229,12 +229,13 @@ if (pick) setTimeout(() => document.querySelector<HTMLElement>(`[data-card="${pi
 // ?exit=2-missing opens that exit's strip (for screenshots).
 const exitParam = params.get("exit");
 if (exitParam) setTimeout(() => document.querySelector<HTMLElement>(`[data-exit="${exitParam}"]`)?.click(), 1700);
-// ?menu=<id> right-clicks that macro's row on the Macros page (for screenshots).
+// ?menu=<id> right-clicks that macro's row on the Macros page, ?menu=<label> that field
+// (e.g. "Search macros"), for screenshots.
 const menuParam = params.get("menu");
 if (menuParam)
   setTimeout(() => {
     const name = macros.find((m) => m.id === menuParam)?.name;
-    const row = document.querySelector<HTMLElement>(`[aria-label="Edit ${name}"]`);
+    const row = document.querySelector<HTMLElement>(name ? `[aria-label="Edit ${name}"]` : `[aria-label="${menuParam}"]`);
     const r = row?.getBoundingClientRect();
     if (r) row?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: r.left + 60, clientY: r.top + 30 }));
   }, 1500);

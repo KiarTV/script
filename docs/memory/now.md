@@ -23,7 +23,8 @@ instead of appending history (history goes in `sessions/`).
   step panel [[0030-branches-are-exits-on-the-cards-connected-like-n8n]]; 3×3 area grid and
   a capture window with zoom and an editable box [[0031-the-area-is-a-3x3-grid-captures-zoom-and-the-box-is-editable]];
   copy/paste/duplicate of cards and whole macros through the Windows clipboard, a
-  right-click menu on macro rows [[0032-copy-and-paste-cards-and-macros-through-the-windows-clipboar]].
+  right-click menu on macro rows [[0032-copy-and-paste-cards-and-macros-through-the-windows-clipboar]];
+  the app's own right-click menu everywhere, no browser menu [[0033-right-click-menus-in-the-apps-own-look-everywhere]].
 
 ## In progress
 - Nothing open.

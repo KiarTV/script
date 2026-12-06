@@ -4,7 +4,8 @@
 //
 // Drag a macro onto a key to put it there; a macro on a key is on (ADR 0008). Drag it off
 // the board or use × to take it off.
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { Menu } from "../shell/ContextMenu";
 import { useMacros } from "./store";
 import { sentence } from "./sentence";
 import { Dialog, ErrorNote, InfoNote, Switch, field, outlineBtn, headerRow, pageHeader, pageTitle, primaryBtn } from "./parts";
@@ -43,7 +44,8 @@ export function MacroList() {
   const lastError = useMacros((s) => s.lastError);
   const { create, open, assignKey, unassign, paste, remove } = useMacros.getState();
   /** The right-click menu: which macro, where. */
-  const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number; keyboard: boolean } | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [hot, setHot] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -271,7 +273,7 @@ export function MacroList() {
                       setHot={setHot}
                       onOpen={openUnlessDragged}
                       onGrab={grab("list")}
-                      onMenu={(x, y) => setMenu({ id: m.id, x, y })}
+                      onMenu={(x, y, keyboard) => setMenu({ id: m.id, x, y, keyboard })}
                     />
                   ))}
                 </ul>
@@ -323,15 +325,21 @@ export function MacroList() {
       )}
 
       {menu && menuMacro && (
-        <RowMenu
-          x={menu.x}
-          y={menu.y}
-          name={menuMacro.name}
-          close={setMenu}
-          onCopy={() => copyMacro(menuMacro)}
-          onPaste={pasteMacro}
-          onDuplicate={() => duplicate(menuMacro)}
-          onDelete={() => void remove(menuMacro.id).catch(oops)}
+        <Menu
+          {...menu}
+          label={`${menuMacro.name}: actions`}
+          close={closeMenu}
+          items={[
+            { label: "Copy", keys: "Ctrl+C", onPick: () => copyMacro(menuMacro) },
+            { label: "Paste", keys: "Ctrl+V", onPick: pasteMacro },
+            { label: "Duplicate", keys: "Ctrl+D", onPick: () => duplicate(menuMacro) },
+            {
+              label: "Delete",
+              gap: true,
+              confirm: "Click again to delete",
+              onPick: () => void remove(menuMacro.id).catch(oops),
+            },
+          ]}
         />
       )}
 
@@ -364,74 +372,6 @@ export function MacroList() {
   );
 }
 
-/** A macro's right-click menu, styled like the editor's Add step menu. Closes on a pick,
- * Escape, a click elsewhere or leaving the window; Delete asks for a second click. */
-function RowMenu(props: {
-  x: number;
-  y: number;
-  name: string;
-  close: (v: null) => void;
-  onCopy: () => void;
-  onPaste: () => void;
-  onDuplicate: () => void;
-  onDelete: () => void;
-}) {
-  const { close } = props;
-  const box = useRef<HTMLDivElement>(null);
-  const [confirm, setConfirm] = useState(false);
-  useEffect(() => {
-    box.current?.querySelector("button")?.focus();
-    const away = (e: PointerEvent) => !box.current?.contains(e.target as Node) && close(null);
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && close(null);
-    const shut = () => close(null);
-    window.addEventListener("pointerdown", away);
-    window.addEventListener("keydown", esc);
-    window.addEventListener("blur", shut);
-    window.addEventListener("resize", shut);
-    return () => {
-      window.removeEventListener("pointerdown", away);
-      window.removeEventListener("keydown", esc);
-      window.removeEventListener("blur", shut);
-      window.removeEventListener("resize", shut);
-    };
-  }, [close]);
-  const pick = (f: () => void) => () => {
-    close(null);
-    f();
-  };
-  const item =
-    "flex min-h-11 cursor-pointer items-center gap-4 rounded-[6px] border-none bg-transparent px-2 text-left font-ui text-sm text-ink hover:bg-chip";
-  const keys = "ml-auto font-mono text-xs text-muted";
-  return (
-    <div
-      ref={box}
-      role="group"
-      aria-label={`${props.name}: actions`}
-      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && close(null)}
-      style={{ left: Math.min(props.x, window.innerWidth - 216), top: Math.min(props.y, window.innerHeight - 216) }}
-      className="fixed z-50 flex w-52 flex-col gap-1 rounded-[6px] border border-border bg-surface p-2 shadow-[0_8px_24px_color-mix(in_srgb,var(--color-shade)_15%,transparent)]"
-    >
-      <button type="button" onClick={pick(props.onCopy)} className={item}>
-        Copy <span className={keys}>Ctrl+C</span>
-      </button>
-      <button type="button" onClick={pick(props.onPaste)} className={item}>
-        Paste <span className={keys}>Ctrl+V</span>
-      </button>
-      <button type="button" onClick={pick(props.onDuplicate)} className={item}>
-        Duplicate <span className={keys}>Ctrl+D</span>
-      </button>
-      <span aria-hidden="true" className="my-0.5 border-t border-border" />
-      <button
-        type="button"
-        onClick={confirm ? pick(props.onDelete) : () => setConfirm(true)}
-        className={`${item} ${confirm ? "font-semibold text-danger" : ""}`}
-      >
-        {confirm ? "Click again to delete" : "Delete"}
-      </button>
-    </div>
-  );
-}
-
 /** "Stopped 2 min ago, ran for 1 min 20 s", kept current while the row is flagged. */
 function ChangeNote({ change }: { change: { running: boolean; at: number; ran?: number } }) {
   const [now, setNow] = useState(Date.now);
@@ -459,7 +399,7 @@ function MacroRow({
   onOpen: (id: string) => void;
   onGrab: (e: ReactPointerEvent, id: string) => void;
   /** Right-click, or the menu key / Shift+F10 on the row: at the pointer or under the row. */
-  onMenu: (x: number, y: number) => void;
+  onMenu: (x: number, y: number, keyboard: boolean) => void;
 }) {
   const { setEnabled, seen } = useMacros.getState();
   const change = useMacros((s) => s.changed[m.id]);
@@ -487,8 +427,8 @@ function MacroRow({
         e.preventDefault();
         // From the keyboard there's no pointer: open it under the row.
         const r = e.currentTarget.getBoundingClientRect();
-        if (e.clientX === 0 && e.clientY === 0) onMenu(r.left + 20, r.bottom);
-        else onMenu(e.clientX, e.clientY);
+        if (e.clientX === 0 && e.clientY === 0) onMenu(r.left + 20, r.bottom, true);
+        else onMenu(e.clientX, e.clientY, false);
       }}
       className={`grid min-h-12 cursor-grab touch-none grid-cols-[1fr_auto] items-center gap-x-4 border-b border-border px-5 select-none ${tone}`}
     >

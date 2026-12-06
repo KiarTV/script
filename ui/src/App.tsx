@@ -9,6 +9,7 @@ import { Admin } from "./features/admin/Admin";
 import { AppSettings } from "./features/settings/AppSettings";
 import { FirstRun } from "./features/settings/FirstRun";
 import { Rail, useNav, type PageId } from "./features/shell/Rail";
+import { AppContextMenu } from "./features/shell/ContextMenu";
 
 export function App() {
   const open = useMacros((s) => s.macros.find((m) => m.id === s.openId));
@@ -52,6 +53,7 @@ export function App() {
         <MacroList />
       )}
       <FirstRun />
+      <AppContextMenu />
     </div>
   );
 }
