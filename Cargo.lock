@@ -823,7 +823,6 @@ name = "engine"
 version = "0.1.0"
 dependencies = [
  "image",
- "rusqlite",
  "script",
  "serde",
  "serde_json",
@@ -1729,9 +1728,7 @@ version = "0.1.0"
 dependencies = [
  "engine",
  "enigo",
- "serde_json",
  "tracing",
- "tungstenite",
  "windows 0.62.2",
 ]
 
@@ -2058,15 +2055,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "lighting"
-version = "0.1.0"
-dependencies = [
- "engine",
- "tracing",
- "windows 0.62.2",
-]
-
-[[package]]
 name = "link-section"
 version = "0.19.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2135,7 +2123,6 @@ dependencies = [
  "engine",
  "image",
  "input",
- "lighting",
  "plugins",
  "serde",
  "serde_json",
@@ -2811,6 +2798,21 @@ dependencies = [
  "quick-xml",
  "serde",
  "time",
+]
+
+[[package]]
+name = "plugin-logitech"
+version = "1.0.0"
+dependencies = [
+ "engine",
+ "plugin-sdk",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tracing",
+ "tracing-subscriber",
+ "tungstenite",
+ "windows 0.62.2",
 ]
 
 [[package]]

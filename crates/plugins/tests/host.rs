@@ -126,3 +126,20 @@ fn refuses_wrong_signatures_and_changed_programs() {
     assert!(matches!(status(&fresh, "echo"), Status::Refused(_)));
     let _ = std::fs::remove_dir_all(dir);
 }
+
+/// Before publishing: every package in dist/plugins (from `scripts/plugin.mjs pack`) passes
+/// the app's own check with Kiar's real key. `cargo test -p plugins -- --ignored`
+#[test]
+#[ignore = "needs packed plugins in dist/plugins"]
+fn packed_plugins_pass_with_kiars_key() {
+    let dist = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../dist/plugins");
+    let mut n = 0;
+    for d in std::fs::read_dir(dist).unwrap().flatten() {
+        let read = |f: &str| std::fs::read(d.path().join(f)).unwrap();
+        let m = plugins::verify(&plugins::KIAR_KEY, &read("manifest.json"), &read("manifest.sig"), &read("plugin.exe"));
+        let m = m.unwrap_or_else(|e| panic!("{}: {e}", d.path().display()));
+        println!("{} {} ok", m.id, m.version);
+        n += 1;
+    }
+    assert!(n > 0);
+}

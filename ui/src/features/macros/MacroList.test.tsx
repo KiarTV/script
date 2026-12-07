@@ -6,6 +6,7 @@ import { useBoardPrefs } from "./boardPrefs";
 import { autoClick } from "./testMacro";
 import type { Macro } from "./types";
 
+vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(() => Promise.resolve(() => {})) }));
 vi.mock("./api", () => ({
   api: {
     saveMacro: vi.fn(async (m: Macro) => m),

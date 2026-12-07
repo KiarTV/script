@@ -20,6 +20,8 @@ pub struct AppState {
     pub frozen: Mutex<Option<image::RgbaImage>>,
     /// The G910's G-key bank (1–3) as G HUB reports it; 0 = not known (ADR 0010).
     pub bank: Arc<AtomicU8>,
+    /// The keyboard's own backlight as a lighting plugin last reported it, for the board.
+    pub backlight: Mutex<Option<serde_json::Value>>,
     pub plugins: plugins::Plugins,
 }
 
@@ -83,8 +85,6 @@ pub fn run() -> tauri::Result<()> {
             commands::upload_template,
             commands::template_url,
             commands::template_bytes,
-            commands::import_ghub,
-            commands::set_ghub_gkeys,
             commands::ghub_backlight,
             commands::gkey_bank,
             commands::device_name,
@@ -137,7 +137,7 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
             foreground: Arc::new(input::ForegroundWindow),
             capture: Arc::new(vision::WgcCapture::default()),
             ocr,
-            lighting: Arc::new(lighting::Logitech::default()),
+            lighting: Arc::new(plugins::PluginLighting(plugins.clone())),
             plugins: Arc::new(plugins.clone()),
             assets: storage.assets_dir(),
         },
@@ -161,18 +161,12 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     )?;
 
     let bank = Arc::new(AtomicU8::new(0));
-    let (seen, handle, eng) = (bank.clone(), app.clone(), engine.clone());
-    input::watch_ghub_bank(move |b| {
-        seen.store(b, Ordering::Relaxed);
-        eng.set_bank(b);
-        let _ = handle.emit("gkey-bank", b);
-    });
-
     app.manage(AppState {
         engine,
         storage,
         frozen: Mutex::default(),
         bank,
+        backlight: Mutex::default(),
         plugins: plugins.clone(),
     });
     // After AppState exists: their first events (the G-key bank) need it.
@@ -181,17 +175,27 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// A plugin's event: the G-key bank goes to the engine; the Plugins page hears all of them.
+/// A plugin's event: the G-key bank goes to the engine, the backlight is kept for the
+/// board; the Plugins page and the board hear all of them.
 fn on_plugin_event(app: &AppHandle, id: &str, event: &str, value: serde_json::Value) {
-    if event == "bank"
-        && let Some(b) = value.as_u64().and_then(|b| u8::try_from(b).ok())
-        && let Some(state) = app.try_state::<AppState>()
-    {
-        state.bank.store(b, Ordering::Relaxed);
-        state.engine.set_bank(b);
-        let _ = app.emit("gkey-bank", b);
+    if let Some(state) = app.try_state::<AppState>() {
+        match event {
+            "bank" => {
+                if let Some(b) = value.as_u64().and_then(|b| u8::try_from(b).ok()) {
+                    state.bank.store(b, Ordering::Relaxed);
+                    state.engine.set_bank(b);
+                    let _ = app.emit("gkey-bank", b);
+                }
+            }
+            "backlight" => *lock(&state.backlight) = Some(value.clone()),
+            _ => {}
+        }
     }
     let _ = app.emit("plugin-event", (id, event, value));
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 fn on_engine_event(app: &AppHandle, event: EngineEvent) {

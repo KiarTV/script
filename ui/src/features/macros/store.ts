@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { listen } from "@tauri-apps/api/event";
-import { api, type GhubReport, type MacroEvent } from "./api";
+import { api, type MacroEvent } from "./api";
 import type { Macro } from "./types";
 import { useBoardPrefs } from "./boardPrefs";
 import { fromBase64, type MacroClip } from "./clip";
@@ -51,7 +51,6 @@ interface MacrosState {
   /** Adds a copied macro with its pictures (ADR 0032): a new id, off and on no key, so it
    * can't run until you put it on one. */
   paste: (clip: MacroClip) => Promise<void>;
-  importGhub: () => Promise<GhubReport>;
   testRun: (id: string) => Promise<void>;
   stopAll: () => Promise<void>;
 }
@@ -189,12 +188,6 @@ export const useMacros = create<MacrosState>()((set) => ({
       pictures.map((p) => [p.name, fromBase64(p.png)]),
     );
     set((s) => ({ macros: [...s.macros, saved] }));
-  },
-
-  importGhub: async () => {
-    const report = await api.importGhub();
-    set((s) => ({ macros: [...s.macros, ...report.imported] }));
-    return report;
   },
 
   testRun: async (id) => {

@@ -5,7 +5,7 @@
 //! their delays. Toggle sequences become toggle hotkeys that loop, held ones hold hotkeys
 //! that loop, simple ones run once. G-key assignments become the G-key's hotkey
 //! (`gkeys`), so the macro is on its key right away.
-use crate::{
+use engine::{
     Error, Macro, Result,
     gkeys::gkey_hotkey,
     model::{HotkeyMode, Light, Step, Trigger},
@@ -263,7 +263,7 @@ pub(crate) fn key_name(usage: u16, shown: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hotkey::vk_from_name;
+    use engine::hotkey::vk_from_name;
 
     /// A made-up G HUB file in the real shape (not Kiar's data).
     const SAMPLE: &str = r##"{

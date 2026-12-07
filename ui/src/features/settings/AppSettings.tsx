@@ -1,5 +1,4 @@
 // Settings page (PLAN.md Phase 5): one-time setup lives here, not on everyday pages.
-import { GhubImport } from "../macros/GhubImport";
 import { Page, Pills, Section, Switch, outlineBtn } from "../macros/parts";
 import { LANGS, SIZES, type Lang, type Size } from "../macros/layouts";
 import { PHOTO_FILE, RUN_COLOR, useBoardPrefs } from "../macros/boardPrefs";
@@ -17,16 +16,13 @@ export function AppSettings() {
   if (sub === "plugins") return <Plugins onBack={() => goSub(null)} />;
   return (
     <Page title="Settings">
-      <Section title="Plugins" hint="Extras from Kiar's store, like Discord or the lights of your keyboard.">
+      <Section
+        title="Plugins"
+        hint="Extras from Kiar's store, like Discord or the lights of your keyboard. Logitech keyboards: import your G HUB macros and set up the G-keys in the Logitech plugin."
+      >
         <button type="button" className={outlineBtn} onClick={() => goSub("plugins")}>
           Open plugins
         </button>
-      </Section>
-      <Section
-        title="G-keys"
-        hint="For keyboards with G-keys and Logitech G HUB. Do this once per PC: your G HUB macros come over, and G HUB learns which key to send for each G-key."
-      >
-        <GhubImport />
       </Section>
       <Section title="Look" hint="Light or dark. Like Windows follows the app mode in Windows' colour settings.">
         <Pills<Theme>

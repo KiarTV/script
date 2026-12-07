@@ -1,7 +1,7 @@
 //! Puts Macro tool's G-key keystrokes into G HUB (ADR 0011): each G-key that has a macro
 //! here gets a keystroke card sending its hotkey from `engine::gkeys` (G4 in M2 → Ctrl+F16).
 //! Same websocket as `ghub_bank`; `SET /assignment` is the message G HUB's own window sends.
-use crate::ghub_bank::{Socket, connect, get, text};
+use crate::bank::{Socket, connect, get, text};
 use engine::{Error, Result, gkeys::gkey_hotkey};
 use serde_json::{Value, json};
 use std::time::Duration;

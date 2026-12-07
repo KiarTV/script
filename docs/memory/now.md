@@ -28,8 +28,8 @@ instead of appending history (history goes in `sessions/`).
 
 ## In progress
 - Phase 4b Plugins (PLAN §8, [[0034-plugins-are-signed-helper-programs-from-kiars-store]]):
-  step 1 done (host, signing, Settings → Plugins). Next: 2 Logitech plugin (move G HUB,
-  bank, lighting out of the app), 3 store (Supabase + Admin publish + silent updates),
+  steps 1–2 done (host, signing, Settings → Plugins; Logitech plugin, installed on Kiar's
+  PC from dist/plugins/logitech). Next: 3 store (Supabase + Admin publish + silent updates),
   4 Discord plugin (mute/deafen on G-keys, toggle/hold, red while on), 5 Wooting.
 - Kiar's signing key: `%USERPROFILE%\.macro-tool\plugin-key.pem` (public half in
   `crates/plugins/src/verify.rs`). Must be backed up; never in the repo.

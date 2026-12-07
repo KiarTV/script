@@ -115,7 +115,7 @@ fn qwertz_name(usage: u16) -> Option<String> {
 /// missing channel is 0.
 fn color(c: &Value) -> Option<String> {
     if let Some(hex) = c["hex"].as_str() {
-        return crate::light::parse_color(hex).map(|(r, g, b)| format!("#{r:02x}{g:02x}{b:02x}"));
+        return engine::light::parse_color(hex).map(|(r, g, b)| format!("#{r:02x}{g:02x}{b:02x}"));
     }
     let rgba = c["rgba"].as_object()?;
     let ch = |k: &str| {

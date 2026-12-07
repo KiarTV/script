@@ -94,7 +94,7 @@ A macro is data. Steps are the editable form, and Luau is what actually runs.
   "code": null,            // string when edited by hand, else generated from steps
   "code_manual": false,    // true = steps no longer overwrite code
   "assets": ["bobber.png"],
-  "permissions": ["input", "screen", "lighting"]  // derived, shown before install
+  "permissions": ["input", "screen", "lighting", "plugins"]  // derived, shown before install
 }
 ```
 
@@ -279,6 +279,7 @@ for anything decided along the way.
   1. Plugin host + Plugins page, install from a packed folder (`crates/plugins`,
      `crates/plugin-sdk`, `scripts/plugin.mjs`). **Done.**
   2. Logitech plugin: G-keys, M-bank, G HUB import/set and lighting move out of the app.
+     **Done.**
   3. The store: Supabase table + private bucket (admin writes), publish from the Admin
      page, install and silent updates.
   4. Discord plugin: mute/deafen on a key (right-click a G-key, toggle or hold, red while

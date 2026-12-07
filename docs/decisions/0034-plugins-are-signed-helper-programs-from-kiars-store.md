@@ -43,6 +43,15 @@ Kiar's choices, talked through on 2026-12-07:
 
 ## Consequences
 
+- **The Logitech plugin** (`plugins/logitech`) took over everything G HUB: key lights
+  (the LED SDK, was `crates/lighting`), the G-key bank (was `input::watch_ghub_bank`),
+  "Import from G HUB" and "Set them in G HUB" (were `engine::ghub` and the import dialog,
+  now buttons on its card) and the board's backlight colours (an event, sent again when
+  G HUB's settings file changes). The app has no rusqlite, tungstenite or LED code any more;
+  without the plugin there are no lights and no M-bank, and G-key hotkeys still work.
+  G HUB backups now go to `<app data>/ghub-backup/` from the plugin.
+- Macros with code get a `plugins` permission (they can call any plugin's actions).
+
 - Every plugin is one more small process. A plugin that hangs on its stdin could hold the
   host's lock while it's written to (shortcut in `Plugins::send`).
 - Calls wait 5 s (settings buttons 60 s); lights never wait.

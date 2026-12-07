@@ -31,16 +31,7 @@ export interface PxBox {
   h: number;
 }
 
-/** What a G HUB import did (crates/engine/src/ghub.rs `Report`). */
-export interface GhubReport {
-  imported: Macro[];
-  /** [macro name, why it was left out] */
-  skipped: [string, string][];
-  /** [G-key like "G4 · M1", keystroke to set in G HUB like "F16"] */
-  g_hub_keys: [string, string][];
-}
-
-/** The G910's backlight as G HUB has it set (crates/engine/src/ghub_lighting.rs). */
+/** The G910's backlight as G HUB has it set (plugins/logitech/src/backlight.rs). */
 export interface Backlight {
   /** Colour of most keys, "#rrggbb"; "#000000" is off. */
   base: string;
@@ -75,10 +66,8 @@ export const api = {
   templateUrl: (id: string, name: string) => invoke<string>("template_url", { id, name }),
   /** A picture file's bytes as stored (sync hashes these). */
   templateBytes: (id: string, name: string) => invoke<ArrayBuffer>("template_bytes", { id, name }),
-  importGhub: () => invoke<GhubReport>("import_ghub"),
   ghubBacklight: () => invoke<Backlight | null>("ghub_backlight"),
   /** G HUB sends our hotkey on every G-key with a macro (ADR 0011): [keys set, backup folder]. */
-  setGhubGkeys: () => invoke<[number, string]>("set_ghub_gkeys"),
   /** The G910's G-key bank (1–3) from G HUB; 0 = not known. */
   gkeyBank: () => invoke<number>("gkey_bank"),
 };

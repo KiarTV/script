@@ -466,6 +466,10 @@ impl Macro {
         if self.light.is_some() || self.code_manual || any(|s| matches!(s, Step::Luau { .. })) {
             p.push("lighting");
         }
+        // Code can call any installed plugin's actions (`discord.mute()`, ADR 0034).
+        if self.code_manual || any(|s| matches!(s, Step::Luau { .. })) {
+            p.push("plugins");
+        }
         self.permissions = p.into_iter().map(str::to_owned).collect();
     }
 }
@@ -676,5 +680,11 @@ mod tests {
         });
         m.derive_permissions();
         assert_eq!(m.permissions, vec!["input", "screen", "lighting"]);
+        m.code_manual = true;
+        m.derive_permissions();
+        assert_eq!(
+            m.permissions,
+            vec!["input", "screen", "lighting", "plugins"]
+        );
     }
 }

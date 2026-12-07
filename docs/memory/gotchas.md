@@ -28,3 +28,7 @@ took more than one try to understand.
   missed → `click(at)` hovers `AIM_SETTLE_MS` first (script/lib.rs).
 - Matcher sums in f32 cancel on bright, near-flat patches (scores over 100%) → patch sums
   are exact integers in `ccoeff_rows` (vision/matcher.rs).
+- Plugin protocol requests flatten the call into `{id, call, …}`: a call field named `id`
+  collides with the request id (the plugin never answers). Settings use `setting`. [[0034-plugins-are-signed-helper-programs-from-kiars-store]]
+- Before publishing a plugin: `cargo test -p plugins -- --ignored` checks every package in
+  dist/plugins against Kiar's real key (Node's signature ↔ the app's check).

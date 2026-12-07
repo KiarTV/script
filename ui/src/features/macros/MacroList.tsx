@@ -4,6 +4,7 @@
 //
 // Drag a macro onto a key to put it there; a macro on a key is on (ADR 0008). Drag it off
 // the board or use × to take it off.
+import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { Menu } from "../shell/ContextMenu";
 import { useMacros } from "./store";
@@ -59,7 +60,14 @@ export function MacroList() {
     };
     load();
     window.addEventListener("focus", load);
-    return () => window.removeEventListener("focus", load);
+    // The Logitech plugin sends new colours when G HUB's change.
+    const off = listen<[string, string, Backlight | null]>("plugin-event", (e) => {
+      if (e.payload[1] === "backlight") setBacklight(e.payload[2]);
+    });
+    return () => {
+      window.removeEventListener("focus", load);
+      void off.then((f) => f()).catch(() => {});
+    };
   }, []);
   const bank = useMacros((s) => s.bank);
   const setBank = useMacros((s) => s.setBank);
