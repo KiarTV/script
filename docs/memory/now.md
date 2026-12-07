@@ -32,8 +32,9 @@ instead of appending history (history goes in `sessions/`).
   PC from dist/plugins/logitech; the store: migration applied, Admin publish, silent
   updates). The plugin store RLS checks in supabase/tests/rls_test.sql were not run on the
   hosted DB (Kiar declined the run). 4 Discord built [[0035-discord-mute-and-deafen-through-a-plugin-on-a-key-or-as-a-st]]
-  (plugin keys via right-click on the board, Do step "Use a plugin", red while on); waits
-  for Kiar's Discord Application ID → `CLIENT_ID`, then pack/publish/test. Next: 5 Wooting.
+  (plugin keys via right-click on the board, Do step "Use a plugin", red while on).
+  Discord app ID set, packed to dist/plugins/discord; next Kiar publishes it from Admin and
+  tests Connect + G2. Next: 5 Wooting.
 - Kiar's signing key: `%USERPROFILE%\.macro-tool\plugin-key.pem` (public half in
   `crates/plugins/src/verify.rs`). Must be backed up; never in the repo.
 

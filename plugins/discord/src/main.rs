@@ -17,7 +17,7 @@ use std::{
 
 /// Kiar's Discord app (Developer Portal → Application ID). Public: it names the app, it
 /// isn't a secret. Only its owner and the testers added there can use it (Discord's rule).
-const CLIENT_ID: &str = "";
+const CLIENT_ID: &str = "1579641549044584451";
 /// Must be listed under OAuth2 → Redirects in the Developer Portal.
 const REDIRECT: &str = "http://127.0.0.1";
 const SCOPES: [&str; 3] = ["rpc", "rpc.voice.read", "rpc.voice.write"];
