@@ -5,13 +5,21 @@ import { useMacros } from "../macros/store";
 
 export type PageId = "macros" | "send" | "account" | "settings";
 
-export const useNav = create<{ page: PageId; go: (page: PageId) => void }>((set) => ({
+export const useNav = create<{
+  page: PageId;
+  /** A subpage of the page (Settings → Plugins); any page change goes back to the page itself. */
+  sub: "plugins" | null;
+  go: (page: PageId) => void;
+  goSub: (sub: "plugins" | null) => void;
+}>((set) => ({
   page: "macros",
+  sub: null,
   go: (page) => {
     // Leaving for another page closes an open macro, so Macros comes back to the board.
     if (page !== "macros") useMacros.getState().open(null);
-    set({ page });
+    set({ page, sub: null });
   },
+  goSub: (sub) => set({ sub }),
 }));
 
 /** 8×8 pixel icons, drawn on the same grid as the bitmap type. "#" is a lit pixel. */

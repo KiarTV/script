@@ -368,4 +368,17 @@ impl script::Host for MacroHost {
             text: text.to_owned(),
         });
     }
+
+    fn plugin_actions(&self) -> Vec<(String, String)> {
+        self.inner.backends.plugins.actions()
+    }
+
+    fn plugin_action(
+        &self,
+        plugin: &str,
+        action: &str,
+        to: Option<bool>,
+    ) -> Result<Option<bool>, String> {
+        self.inner.backends.plugins.action(plugin, action, to)
+    }
 }

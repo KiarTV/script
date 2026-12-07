@@ -118,6 +118,7 @@ fn rig(name: &str) -> Rig {
             capture: Arc::new(FakeCapture(fixture("chat_no_background.png"))),
             ocr: ocr.clone(),
             lighting: lights.clone(),
+            plugins: Arc::new(crate::NoPlugins),
             assets: assets.clone(),
         },
         move |e| lock(&ev).push(e),

@@ -2,7 +2,7 @@
 type: memory
 description: Current state of the build — phase, in progress, next up. Update after every milestone.
 inject: always
-updated: 2026-12-06
+updated: 2026-12-07
 ---
 # Now
 
@@ -27,7 +27,12 @@ instead of appending history (history goes in `sessions/`).
   the app's own right-click menu everywhere, no browser menu [[0033-right-click-menus-in-the-apps-own-look-everywhere]].
 
 ## In progress
-- Nothing open.
+- Phase 4b Plugins (PLAN §8, [[0034-plugins-are-signed-helper-programs-from-kiars-store]]):
+  step 1 done (host, signing, Settings → Plugins). Next: 2 Logitech plugin (move G HUB,
+  bank, lighting out of the app), 3 store (Supabase + Admin publish + silent updates),
+  4 Discord plugin (mute/deafen on G-keys, toggle/hold, red while on), 5 Wooting.
+- Kiar's signing key: `%USERPROFILE%\.macro-tool\plugin-key.pem` (public half in
+  `crates/plugins/src/verify.rs`). Must be backed up; never in the repo.
 
 ## Next
 - Phase 5 rest: Tauri updater, NSIS installer, code signing (open decision, PLAN §10),

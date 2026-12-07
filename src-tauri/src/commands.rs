@@ -387,3 +387,70 @@ pub fn device_name() -> String {
 pub fn gkey_bank(state: State<AppState>) -> u8 {
     state.bank.load(std::sync::atomic::Ordering::Relaxed)
 }
+
+/// Installed plugins and how they're doing (Settings → Plugins, ADR 0034).
+#[tauri::command]
+pub fn plugins_list(state: State<AppState>) -> Vec<plugins::Info> {
+    state.plugins.list()
+}
+
+/// Installs a package `scripts/plugin.mjs pack` made; refused unless Kiar signed it.
+#[tauri::command]
+pub async fn plugin_install_folder(
+    state: State<'_, AppState>,
+    path: String,
+) -> CmdResult<plugins::Manifest> {
+    let p = state.plugins.clone();
+    tauri::async_runtime::spawn_blocking(move || p.install_folder(std::path::Path::new(&path)))
+        .await
+        .map_err(msg)?
+        .map_err(msg)
+}
+
+#[tauri::command]
+pub async fn plugin_set_on(state: State<'_, AppState>, id: String, on: bool) -> CmdResult<()> {
+    let p = state.plugins.clone();
+    tauri::async_runtime::spawn_blocking(move || p.set_on(&id, on))
+        .await
+        .map_err(msg)?
+        .map_err(msg)
+}
+
+#[tauri::command]
+pub async fn plugin_remove(state: State<'_, AppState>, id: String) -> CmdResult<()> {
+    let p = state.plugins.clone();
+    tauri::async_runtime::spawn_blocking(move || p.remove(&id))
+        .await
+        .map_err(msg)?
+        .map_err(msg)
+}
+
+/// Presses a plugin's Settings button. Macros it hands back are added (new ones only),
+/// checked like any macro; the answer is its message and how many came in.
+#[tauri::command]
+pub async fn plugin_setting(
+    state: State<'_, AppState>,
+    id: String,
+    setting: String,
+) -> CmdResult<(String, usize)> {
+    let p = state.plugins.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || p.setting(&id, &setting))
+        .await
+        .map_err(msg)?
+        .map_err(msg)?;
+    let have: std::collections::HashSet<String> =
+        state.engine.list().into_iter().map(|m| m.id).collect();
+    let mut added = 0;
+    for v in result.macros {
+        let mut m: Macro =
+            serde_json::from_value(v).map_err(|e| format!("a plugin macro can't be read: {e}"))?;
+        if have.contains(&m.id) {
+            continue;
+        }
+        m.derive_permissions();
+        state.storage.save(&m).map_err(msg)?;
+        state.engine.upsert(m).map_err(msg)?;
+        added += 1;
+    }
+    Ok((result.message, added))
+}

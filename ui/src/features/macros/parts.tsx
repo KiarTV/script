@@ -153,11 +153,14 @@ export const sectionTitle = "m-0 font-heading text-[17px] font-bold";
 /** A page in the app frame: pixel title, actions on its baseline, then the content. */
 export function Page({
   title,
+  back,
   actions,
   children,
   width = "max-w-[880px]",
 }: {
   title: string;
+  /** A way back, before the title (subpages). */
+  back?: ReactNode;
   actions?: ReactNode;
   children: ReactNode;
   width?: string;
@@ -166,6 +169,7 @@ export function Page({
     <main className="box-border flex min-h-0 w-full flex-1 flex-col overflow-y-auto">
       <header data-tauri-drag-region className={pageHeader}>
         <div data-tauri-drag-region className={headerRow}>
+          {back}
           <h1 className={pageTitle}>{title}</h1>
           {actions && <div className="ml-auto flex flex-wrap items-center gap-2">{actions}</div>}
         </div>

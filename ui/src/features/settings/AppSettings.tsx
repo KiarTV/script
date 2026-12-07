@@ -5,14 +5,23 @@ import { LANGS, SIZES, type Lang, type Size } from "../macros/layouts";
 import { PHOTO_FILE, RUN_COLOR, useBoardPrefs } from "../macros/boardPrefs";
 import { useFirstRun } from "./FirstRun";
 import { useTheme, type Theme } from "./theme";
+import { useNav } from "../shell/Rail";
+import { Plugins } from "../plugins/Plugins";
 
 export function AppSettings() {
   const show = useFirstRun((s) => s.show);
   const { photo, lang, size, runColor, detected, set } = useBoardPrefs();
   const detectedName = LANGS.find((l) => l.value === detected)?.label ?? "";
   const { theme, set: setTheme } = useTheme();
+  const { sub, goSub } = useNav();
+  if (sub === "plugins") return <Plugins onBack={() => goSub(null)} />;
   return (
     <Page title="Settings">
+      <Section title="Plugins" hint="Extras from Kiar's store, like Discord or the lights of your keyboard.">
+        <button type="button" className={outlineBtn} onClick={() => goSub("plugins")}>
+          Open plugins
+        </button>
+      </Section>
       <Section
         title="G-keys"
         hint="For keyboards with G-keys and Logitech G HUB. Do this once per PC: your G HUB macros come over, and G HUB learns which key to send for each G-key."

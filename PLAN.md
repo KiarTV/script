@@ -144,6 +144,7 @@ read_number(area) -> number?       -- first number in the text read there
 remember(name, v) / recall(name, default) -- numbers/text/bools kept across runs until
                                    -- the app closes; 100 names, 1000 chars each
 math.random(a, b)                  -- Luau's own, already allowed
+<plugin>.<action>(on?) -> bool?    -- installed plugins' actions, e.g. discord.mute() (ADR 0034)
 ```
 
 Limits: a per-tick instruction budget and a memory cap (Luau interrupts) so a bad
@@ -272,6 +273,19 @@ for anything decided along the way.
 - **Done when:** Kiar pushes Auto-fish v3 to a test friend account on a second PC,
   the friend sees it in the Inbox, nothing runs before Install, and after Install it
   works and Undo goes back to v2.
+
+### Phase 4b — Plugins (ADR 0034)
+- Plugins are signed helper programs from Kiar's store, managed in Settings → Plugins:
+  1. Plugin host + Plugins page, install from a packed folder (`crates/plugins`,
+     `crates/plugin-sdk`, `scripts/plugin.mjs`). **Done.**
+  2. Logitech plugin: G-keys, M-bank, G HUB import/set and lighting move out of the app.
+  3. The store: Supabase table + private bucket (admin writes), publish from the Admin
+     page, install and silent updates.
+  4. Discord plugin: mute/deafen on a key (right-click a G-key, toggle or hold, red while
+     on), as a step and in scripts.
+  5. Wooting lighting plugin (untested without a Wooting).
+- **Done when:** a friend installs Discord from the store, mutes with a G-key, and a
+  tampered plugin file is refused.
 
 ### Phase 5 — Ship
 - **First, right after Phase 4:** a Settings screen holding "Import from G HUB" and its

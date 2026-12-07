@@ -94,6 +94,20 @@ pub trait Host: Send + Sync {
     fn recall(&self, _name: &str) -> Option<Memo> {
         None
     }
+    /// (plugin id, action id) of installed plugins: each becomes `<plugin>.<action>(on?)`
+    /// (ADR 0034). A plugin id that is already a global (`key`, `math`…) is skipped.
+    fn plugin_actions(&self) -> Vec<(String, String)> {
+        Vec::new()
+    }
+    /// `to` none flips a switch. The new state for switch actions, else `None`.
+    fn plugin_action(
+        &self,
+        plugin: &str,
+        _action: &str,
+        _to: Option<bool>,
+    ) -> Result<Option<bool>, String> {
+        Err(format!("the {plugin} plugin isn't installed"))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -128,20 +142,23 @@ pub fn run(code: &str, host: Arc<dyn Host>, opts: Options) -> Result<(), ScriptE
     }
 }
 
+/// Not in the §5 API: code loading, environments, OS access, debug hooks. No plugin may
+/// bring these names back either.
+const REMOVED: [&str; 8] = [
+    "loadstring",
+    "require",
+    "getfenv",
+    "setfenv",
+    "os",
+    "debug",
+    "print",
+    "collectgarbage",
+];
+
 fn setup(lua: &Lua, host: Arc<dyn Host>, opts: Options) -> mlua::Result<()> {
     lua.set_memory_limit(MEMORY_LIMIT)?;
     let g = lua.globals();
-    // Not in the §5 API: code loading, environments, OS access, debug hooks.
-    for name in [
-        "loadstring",
-        "require",
-        "getfenv",
-        "setfenv",
-        "os",
-        "debug",
-        "print",
-        "collectgarbage",
-    ] {
+    for name in REMOVED {
         g.raw_set(name, Value::Nil)?;
     }
     plain_text_strings(lua, &g)?;
@@ -625,11 +642,39 @@ fn register_api(lua: &Lua, g: &Table, host: Arc<dyn Host>, opts: Options) -> mlu
             Ok(())
         })?,
     )?;
-    let h = host;
+    let h = host.clone();
     g.set(
         "running",
         lua.create_function(move |_, ()| Ok(h.running()))?,
     )?;
+    plugin_api(lua, g, host)
+}
+
+/// `discord.mute(on?)` for each installed plugin's actions; the plugin answers the new state.
+fn plugin_api(lua: &Lua, g: &Table, host: Arc<dyn Host>) -> mlua::Result<()> {
+    let mut ours: Vec<String> = Vec::new();
+    for (plugin, action) in host.plugin_actions() {
+        if REMOVED.contains(&plugin.as_str()) {
+            continue;
+        }
+        let table: Table = match g.raw_get::<Value>(plugin.as_str())? {
+            Value::Nil => {
+                let t = lua.create_table()?;
+                g.raw_set(plugin.as_str(), t.clone())?;
+                ours.push(plugin.clone());
+                t
+            }
+            Value::Table(t) if ours.contains(&plugin) => t,
+            _ => continue, // never replace the built-in API
+        };
+        let h = host.clone();
+        table.set(
+            action.clone(),
+            lua.create_function(move |_, to: Option<bool>| {
+                h.plugin_action(&plugin, &action, to).map_err(host_err)
+            })?,
+        )?;
+    }
     Ok(())
 }
 

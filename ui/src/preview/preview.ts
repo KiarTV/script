@@ -102,6 +102,31 @@ const macros: Macro[] = [
 const params = new URLSearchParams(location.search);
 const running = ["fish"];
 let ghub = true;
+const manifest = (id: string, name: string, more: object) => ({
+  id, name, version: "1.0.0", description: "", sha256: "", lighting: false, bank: false, actions: [], settings: [], ...more,
+});
+let plugins: { id: string; manifest: object | null; status: { kind: string; why?: string } }[] = [
+  {
+    id: "logitech",
+    manifest: manifest("logitech", "Logitech", {
+      description: "G-keys and key lights on Logitech keyboards, through G HUB.",
+      lighting: true,
+      bank: true,
+      settings: [{ id: "import", label: "Import from G HUB" }, { id: "set_gkeys", label: "Set them in G HUB" }],
+    }),
+    status: { kind: "running" },
+  },
+  {
+    id: "discord",
+    manifest: manifest("discord", "Discord", {
+      description: "Mute and deafen yourself in Discord from a key or a macro.",
+      actions: [{ id: "mute", label: "Discord: mute", switch: true }, { id: "deafen", label: "Discord: deafen", switch: true }],
+      settings: [{ id: "connect", label: "Connect" }],
+    }),
+    status: { kind: "off" },
+  },
+  { id: "wooting", manifest: null, status: { kind: "refused", why: "it isn't signed by Kiar" } },
+];
 
 // A drawn stand-in for a game frame, with a "bobber" a bit off from the template.
 const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080"><rect width="1920" height="1080" fill="#2d5b6e"/><rect y="700" width="1920" height="380" fill="#1d3f52"/><circle cx="960" cy="560" r="46" fill="#e8443a"/><circle cx="960" cy="560" r="18" fill="#fff"/><text x="1500" y="120" font-size="54" fill="#fff" font-family="sans-serif">Caught!</text></svg>`;
@@ -134,6 +159,18 @@ mockIPC(
         return ghub ? { base: "#2b59ff", keys: { F6: "#ffe14d" } } : null;
       case "gkey_bank":
         return 1;
+      case "plugins_list":
+        return plugins;
+      case "plugin_set_on": {
+        const p = plugins.find((x) => x.id === a.id);
+        if (p) p.status = a.on ? { kind: "running" } : { kind: "off" };
+        return null;
+      }
+      case "plugin_setting":
+        return ["Connected to Discord as kiar.", 0];
+      case "plugin_remove":
+        plugins = plugins.filter((x) => x.id !== a.id);
+        return null;
       case "template_url":
         return "";
       case "capture_window":
@@ -197,7 +234,8 @@ await import("../main");
 const page = params.get("page");
 if (page) {
   const { useNav } = await import("../features/shell/Rail");
-  useNav.setState({ page: page as "macros" });
+  // ?sub=plugins: a subpage (Settings → Plugins).
+  useNav.setState({ page: page as "macros", sub: params.get("sub") === "plugins" ? "plugins" : null });
 }
 const { useMacros } = await import("../features/macros/store");
 // A macro that stopped while you were in the game: flagged until you point at it.

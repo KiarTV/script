@@ -80,6 +80,20 @@ impl Host for Fake {
     fn at_step(&self, n: u32) {
         self.push(format!("step {n}"));
     }
+    fn plugin_actions(&self) -> Vec<(String, String)> {
+        [
+            ("discord", "mute"),
+            ("discord", "deafen"),
+            ("key", "press"),
+            ("os", "exit"),
+        ]
+        .map(|(p, a)| (p.to_owned(), a.to_owned()))
+        .into()
+    }
+    fn plugin_action(&self, p: &str, a: &str, to: Option<bool>) -> Result<Option<bool>, String> {
+        self.push(format!("plugin {p}.{a} {to:?}"));
+        Ok(Some(to.unwrap_or(true)))
+    }
 }
 
 fn go(code: &str, fake: Fake) -> (Result<(), ScriptError>, Vec<String>) {
@@ -488,4 +502,25 @@ fn remember_keeps_values_between_runs_within_limits() {
         .is_err()
     );
     run("remember('ok', false)", host.clone(), Options::default()).unwrap(); // replacing is fine
+}
+
+#[test]
+fn plugin_actions_are_tables_but_never_replace_the_api_or_open_os() {
+    let (r, log) = go(
+        r#"local on = discord.mute(); discord.deafen(false)
+           if on then notify("muted") end
+           key.press("E")
+           if os ~= nil then notify("os leaked") end"#,
+        Fake::default(),
+    );
+    r.unwrap();
+    assert_eq!(
+        log,
+        [
+            "plugin discord.mute None",
+            "plugin discord.deafen Some(false)",
+            "notify muted",
+            "key E Tap"
+        ]
+    );
 }

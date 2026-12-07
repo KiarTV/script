@@ -20,6 +20,7 @@ pub struct AppState {
     pub frozen: Mutex<Option<image::RgbaImage>>,
     /// The G910's G-key bank (1–3) as G HUB reports it; 0 = not known (ADR 0010).
     pub bank: Arc<AtomicU8>,
+    pub plugins: plugins::Plugins,
 }
 
 #[derive(Clone, Serialize)]
@@ -87,6 +88,11 @@ pub fn run() -> tauri::Result<()> {
             commands::ghub_backlight,
             commands::gkey_bank,
             commands::device_name,
+            commands::plugins_list,
+            commands::plugin_install_folder,
+            commands::plugin_set_on,
+            commands::plugin_remove,
+            commands::plugin_setting,
         ])
         .run(tauri::generate_context!())
 }
@@ -118,6 +124,12 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
             Arc::new(NoOcr(e.to_string()))
         }
     };
+    let events = app.clone();
+    let plugins = plugins::Plugins::new(
+        app.path().app_data_dir()?.join("plugins"),
+        plugins::KIAR_KEY,
+        move |id, event, value| on_plugin_event(&events, id, event, value),
+    );
     let handle = app.clone();
     let engine = Engine::new(
         Backends {
@@ -126,6 +138,7 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
             capture: Arc::new(vision::WgcCapture::default()),
             ocr,
             lighting: Arc::new(lighting::Logitech::default()),
+            plugins: Arc::new(plugins.clone()),
             assets: storage.assets_dir(),
         },
         move |event| on_engine_event(&handle, event),
@@ -160,9 +173,25 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         storage,
         frozen: Mutex::default(),
         bank,
+        plugins: plugins.clone(),
     });
+    // After AppState exists: their first events (the G-key bank) need it.
+    std::thread::spawn(move || plugins.start_all());
     build_tray(app)?;
     Ok(())
+}
+
+/// A plugin's event: the G-key bank goes to the engine; the Plugins page hears all of them.
+fn on_plugin_event(app: &AppHandle, id: &str, event: &str, value: serde_json::Value) {
+    if event == "bank"
+        && let Some(b) = value.as_u64().and_then(|b| u8::try_from(b).ok())
+        && let Some(state) = app.try_state::<AppState>()
+    {
+        state.bank.store(b, Ordering::Relaxed);
+        state.engine.set_bank(b);
+        let _ = app.emit("gkey-bank", b);
+    }
+    let _ = app.emit("plugin-event", (id, event, value));
 }
 
 fn on_engine_event(app: &AppHandle, event: EngineEvent) {
@@ -204,7 +233,14 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                     let _ = w.set_focus();
                 }
             }
-            "quit" => app.exit(0),
+            "quit" => {
+                // A moment to clean up (give the keyboard its lights back); the job object
+                // ends any plugin that doesn't.
+                if let Some(state) = app.try_state::<AppState>() {
+                    state.plugins.stop_all();
+                }
+                app.exit(0);
+            }
             _ => {}
         });
     if let Some(icon) = app.default_window_icon() {

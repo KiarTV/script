@@ -47,6 +47,36 @@ pub trait LightingBackend: Send + Sync + 'static {
     fn clear(&self, key: &str);
 }
 
+/// Actions of installed plugins (ADR 0034). Implementation: `plugins::Plugins`.
+pub trait PluginBackend: Send + Sync + 'static {
+    /// (plugin id, action id) of every running plugin: scripts get `<plugin>.<action>(on?)`.
+    fn actions(&self) -> Vec<(String, String)>;
+    /// `to` none flips a switch action. The new state for switch actions, else `None`.
+    fn action(
+        &self,
+        plugin: &str,
+        action: &str,
+        to: Option<bool>,
+    ) -> std::result::Result<Option<bool>, String>;
+}
+
+/// No plugins installed (tests, and before the plugin host is up).
+pub struct NoPlugins;
+
+impl PluginBackend for NoPlugins {
+    fn actions(&self) -> Vec<(String, String)> {
+        Vec::new()
+    }
+    fn action(
+        &self,
+        plugin: &str,
+        _: &str,
+        _: Option<bool>,
+    ) -> std::result::Result<Option<bool>, String> {
+        Err(format!("the {plugin} plugin isn't installed"))
+    }
+}
+
 /// Everything platform-specific the engine needs.
 pub struct Backends {
     pub input: Arc<dyn InputBackend>,
@@ -54,6 +84,7 @@ pub struct Backends {
     pub capture: Arc<dyn vision::CaptureBackend>,
     pub ocr: Arc<dyn vision::OcrBackend>,
     pub lighting: Arc<dyn LightingBackend>,
+    pub plugins: Arc<dyn PluginBackend>,
     /// Where templates live: `<assets>/<macro id>/<name>.png`.
     pub assets: PathBuf,
 }
