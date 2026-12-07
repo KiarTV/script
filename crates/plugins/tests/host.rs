@@ -14,8 +14,12 @@ const SEED: [u8; 32] = [7; 32];
 type Events = Arc<Mutex<Vec<(String, String, Value)>>>;
 
 fn package(exe: &[u8], id: &str) -> (Vec<u8>, Vec<u8>) {
+    package_v(exe, id, "1.0.0")
+}
+
+fn package_v(exe: &[u8], id: &str, version: &str) -> (Vec<u8>, Vec<u8>) {
     let manifest = serde_json::to_vec(&json!({
-        "id": id, "name": "Echo", "version": "1.0.0", "sha256": sha256_hex(exe),
+        "id": id, "name": "Echo", "version": version, "sha256": sha256_hex(exe),
         "actions": [{ "id": "flip", "label": "Flip", "switch": true }],
         "settings": [{ "id": "hello", "label": "Hello" }]
     }))
@@ -124,6 +128,27 @@ fn refuses_wrong_signatures_and_changed_programs() {
     let fresh = Plugins::new(dir.clone(), key, |_, _, _| {});
     fresh.start_all();
     assert!(matches!(status(&fresh, "echo"), Status::Refused(_)));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn never_goes_back_to_an_older_signed_version() {
+    let (p, dir, _) = host("downgrade");
+    let exe = exe();
+    let (m, sig) = package_v(&exe, "echo", "1.10.0");
+    p.install(&m, &sig, &exe).unwrap();
+    let (m, sig) = package_v(&exe, "echo", "1.9.0");
+    assert!(
+        p.install(&m, &sig, &exe)
+            .unwrap_err()
+            .to_string()
+            .contains("older")
+    );
+    let (m, sig) = package_v(&exe, "echo", "1.10.0");
+    p.install(&m, &sig, &exe).unwrap(); // the same again is fine
+    let (m, sig) = package_v(&exe, "echo", "2.0.0");
+    p.install(&m, &sig, &exe).unwrap();
+    p.stop_all();
     let _ = std::fs::remove_dir_all(dir);
 }
 

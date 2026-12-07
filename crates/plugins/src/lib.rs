@@ -137,8 +137,19 @@ impl Plugins {
     /// Checks the package, replaces any older version and starts it (unless turned off).
     pub fn install(&self, manifest: &[u8], sig: &[u8], exe: &[u8]) -> Result<Manifest, Error> {
         let m = verify(&self.0.key, manifest, sig, exe)?;
-        self.stop(&m.id);
         let dir = self.0.dir.join(&m.id);
+        // An older version Kiar once signed is still signed: never go back to one (a
+        // swapped store file could otherwise bring back a fixed bug).
+        let installed = std::fs::read(dir.join("manifest.json")).ok();
+        if let Some(old) = installed.and_then(|b| serde_json::from_slice::<Manifest>(&b).ok())
+            && version_key(&m.version) < version_key(&old.version)
+        {
+            return Err(Error::Refused(format!(
+                "{} is older than the installed {}",
+                m.version, old.version
+            )));
+        }
+        self.stop(&m.id);
         std::fs::create_dir_all(&dir)?;
         std::fs::write(dir.join("plugin.exe"), exe)?;
         std::fs::write(dir.join("manifest.json"), manifest)?;
@@ -469,6 +480,13 @@ impl PluginLighting {
             );
         }
     }
+}
+
+/// "1.10.2" → [1, 10, 2], for comparing versions; a part that isn't a number counts as 0.
+fn version_key(v: &str) -> Vec<u64> {
+    v.split('.')
+        .map(|p| p.trim().parse().unwrap_or(0))
+        .collect()
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {

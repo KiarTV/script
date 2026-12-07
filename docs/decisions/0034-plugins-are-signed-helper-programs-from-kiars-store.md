@@ -59,6 +59,9 @@ Kiar's choices, talked through on 2026-12-07:
   store version differs is downloaded and installed (`updatePlugins`); `plugin_install`
   takes the program as a raw IPC body, manifest and signature as headers, and verifies
   before writing anything.
+- Installing never goes back to an older version, even a signed one (a swapped store file
+  could bring back a fixed bug). To undo a bad release, publish the old code as a higher
+  version.
 - Macros with code get a `plugins` permission (they can call any plugin's actions).
 
 - Every plugin is one more small process. A plugin that hangs on its stdin could hold the

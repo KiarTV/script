@@ -31,7 +31,7 @@ instead of appending history (history goes in `sessions/`).
   steps 1–3 done (host, signing, Settings → Plugins; Logitech plugin, installed on Kiar's
   PC from dist/plugins/logitech; the store: migration applied, Admin publish, silent
   updates). The plugin store RLS checks in supabase/tests/rls_test.sql were not run on the
-  hosted DB (Kiar declined the run). Next: 4 Discord (needs Kiar's Discord Application ID), plugin (mute/deafen on G-keys, toggle/hold, red while on), 5 Wooting.
+  hosted DB (Kiar declined the run). Next: 4 Discord plugin (mute/deafen on G-keys, toggle/hold, red while on; needs Kiar's Discord Application ID), 5 Wooting.
 - Kiar's signing key: `%USERPROFILE%\.macro-tool\plugin-key.pem` (public half in
   `crates/plugins/src/verify.rs`). Must be backed up; never in the repo.
 
