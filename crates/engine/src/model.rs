@@ -24,6 +24,16 @@ pub struct Macro {
     pub permissions: Vec<String>,
     /// Keyboard key lit while the macro runs (Phase 3). None = no light.
     pub light: Option<Light>,
+    /// A plugin key (ADR 0035): the key only does this plugin action, no steps, no editor.
+    /// Toggle/once flips it on each press; hold turns it on while the key is down.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plugin_key: Option<PluginKey>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginKey {
+    pub plugin: String,
+    pub action: String,
 }
 
 /// A macro as read from a file or a share, including what older versions wrote.
@@ -55,6 +65,8 @@ struct MacroFile {
     permissions: Vec<String>,
     #[serde(default)]
     light: Option<Light>,
+    #[serde(default)]
+    plugin_key: Option<PluginKey>,
 }
 
 impl From<MacroFile> for Macro {
@@ -86,6 +98,7 @@ impl From<MacroFile> for Macro {
             asset_info: f.asset_info,
             permissions: f.permissions,
             light: f.light,
+            plugin_key: f.plugin_key,
         }
     }
 }
@@ -393,6 +406,14 @@ pub enum Action {
     RunMacro {
         name: String,
     },
+    /// An installed plugin's action (ADR 0035): `discord.mute()`. `to` none flips a switch.
+    Plugin {
+        plugin: String,
+        /// Not `action`: that's this enum's tag.
+        plugin_action: String,
+        #[serde(default)]
+        to: Option<bool>,
+    },
 }
 
 impl Step {
@@ -439,6 +460,7 @@ impl Macro {
             asset_info: BTreeMap::new(),
             permissions: Vec::new(),
             light: None,
+            plugin_key: None,
         };
         m.derive_permissions();
         m
@@ -467,7 +489,17 @@ impl Macro {
             p.push("lighting");
         }
         // Code can call any installed plugin's actions (`discord.mute()`, ADR 0034).
-        if self.code_manual || any(|s| matches!(s, Step::Luau { .. })) {
+        let plugin_step = |s: &Step| {
+            matches!(
+                s,
+                Step::Luau { .. }
+                    | Step::Do {
+                        action: Action::Plugin { .. },
+                        ..
+                    }
+            )
+        };
+        if self.code_manual || self.plugin_key.is_some() || self.steps.iter().any(plugin_step) {
             p.push("plugins");
         }
         self.permissions = p.into_iter().map(str::to_owned).collect();

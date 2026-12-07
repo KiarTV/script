@@ -2,7 +2,7 @@
 type: memory
 description: Current state of the build — phase, in progress, next up. Update after every milestone.
 inject: always
-updated: 2026-12-07
+updated: 2026-12-08
 ---
 # Now
 
@@ -31,7 +31,9 @@ instead of appending history (history goes in `sessions/`).
   steps 1–3 done (host, signing, Settings → Plugins; Logitech plugin, installed on Kiar's
   PC from dist/plugins/logitech; the store: migration applied, Admin publish, silent
   updates). The plugin store RLS checks in supabase/tests/rls_test.sql were not run on the
-  hosted DB (Kiar declined the run). Next: 4 Discord plugin (mute/deafen on G-keys, toggle/hold, red while on; needs Kiar's Discord Application ID), 5 Wooting.
+  hosted DB (Kiar declined the run). 4 Discord built [[0035-discord-mute-and-deafen-through-a-plugin-on-a-key-or-as-a-st]]
+  (plugin keys via right-click on the board, Do step "Use a plugin", red while on); waits
+  for Kiar's Discord Application ID → `CLIENT_ID`, then pack/publish/test. Next: 5 Wooting.
 - Kiar's signing key: `%USERPROFILE%\.macro-tool\plugin-key.pem` (public half in
   `crates/plugins/src/verify.rs`). Must be backed up; never in the repo.
 

@@ -82,6 +82,13 @@ export async function publish(manifest: Uint8Array, signature: Uint8Array, exe: 
   return m;
 }
 
+/** A running plugin's action, offered on keys and as a step ("Discord: mute"). */
+export type Offer = { plugin: string; action: PluginAction };
+export const runningActions = (plugins: PluginInfo[]): Offer[] =>
+  plugins.flatMap((p) =>
+    p.status.kind === "running" && p.manifest ? p.manifest.actions.map((action) => ({ plugin: p.id, action })) : [],
+  );
+
 /** What a plugin adds, in plain words. */
 export function adds(m: Manifest): string[] {
   return [

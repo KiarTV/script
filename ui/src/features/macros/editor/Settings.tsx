@@ -1,7 +1,7 @@
 // The settings panel under the step cards: the trigger, or the selected step.
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import { placeName } from "../sentence";
+import { placeName, pluginDo } from "../sentence";
 import { block, cellsOf, firstCell, gridName } from "../areaGrid";
 import { Seg } from "../parts";
 import type { Action, ActionName, Area, ClickAt, ClickStep, DoStep, HotkeyMode, Macro, Step, StepKind } from "../types";
@@ -9,6 +9,7 @@ import { CaptureModal } from "./CaptureModal";
 import { useBoardPrefs } from "../boardPrefs";
 import { LookTest } from "./LookTest";
 import { CodeEditor } from "./CodeEditor";
+import { runningActions, usePlugins } from "../../plugins/store";
 
 // Step colours (PLAN.md §7) as token references, so changing a token reaches the cards.
 const ink = "var(--color-ink)";
@@ -134,6 +135,7 @@ export const ACTIONS: { name: ActionName; label: string }[] = [
   { name: "press_key", label: "Press a key" },
   { name: "type_text", label: "Type text" },
   { name: "run_macro", label: "Run a macro" },
+  { name: "plugin", label: "Use a plugin" },
 ];
 
 const CLICK_AT: { value: ClickAt; label: string }[] = [
@@ -146,6 +148,7 @@ const DEFAULTS: Record<ActionName, Action> = {
   press_key: { action: "press_key", key: "E" },
   type_text: { action: "type_text", text: "", as_text: false },
   run_macro: { action: "run_macro", name: "" },
+  plugin: { action: "plugin", plugin: "", plugin_action: "", to: null },
 };
 
 const num = (v: string, fallback = 0) => {
@@ -514,6 +517,16 @@ function ClickSettings(props: StepProps & { step: ClickStep }) {
 
 function DoSettings(props: StepProps & { step: DoStep }) {
   const { step } = props;
+  const plugins = usePlugins((s) => s.plugins);
+  useEffect(() => void usePlugins.getState().load(), []);
+  const offers = runningActions(plugins);
+  // Plugin actions only show once a running plugin offers some.
+  const actions = ACTIONS.filter((a) => a.name !== "plugin" || offers.length > 0 || step.action === "plugin");
+  const pick = (name: ActionName) => {
+    const first = offers[0];
+    if (name === "plugin" && first) set({ action: "plugin", plugin: first.plugin, plugin_action: first.action.id, to: null });
+    else set(DEFAULTS[name]);
+  };
   const set = (a: Action) =>
     props.onChange({
       kind: "do",
@@ -526,8 +539,8 @@ function DoSettings(props: StepProps & { step: DoStep }) {
       <Field label="Action">
         <Seg<ActionName>
           value={step.action}
-          options={ACTIONS.map((a) => ({ value: a.name, label: a.label }))}
-          onPick={(name) => set(DEFAULTS[name])}
+          options={actions.map((a) => ({ value: a.name, label: a.label }))}
+          onPick={pick}
         />
       </Field>
       {step.action === "press_key" && (
@@ -578,6 +591,7 @@ function DoSettings(props: StepProps & { step: DoStep }) {
           <TextInput label="Macro to run" value={step.name} onChange={(name) => set({ action: "run_macro", name })} />
         </Field>
       )}
+      {step.action === "plugin" && <PluginDo step={step} offers={offers} set={set} />}
       <Field label="Times">
         <TextInput label="Times" value={String(step.times)} onChange={(v) => props.onChange({ ...step, times: Math.max(1, num(v, 1)) })} />
       </Field>
@@ -587,6 +601,46 @@ function DoSettings(props: StepProps & { step: DoStep }) {
         </Field>
       )}
     </Grid>
+  );
+}
+
+function PluginDo(props: {
+  step: Extract<Action, { action: "plugin" }>;
+  offers: ReturnType<typeof runningActions>;
+  set: (a: Action) => void;
+}) {
+  const { step, offers, set } = props;
+  const now = `${step.plugin}.${step.plugin_action}`;
+  const options = offers.map((o) => ({ value: `${o.plugin}.${o.action.id}`, label: o.action.label }));
+  if (!options.some((o) => o.value === now)) options.push({ value: now, label: `${pluginDo(step)} (not installed)` });
+  const offer = offers.find((o) => `${o.plugin}.${o.action.id}` === now);
+  const to = step.to === true ? "on" : step.to === false ? "off" : "flip";
+  return (
+    <>
+      <Field label="Plugin action">
+        <Seg
+          value={now}
+          options={options}
+          onPick={(v) => {
+            const [plugin = "", plugin_action = ""] = v.split(".");
+            set({ action: "plugin", plugin, plugin_action, to: null });
+          }}
+        />
+      </Field>
+      {offer?.action.switch && (
+        <Field label="Turn it">
+          <Seg<"flip" | "on" | "off">
+            value={to}
+            options={[
+              { value: "flip", label: "Flip" },
+              { value: "on", label: "On" },
+              { value: "off", label: "Off" },
+            ]}
+            onPick={(v) => set({ ...step, to: v === "flip" ? null : v === "on" })}
+          />
+        </Field>
+      )}
+    </>
   );
 }
 

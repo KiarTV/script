@@ -457,6 +457,25 @@ fn action_code(a: &Action) -> String {
             as_text: true,
         } => format!("type_text({}, \"text\")", lua_str(text)),
         Action::RunMacro { name } => format!("run_macro({})", lua_str(name)),
+        Action::Plugin {
+            plugin,
+            plugin_action,
+            to,
+        } => {
+            // From a file or a share: only a plain name may become code.
+            let ok = plugin
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+            if plugin.is_empty() || !ok {
+                return format!("error({})", lua_str(&format!("{plugin:?} isn't a plugin")));
+            }
+            let to = to.map_or(String::new(), |t| t.to_string());
+            let missing = lua_str(&format!("the {plugin} plugin isn't installed or is off"));
+            format!(
+                "assert({plugin}, {missing})[{}]({to})",
+                lua_str(plugin_action)
+            )
+        }
     }
 }
 
@@ -523,6 +542,42 @@ pub(crate) mod tests {
         assert_eq!(
             generate(&m),
             "-- Auto-click\ntoggle_with(\"Ctrl+Alt+C\", function()\n  forever(function()\n    step(1)\n    mouse.left_click()\n    wait(80)\n  end)\nend)\n"
+        );
+    }
+
+    #[test]
+    fn plugin_steps_call_the_plugin_and_bad_ids_never_become_code() {
+        let call = |plugin: &str, to| {
+            action_code(&Action::Plugin {
+                plugin: plugin.into(),
+                plugin_action: "mute".into(),
+                to,
+            })
+        };
+        let missing = "\"the discord plugin isn't installed or is off\"";
+        assert_eq!(
+            call("discord", None),
+            format!("assert(discord, {missing})[\"mute\"]()")
+        );
+        assert_eq!(
+            call("discord", Some(true)),
+            format!("assert(discord, {missing})[\"mute\"](true)")
+        );
+        assert_eq!(
+            call("os.exit()--", None),
+            "error(\"\\\"os.exit()--\\\" isn't a plugin\")"
+        );
+        let saved: Action = serde_json::from_str(
+            r#"{"action":"plugin","plugin":"discord","plugin_action":"mute"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            saved,
+            Action::Plugin {
+                plugin: "discord".into(),
+                plugin_action: "mute".into(),
+                to: None
+            }
         );
     }
 

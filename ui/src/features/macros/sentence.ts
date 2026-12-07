@@ -35,6 +35,12 @@ function clickWords(s: ClickStep): string {
   return s.at === "picture" ? `${verb} it` : s.at === "spot" ? `${verb} a set spot` : verb;
 }
 
+/** "discord mute", "discord mute on". */
+export function pluginDo(a: Extract<Action, { action: "plugin" }>): string {
+  const to = a.to === true ? " on" : a.to === false ? " off" : "";
+  return `${a.plugin} ${a.plugin_action}${to}`;
+}
+
 function actionParts(a: Action): Part[] {
   switch (a.action) {
     case "press_key":
@@ -43,6 +49,8 @@ function actionParts(a: Action): Part[] {
       return [T(`type “${a.text}”`)];
     case "run_macro":
       return [T(`run “${a.name}”`)];
+    case "plugin":
+      return [T(pluginDo(a))];
   }
 }
 

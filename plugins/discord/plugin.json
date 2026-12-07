@@ -1,0 +1,13 @@
+{
+  "id": "discord",
+  "name": "Discord",
+  "version": "1.0.0",
+  "description": "Mute and deafen yourself in Discord from a key or a macro. Press Connect once and allow it in Discord.",
+  "lighting": false,
+  "bank": false,
+  "actions": [
+    { "id": "mute", "label": "Discord: mute", "switch": true },
+    { "id": "deafen", "label": "Discord: deafen", "switch": true }
+  ],
+  "settings": [{ "id": "connect", "label": "Connect" }]
+}

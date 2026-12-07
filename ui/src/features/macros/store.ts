@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { listen } from "@tauri-apps/api/event";
 import { api, type MacroEvent } from "./api";
-import type { Macro } from "./types";
+import type { HotkeyMode, Macro, PluginKey } from "./types";
 import { useBoardPrefs } from "./boardPrefs";
 import { fromBase64, type MacroClip } from "./clip";
 
@@ -46,8 +46,11 @@ interface MacrosState {
    * that key lose it (and turn off); without, they share it.
    */
   assignKey: (id: string, keys: string, replace: boolean) => Promise<void>;
-  /** Takes a macro off its key, which turns it off. */
+  /** Takes a macro off its key, which turns it off. A plugin key is deleted (it's only the key). */
   unassign: (id: string) => Promise<void>;
+  /** Puts a plugin action on a key (ADR 0035): a macro the list doesn't show, named like the
+   * action. It replaces a plugin action already on that key; other macros there keep it. */
+  addPluginKey: (keys: string, mode: HotkeyMode, key: PluginKey, name: string) => Promise<void>;
   /** Adds a copied macro with its pictures (ADR 0032): a new id, off and on no key, so it
    * can't run until you put it on one. */
   paste: (clip: MacroClip) => Promise<void>;
@@ -171,14 +174,24 @@ export const useMacros = create<MacrosState>()((set) => ({
       return replace && same(m) ? [offKey(m)] : [];
     });
     // Free the key first, so it never runs two macros in between.
-    for (const m of changes.filter((m) => m.id !== id)) await save(m);
+    for (const m of changes.filter((m) => m.id !== id)) await (m.plugin_key ? useMacros.getState().remove(m.id) : save(m));
     for (const m of changes.filter((m) => m.id === id)) await save(m);
   },
 
   unassign: async (id) => {
     const { macros, save } = useMacros.getState();
     const m = macros.find((x) => x.id === id);
-    if (m) await save(offKey(m));
+    if (m?.plugin_key) await useMacros.getState().remove(id);
+    else if (m) await save(offKey(m));
+  },
+
+  addPluginKey: async (keys, mode, key, name) => {
+    const { macros, remove, save } = useMacros.getState();
+    const there = (m: Macro) => m.trigger.kind === "hotkey" && m.trigger.keys.toLowerCase() === keys.toLowerCase();
+    for (const m of macros.filter((m) => m.plugin_key && there(m))) await remove(m.id);
+    const m = await api.createMacro(name);
+    set((s) => ({ macros: [...s.macros, m] }));
+    await save({ ...m, enabled: true, trigger: { kind: "hotkey", keys, mode }, plugin_key: key });
   },
 
   paste: async ({ macro, pictures }) => {

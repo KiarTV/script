@@ -71,6 +71,16 @@ const macros: Macro[] = [
     steps: [{ kind: "do", action: "press_key", key: "W", times: 1, gap_ms: 0 }],
   },
   {
+    // A plugin key (ADR 0035): on the board, not in the list.
+    ...base,
+    id: "mute",
+    name: "Discord: mute",
+    enabled: true,
+    trigger: { kind: "hotkey", keys: "F15", mode: "toggle" },
+    steps: [],
+    plugin_key: { plugin: "discord", action: "mute" },
+  },
+  {
     ...base,
     id: "spam",
     name: "Spam E to pick up",
@@ -123,7 +133,7 @@ let plugins: { id: string; manifest: object | null; status: { kind: string; why?
       actions: [{ id: "mute", label: "Discord: mute", switch: true }, { id: "deafen", label: "Discord: deafen", switch: true }],
       settings: [{ id: "connect", label: "Connect" }],
     }),
-    status: { kind: "off" },
+    status: { kind: "running" },
   },
   { id: "razer", manifest: null, status: { kind: "refused", why: "it isn't signed by Kiar" } },
 ];
@@ -142,6 +152,8 @@ mockIPC(
         return running;
       case "put_macro":
         return a.m;
+      case "create_macro":
+        return { ...base, id: crypto.randomUUID(), name: a.name, enabled: false, trigger: { kind: "hotkey", keys: "", mode: "toggle" }, steps: [] };
       case "template_bytes":
         return new Uint8Array([137, 80, 78, 71]).buffer;
       case "upload_template": {

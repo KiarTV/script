@@ -4,7 +4,7 @@
 // Macros are dropped on keys to bind them (ADR 0008); M1–M3 pick the G-key bank shown.
 // Friends don't own a G910 (ADR 0014): the drawn board is a generic full-size keyboard, with
 // the G-key column only when G HUB is there or a macro already sits on a G-key.
-import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent } from "react";
 import {
   BANK_KEYS,
   BOARD_H,
@@ -86,12 +86,22 @@ interface Props {
   onPickKey: (id: string) => void;
   /** The key the list is filtered to. */
   picked: string | null;
+  /** Right-click on a key or its callout: plugin actions for it (ADR 0035). */
+  onKeyMenu?: (id: string, x: number, y: number, keyboard: boolean) => void;
 }
+
+/** A right-click, or the menu key / Shift+F10 (no pointer: open under the element). */
+const menuAt = (e: ReactMouseEvent, open: (x: number, y: number, keyboard: boolean) => void) => {
+  e.preventDefault();
+  const r = e.currentTarget.getBoundingClientRect();
+  if (e.clientX === 0 && e.clientY === 0) open(r.left + 8, r.bottom, true);
+  else open(e.clientX, e.clientY, false);
+};
 
 const hotkeyOf = (m: Macro) => (m.trigger.kind === "hotkey" ? parseHotkey(m.trigger.keys) : null);
 
 export function KeyboardMap(props: Props) {
-  const { macros, running, hot, setHot, onOpen, bank, setBank, dropTarget, onGrab, onRemove, backlight, onPickKey, picked } =
+  const { macros, running, hot, setHot, onOpen, bank, setBank, dropTarget, onGrab, onRemove, backlight, onPickKey, picked, onKeyMenu } =
     props;
   // Kiar's photo when it's on this PC and Settings says to show it; else the drawn board.
   const showPhoto = useBoardPrefs((st) => st.photo);
@@ -239,6 +249,7 @@ export function KeyboardMap(props: Props) {
     return (
       <div
         key={g.id}
+        onContextMenu={onKeyMenu && ((e) => menuAt(e, (x, y, k) => onKeyMenu(g.id, x, y, k)))}
         className={`absolute box-border flex flex-col justify-end border-b-[1.5px] pb-[0.2em] ${
           isLive(g.ms) ? "border-hot" : on ? "border-ink" : "border-off"
         }`}
@@ -411,6 +422,9 @@ export function KeyboardMap(props: Props) {
             onMouseEnter={ms[0] ? () => setHot(ms[0].id) : undefined}
             onMouseLeave={ms[0] ? () => setHot(null) : undefined}
             onClick={droppable(key.id) ? () => onPickKey(key.id as string) : undefined}
+            onContextMenu={
+              droppable(key.id) && onKeyMenu ? (e) => menuAt(e, (x, y, k) => onKeyMenu(key.id as string, x, y, k)) : undefined
+            }
             onPointerDown={ms[0] ? (e) => onGrab(e, ms[0].id) : undefined}
             className={`absolute box-border leading-none ${PHOTO && live ? "live-dot" : ""} ${
               key.id && key.id === dropTarget

@@ -3,7 +3,7 @@ import { WindowControls } from "../../shell/WindowControls";
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { api } from "../api";
 import { useMacros } from "../store";
-import { placeName, sentence, triggerLabel } from "../sentence";
+import { placeName, pluginDo, sentence, triggerLabel } from "../sentence";
 import { Sentence, Switch } from "../parts";
 import { exitsOf, leadFor, leadOf, leadWords, setLead, type Exit, type Lead } from "./exits";
 import { EXIT_WORD, ExitStrip, exitId, laneRoom, links, Wires, type Pull } from "./Wires";
@@ -664,6 +664,8 @@ function doDetail(s: Extract<Step, { kind: "do" }>): string {
       return `“${s.text}”`;
     case "run_macro":
       return s.name;
+    case "plugin":
+      return pluginDo(s);
   }
 }
 

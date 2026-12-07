@@ -4,14 +4,15 @@ use crate::{
     Error, Result, codegen,
     host::MacroHost,
     hotkey::{Hotkey, HotkeyState},
-    model::{HotkeyMode, Macro, Trigger},
+    model::{HotkeyMode, Macro, PluginKey, Trigger},
 };
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     path::PathBuf,
     sync::{
-        Arc, Condvar, Mutex, MutexGuard, PoisonError,
+        Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak,
         atomic::{AtomicU8, Ordering},
+        mpsc,
     },
     thread,
     time::Duration,
@@ -156,8 +157,12 @@ pub(crate) struct Inner {
     bank: AtomicU8,
     /// The pulse colour for macros without their own (Settings).
     run_color: Mutex<(u8, u8, u8)>,
-    /// Keys lit for running macros and their colours (`refresh_lights`).
-    run_lit: Mutex<HashMap<String, (u8, u8, u8)>>,
+    /// Keys lit for running macros and plugin keys: colour, pulsing (`refresh_lights`).
+    run_lit: Mutex<HashMap<String, Lit>>,
+    /// Plugin-key macros whose switch the plugin last said is on (ADR 0035).
+    plugin_on: Mutex<HashSet<String>>,
+    /// Plugin-key presses, done one after another off the key hook's thread.
+    plugin_jobs: mpsc::Sender<PluginJob>,
     /// What each macro's scripts `remember`, by macro id, until the app closes (ADR 0028).
     pub(crate) memory: Mutex<HashMap<String, HashMap<String, script::Memo>>>,
     pub(crate) backends: Backends,
@@ -180,19 +185,24 @@ pub struct Engine {
 
 impl Engine {
     pub fn new(backends: Backends, sink: impl Fn(EngineEvent) + Send + Sync + 'static) -> Self {
-        Self {
-            inner: Arc::new(Inner {
-                macros: Mutex::default(),
-                running: Mutex::default(),
-                keys: Mutex::default(),
-                bank: AtomicU8::new(0),
-                run_color: Mutex::new(crate::light::RUN_COLOR),
-                run_lit: Mutex::default(),
-                memory: Mutex::default(),
-                backends,
-                sink: Box::new(sink),
-            }),
-        }
+        let (plugin_jobs, jobs) = mpsc::channel();
+        let inner = Arc::new(Inner {
+            macros: Mutex::default(),
+            running: Mutex::default(),
+            keys: Mutex::default(),
+            bank: AtomicU8::new(0),
+            run_color: Mutex::new(crate::light::RUN_COLOR),
+            run_lit: Mutex::default(),
+            plugin_on: Mutex::default(),
+            plugin_jobs,
+            memory: Mutex::default(),
+            backends,
+            sink: Box::new(sink),
+        });
+        let weak = Arc::downgrade(&inner);
+        // Ends when the engine is dropped (the sender goes with it).
+        thread::spawn(move || plugin_worker(&weak, &jobs));
+        Self { inner }
     }
 
     /// Adds or replaces a macro. A running copy is stopped, since its definition changed.
@@ -219,6 +229,9 @@ impl Engine {
     pub fn remove(&self, id: &str) {
         self.stop(id);
         lock(&self.inner.macros).remove(id);
+        if lock(&self.inner.plugin_on).remove(id) {
+            refresh_lights(&self.inner);
+        }
     }
 
     pub fn get(&self, id: &str) -> Option<Macro> {
@@ -275,7 +288,18 @@ impl Engine {
             };
             if let Some(op) = op {
                 hits.push(armed.m.name.clone());
-                todo.push((armed.m.id.clone(), op));
+                if let Some(key) = &armed.m.plugin_key {
+                    // Hold: on while the key is down. Toggle/Once: the plugin flips it.
+                    let to = match op {
+                        Op::Start(false) => Some(true),
+                        Op::Stop => Some(false),
+                        _ => None,
+                    };
+                    let job = (armed.m.id.clone(), key.clone(), to);
+                    let _ = self.inner.plugin_jobs.send(job);
+                } else {
+                    todo.push((armed.m.id.clone(), op));
+                }
             }
         }
         // Only keys a macro sits on are logged, never ordinary typing.
@@ -382,6 +406,37 @@ enum Op {
     Stop,
 }
 
+/// A plugin-key macro's id, what it calls, and `to` (none = flip).
+type PluginJob = (String, PluginKey, Option<bool>);
+/// A lit key's colour and whether it pulses.
+type Lit = ((u8, u8, u8), bool);
+
+fn plugin_worker(inner: &Weak<Inner>, jobs: &mpsc::Receiver<PluginJob>) {
+    for (id, key, to) in jobs {
+        let Some(inner) = inner.upgrade() else {
+            return;
+        };
+        match inner.backends.plugins.action(&key.plugin, &key.action, to) {
+            Ok(Some(on)) => {
+                let mut set = lock(&inner.plugin_on);
+                if on {
+                    set.insert(id)
+                } else {
+                    set.remove(&id)
+                };
+                drop(set);
+                refresh_lights(&inner);
+            }
+            Ok(None) => {}
+            Err(message) => (inner.sink)(EngineEvent::Error {
+                id,
+                message,
+                line: None,
+            }),
+        }
+    }
+}
+
 /// The code a macro runs: hand-edited code, or code generated from its steps.
 pub fn code_of(m: &Macro) -> String {
     match (&m.code, m.code_manual) {
@@ -416,14 +471,15 @@ fn run_light(m: &Macro, bank: u8, default: (u8, u8, u8)) -> Option<(String, (u8,
 }
 
 /// Pulses the key of every running macro and gives back keys no macro runs on any more.
-/// Where macros of two banks share a G-key, the current bank's colour wins.
+/// Where macros of two banks share a G-key, the current bank's colour wins. A plugin key
+/// that's on (Discord muted) is steady red, on its own bank only.
 fn refresh_lights(inner: &Inner) {
     let mut lit = lock(&inner.run_lit);
     let ids: Vec<String> = lock(&inner.running).keys().cloned().collect();
     let bank = inner.bank.load(Ordering::Relaxed);
     let default = *lock(&inner.run_color);
-    let mut want: HashMap<String, (u8, u8, u8)> = HashMap::new();
-    let mut current = std::collections::HashSet::new();
+    let mut want: HashMap<String, Lit> = HashMap::new();
+    let mut current = HashSet::new();
     {
         let macros = lock(&inner.macros);
         for a in ids.iter().filter_map(|id| macros.get(id)) {
@@ -432,16 +488,28 @@ fn refresh_lights(inner: &Inner) {
             };
             if here {
                 current.insert(key.clone());
-                want.insert(key, rgb);
+                want.insert(key, (rgb, true));
             } else if !current.contains(&key) {
-                want.insert(key, rgb);
+                want.insert(key, (rgb, true));
+            }
+        }
+        for a in lock(&inner.plugin_on)
+            .iter()
+            .filter_map(|id| macros.get(id))
+        {
+            if let Some((key, _, true)) = run_light(&a.m, bank, default) {
+                want.entry(key).or_insert((crate::light::ON_COLOR, false));
             }
         }
     }
     let light = &inner.backends.lighting;
-    for (key, rgb) in &want {
-        if lit.get(key) != Some(rgb) {
-            light.pulse(key, *rgb);
+    for (key, &(rgb, pulse)) in &want {
+        if lit.get(key) != Some(&(rgb, pulse)) {
+            if pulse {
+                light.pulse(key, rgb);
+            } else {
+                light.set(key, rgb);
+            }
         }
     }
     for key in lit.keys().filter(|k| !want.contains_key(*k)) {

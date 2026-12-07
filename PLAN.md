@@ -283,8 +283,15 @@ for anything decided along the way.
   3. The store: Supabase table + private bucket (admin writes), publish from the Admin
      page, install and silent updates. **Done.**
   4. Discord plugin: mute/deafen on a key (right-click a G-key, toggle or hold, red while
-     on), as a step and in scripts.
-  5. Wooting lighting plugin (untested without a Wooting).
+     on), as a step and in scripts. **Built** (ADR 0035); waits for Kiar's Discord
+     Application ID (`CLIENT_ID` in `plugins/discord/src/main.rs`) and a test on his PC.
+  5. Wooting lighting plugin (untested without a Wooting). Plan: `plugins/wooting`,
+     `lighting: true` only. Wooting's `wooting-rgb-sdk.dll` (MPL-2.0, prebuilt release) is
+     embedded in the signed exe and written next to it at start, so the signature covers it.
+     The SDK only knows a 6 × 21 row/column matrix: the plugin maps our key names to it
+     (table + unit test). No pulse in the SDK: the plugin fades the key itself (~30 fps
+     thread); clear = `wooting_rgb_direct_reset_key`, stop = `wooting_rgb_close`. Unknown:
+     whether it fights with Wootility. Ships as 0.x until a friend with a Wooting tests it.
 - **Done when:** a friend installs Discord from the store, mutes with a G-key, and a
   tampered plugin file is refused.
 

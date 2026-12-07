@@ -103,6 +103,10 @@ struct Rig {
 }
 
 fn rig(name: &str) -> Rig {
+    rig_with(name, Arc::new(crate::NoPlugins))
+}
+
+fn rig_with(name: &str, plugins: Arc<dyn crate::PluginBackend>) -> Rig {
     let input = Arc::new(FakeInput::default());
     let fg = Arc::new(FakeForeground::default());
     let ocr = Arc::new(FakeOcr(Mutex::new(String::new())));
@@ -118,7 +122,7 @@ fn rig(name: &str) -> Rig {
             capture: Arc::new(FakeCapture(fixture("chat_no_background.png"))),
             ocr: ocr.clone(),
             lighting: lights.clone(),
-            plugins: Arc::new(crate::NoPlugins),
+            plugins,
             assets: assets.clone(),
         },
         move |e| lock(&ev).push(e),
@@ -821,4 +825,85 @@ fn if_the_text_is_there_the_run_skips_ahead() {
     assert!(errors(&r).is_empty(), "{:?}", errors(&r));
     let log = lock(&r.input.log).clone();
     assert_eq!(log, ["key 0x46 Tap"], "E skipped, F pressed");
+}
+
+/// A Discord stand-in: `mute` is a switch, anything else fails.
+#[derive(Default)]
+struct FakePlugin {
+    calls: Mutex<Vec<Option<bool>>>,
+    muted: Mutex<bool>,
+}
+impl crate::PluginBackend for FakePlugin {
+    fn actions(&self) -> Vec<(String, String)> {
+        vec![("discord".into(), "mute".into())]
+    }
+    fn action(
+        &self,
+        plugin: &str,
+        action: &str,
+        to: Option<bool>,
+    ) -> std::result::Result<Option<bool>, String> {
+        if (plugin, action) != ("discord", "mute") {
+            return Err("Discord isn't running".into());
+        }
+        lock(&self.calls).push(to);
+        let mut m = lock(&self.muted);
+        *m = to.unwrap_or(!*m);
+        Ok(Some(*m))
+    }
+}
+
+#[test]
+fn a_plugin_key_calls_its_plugin_without_a_run_and_is_red_while_on() {
+    let plugin = Arc::new(FakePlugin::default());
+    let r = rig_with("plugin-key", plugin.clone());
+    let key = |mode, keys: &str, action: &str| {
+        let mut m = Macro::new("Discord: mute");
+        m.enabled = true;
+        m.trigger = Trigger::Hotkey {
+            keys: keys.into(),
+            mode,
+        };
+        m.plugin_key = Some(crate::model::PluginKey {
+            plugin: "discord".into(),
+            action: action.into(),
+        });
+        m
+    };
+    let toggle = key(HotkeyMode::Toggle, "F14", "mute"); // G2 · M1
+    r.engine.upsert(toggle.clone()).unwrap();
+    let calls = || lock(&plugin.calls).clone();
+    let lights = || lock(&r.lights.0).clone();
+
+    r.engine.key_event(0x7D, true); // F14
+    r.engine.key_event(0x7D, false);
+    wait_until("muted", || lights().contains(&"set G2 255,0,0".to_owned()));
+    r.engine.key_event(0x7D, true);
+    r.engine.key_event(0x7D, false);
+    wait_until("unmuted", || {
+        lights().last().map(String::as_str) == Some("clear G2")
+    });
+    assert_eq!(calls(), [None, None]);
+    assert!(
+        !lock(&r.events)
+            .iter()
+            .any(|e| matches!(e, EngineEvent::Started { .. }))
+    );
+
+    // Hold: on while down, off on release, in that order.
+    r.engine.remove(&toggle.id);
+    r.engine
+        .upsert(key(HotkeyMode::Hold, "F15", "mute"))
+        .unwrap();
+    r.engine.key_event(0x7E, true);
+    r.engine.key_event(0x7E, false);
+    wait_until("hold done", || calls().len() == 4);
+    assert_eq!(calls()[2..], [Some(true), Some(false)]);
+
+    // A failing plugin says why, on the key's macro.
+    let broken = key(HotkeyMode::Toggle, "F16", "nope");
+    r.engine.upsert(broken).unwrap();
+    r.engine.key_event(0x7F, true);
+    wait_until("error", || !errors(&r).is_empty());
+    assert_eq!(errors(&r), ["None: Discord isn't running"]);
 }

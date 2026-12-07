@@ -29,7 +29,9 @@ export type Action =
   | { action: "press_key"; key: string }
   /** as_text: Unicode text instead of real key presses (games like ARK need key presses). */
   | { action: "type_text"; text: string; as_text?: boolean }
-  | { action: "run_macro"; name: string };
+  | { action: "run_macro"; name: string }
+  /** An installed plugin's action (ADR 0035); `to` null flips a switch like Discord's mute. */
+  | { action: "plugin"; plugin: string; plugin_action: string; to?: boolean | null };
 
 export type ActionName = Action["action"];
 
@@ -96,4 +98,8 @@ export interface Macro {
   permissions: string[];
   /** The colour its own key pulses in while it runs, `#RRGGBB`; null = lens blue (ADR 0024). */
   light: { color: string } | null;
+  /** A key that only calls a plugin's action, made from the board's right-click menu (ADR 0035). */
+  plugin_key?: PluginKey | null;
 }
+
+export type PluginKey = { plugin: string; action: string };

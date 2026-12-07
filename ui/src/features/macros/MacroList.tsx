@@ -6,7 +6,8 @@
 // the board or use × to take it off.
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { Menu } from "../shell/ContextMenu";
+import { Menu, type MenuItem } from "../shell/ContextMenu";
+import { runningActions, usePlugins } from "../plugins/store";
 import { useMacros } from "./store";
 import { sentence } from "./sentence";
 import { Dialog, ErrorNote, InfoNote, Switch, field, outlineBtn, headerRow, pageHeader, pageTitle, primaryBtn } from "./parts";
@@ -47,6 +48,11 @@ export function MacroList() {
   /** The right-click menu: which macro, where. */
   const [menu, setMenu] = useState<{ id: string; x: number; y: number; keyboard: boolean } | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
+  /** The right-click menu of a key on the board: plugin actions to put on it (ADR 0035). */
+  const [keyMenu, setKeyMenu] = useState<{ key: string; x: number; y: number; keyboard: boolean } | null>(null);
+  const closeKeyMenu = useCallback(() => setKeyMenu(null), []);
+  const offers = runningActions(usePlugins((s) => s.plugins));
+  useEffect(() => void usePlugins.getState().load(), []);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
   const [hot, setHot] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -79,8 +85,10 @@ export function MacroList() {
 
   const q = query.trim().toLowerCase();
   const onKey = (m: Macro) => (m.trigger.kind === "hotkey" ? parseHotkey(m.trigger.keys)?.main : undefined);
+  // A plugin key (Discord: mute) is only its key: it shows on the board, not in the list.
   const shown = macros.filter(
     (m) =>
+      !m.plugin_key &&
       (!picked || onKey(m) === picked) &&
       (m.name.toLowerCase().includes(q) ||
         (m.trigger.kind === "hotkey" && keyLabel(m.trigger.keys).toLowerCase().includes(q)) ||
@@ -184,7 +192,26 @@ export function MacroList() {
   };
 
   const openUnlessDragged = (id: string) => {
-    if (!dragged.current) open(id);
+    if (!dragged.current && !macros.find((m) => m.id === id)?.plugin_key) open(id);
+  };
+
+  const keyItems = (key: string): MenuItem[] => {
+    const keys = hotkeyFor(key, bank, { ctrl: false, alt: false, shift: false });
+    const put = (o: (typeof offers)[number], mode: "toggle" | "hold" | "once") => () =>
+      void useMacros
+        .getState()
+        .addPluginKey(keys, mode, { plugin: o.plugin, action: o.action.id }, o.action.label)
+        .catch(oops);
+    if (!offers.length)
+      return [{ label: "Plugins add actions here, like Discord mute (Settings → Plugins)", disabled: true, onPick: () => {} }];
+    return offers.flatMap((o): MenuItem[] =>
+      o.action.switch
+        ? [
+            { label: `${o.action.label} · toggle`, onPick: put(o, "toggle") },
+            { label: `${o.action.label} · hold`, onPick: put(o, "hold") },
+          ]
+        : [{ label: o.action.label, onPick: put(o, "once") }],
+    );
   };
 
   const draggedMacro = drag && macros.find((m) => m.id === drag.id);
@@ -307,10 +334,11 @@ export function MacroList() {
             onPickKey={(id) => {
               if (!dragged.current) setPicked((p) => (p === id ? null : id));
             }}
+            onKeyMenu={(key, x, y, keyboard) => setKeyMenu({ key, x, y, keyboard })}
           />
           <p className="m-0 max-w-[62ch] text-sm leading-snug text-muted">
             Drag a macro onto a key to turn it on, and off the board to turn it off. Hold Ctrl, Alt or Shift while you
-            drop it for a combo.
+            drop it for a combo.{offers.length > 0 && " Right-click a key for plugin actions, like Discord mute."}
           </p>
         </section>
       </div>
@@ -348,6 +376,15 @@ export function MacroList() {
               onPick: () => void remove(menuMacro.id).catch(oops),
             },
           ]}
+        />
+      )}
+
+      {keyMenu && (
+        <Menu
+          {...keyMenu}
+          label={`${keyLabel(hotkeyFor(keyMenu.key, bank, { ctrl: false, alt: false, shift: false }))}: plugin actions`}
+          close={closeKeyMenu}
+          items={keyItems(keyMenu.key)}
         />
       )}
 
