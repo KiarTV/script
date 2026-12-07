@@ -44,8 +44,10 @@ real Discord connection, not a pressed shortcut. Plugins came first
   (`discord.mic_volume(80)`; a boolean is still `to`).
 - **The plugin keeps its Discord connection open.** Discord's RPC docs: voice settings an
   app changed go back to what they were when that app disconnects. One short connection per
-  press (the first version) would have undone every mute at once. If a call fails, the
-  plugin reconnects once and retries.
+  press (the first version) would have undone every mute at once, and logged in again on
+  every press (seconds; presses queued up until one hit the 5 s limit). The plugin connects
+  as soon as it starts (when Connect was done before), and connects again only when the
+  pipe broke (Discord restarted), then retries once.
 
 ## Consequences
 

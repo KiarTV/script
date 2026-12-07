@@ -69,8 +69,11 @@ impl<S: Read + Write> Rpc<S> {
     }
 }
 
+/// How errors start when the pipe itself broke (Discord closed or restarted).
+pub const LOST: &str = "the connection to Discord broke";
+
 fn lost(e: std::io::Error) -> String {
-    format!("the connection to Discord broke: {e}")
+    format!("{LOST}: {e}")
 }
 
 fn message(v: &Value) -> String {

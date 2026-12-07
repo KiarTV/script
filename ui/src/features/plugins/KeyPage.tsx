@@ -86,7 +86,8 @@ export function KeyPage({ plugin, keys, onBack }: { plugin: string; keys: string
     setBusy(true);
     try {
       const v = action.value ? value : null;
-      const name = `${manifest.name}: ${action.label}${v !== null ? ` ${amount(action, v)}` : ""}`;
+      const label = action.label.startsWith(`${manifest.name}:`) ? action.label : `${manifest.name}: ${action.label}`;
+      const name = `${label}${v !== null ? ` ${amount(action, v)}` : ""}`;
       const key = { plugin, action: action.id, ...(v !== null ? { value: v } : {}) };
       await useMacros.getState().addPluginKey(keys, keyMode, key, name, action.switch ? color : undefined);
       onBack();

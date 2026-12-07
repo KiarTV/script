@@ -16,6 +16,7 @@ use sha2::{Digest, Sha256};
 use std::{
     io::{Read, Write},
     path::PathBuf,
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -205,10 +206,18 @@ fn act<S: Read + Write>(
     }
 }
 
-/// The open connection, kept so Discord keeps what we set (see the top of this file).
+/// The open connection, kept so Discord keeps what we set (see the top of this file), and
+/// so a key press costs two quick messages instead of a new login. Shared with the thread
+/// that connects at start.
 #[derive(Default)]
 struct Discord {
-    rpc: Option<Rpc<std::fs::File>>,
+    rpc: Arc<Mutex<Option<Rpc<std::fs::File>>>>,
+}
+
+impl Discord {
+    fn slot(&self) -> MutexGuard<'_, Option<Rpc<std::fs::File>>> {
+        self.rpc.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 impl Plugin for Discord {
@@ -218,15 +227,16 @@ impl Plugin for Discord {
         to: Option<bool>,
         value: Option<f64>,
     ) -> Result<Option<bool>, String> {
-        if let Some(rpc) = self.rpc.as_mut()
-            && let Ok(r) = act(rpc, action, to, value)
-        {
-            return Ok(r);
+        let mut slot = self.slot();
+        if let Some(rpc) = slot.as_mut() {
+            match act(rpc, action, to, value) {
+                Err(e) if e.starts_with(rpc::LOST) => {} // Discord restarted: connect again
+                r => return r,
+            }
         }
-        // Not connected yet, or Discord restarted: one new connection, then try once more.
         let (mut rpc, _) = session(false)?;
         let r = act(&mut rpc, action, to, value);
-        self.rpc = Some(rpc);
+        *slot = Some(rpc);
         r
     }
 
@@ -235,7 +245,7 @@ impl Plugin for Discord {
             return Err(format!("no setting {id:?}"));
         }
         let (rpc, me) = session(true)?;
-        self.rpc = Some(rpc);
+        *self.slot() = Some(rpc);
         let name = me["user"]["global_name"]
             .as_str()
             .or(me["user"]["username"].as_str())
@@ -248,7 +258,17 @@ impl Plugin for Discord {
 }
 
 fn main() {
-    serve(Discord::default());
+    let discord = Discord::default();
+    // Connect right away (if Connect was done before), so the first key press is quick too.
+    // A press meanwhile waits for this; without Discord or a login it gives up at once.
+    let early = discord.rpc.clone();
+    std::thread::spawn(move || {
+        let mut slot = early.lock().unwrap_or_else(PoisonError::into_inner);
+        if slot.is_none() {
+            *slot = session(false).ok().map(|(rpc, _)| rpc);
+        }
+    });
+    serve(discord);
 }
 
 #[cfg(test)]
