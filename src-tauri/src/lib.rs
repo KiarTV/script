@@ -90,6 +90,8 @@ pub fn run() -> tauri::Result<()> {
             commands::device_name,
             commands::plugins_list,
             commands::plugin_install_folder,
+            commands::plugin_install,
+            commands::plugin_check,
             commands::plugin_set_on,
             commands::plugin_remove,
             commands::plugin_setting,

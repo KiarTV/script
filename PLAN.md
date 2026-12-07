@@ -281,7 +281,7 @@ for anything decided along the way.
   2. Logitech plugin: G-keys, M-bank, G HUB import/set and lighting move out of the app.
      **Done.**
   3. The store: Supabase table + private bucket (admin writes), publish from the Admin
-     page, install and silent updates.
+     page, install and silent updates. **Done.**
   4. Discord plugin: mute/deafen on a key (right-click a G-key, toggle or hold, red while
      on), as a step and in scripts.
   5. Wooting lighting plugin (untested without a Wooting).

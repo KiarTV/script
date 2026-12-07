@@ -136,7 +136,12 @@ fn packed_plugins_pass_with_kiars_key() {
     let mut n = 0;
     for d in std::fs::read_dir(dist).unwrap().flatten() {
         let read = |f: &str| std::fs::read(d.path().join(f)).unwrap();
-        let m = plugins::verify(&plugins::KIAR_KEY, &read("manifest.json"), &read("manifest.sig"), &read("plugin.exe"));
+        let m = plugins::verify(
+            &plugins::KIAR_KEY,
+            &read("manifest.json"),
+            &read("manifest.sig"),
+            &read("plugin.exe"),
+        );
         let m = m.unwrap_or_else(|e| panic!("{}: {e}", d.path().display()));
         println!("{} {} ok", m.id, m.version);
         n += 1;

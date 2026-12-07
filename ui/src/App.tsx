@@ -5,6 +5,7 @@ import { useMacros } from "./features/macros/store";
 import { Account } from "./features/account/Account";
 import { useAccount } from "./features/account/store";
 import { startSync } from "./features/cloud/sync";
+import { startPluginUpdates } from "./features/plugins/store";
 import { Admin } from "./features/admin/Admin";
 import { AppSettings } from "./features/settings/AppSettings";
 import { FirstRun } from "./features/settings/FirstRun";
@@ -30,8 +31,10 @@ export function App() {
     void load();
     const off = listen();
     const offSync = startSync();
+    const offPlugins = startPluginUpdates();
     const offAccount = useAccount.getState().init();
     return () => {
+      offPlugins();
       void off.then((f) => f());
       offAccount();
       offSync();

@@ -50,6 +50,15 @@ Kiar's choices, talked through on 2026-12-07:
   G HUB's settings file changes). The app has no rusqlite, tungstenite or LED code any more;
   without the plugin there are no lights and no M-bank, and G-key hotkeys still work.
   G HUB backups now go to `<app data>/ghub-backup/` from the plugin.
+- **The store**: table `public.plugins` (one row per plugin: latest version, the signed
+  manifest as text, the signature in base64) and the private bucket `plugins`
+  (`<id>/<version>/plugin.exe`). Approved users read, only the admin writes (RLS; checks in
+  `supabase/tests/rls_test.sql`). Admin → "Publish a plugin" takes the three packed files,
+  runs the app's own check (`plugin_check`) and uploads. Settings → Plugins lists what's
+  not installed yet with Install. Once the account is approved, every installed plugin whose
+  store version differs is downloaded and installed (`updatePlugins`); `plugin_install`
+  takes the program as a raw IPC body, manifest and signature as headers, and verifies
+  before writing anything.
 - Macros with code get a `plugins` permission (they can call any plugin's actions).
 
 - Every plugin is one more small process. A plugin that hangs on its stdin could hold the

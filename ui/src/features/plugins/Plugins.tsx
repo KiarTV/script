@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { ErrorNote, InfoNote, Page, Switch, card, field, outlineBtn, primaryBtn, sectionTitle } from "../macros/parts";
 import { useMacros } from "../macros/store";
 import { useAccount } from "../account/store";
-import { adds, pluginApi, usePlugins, watchPlugins, type PluginInfo, type Status } from "./store";
+import { adds, pluginApi, usePlugins, watchPlugins, type PluginInfo, type Status, type StorePlugin } from "./store";
 
 function statusText(s: Status): string {
   switch (s.kind) {
@@ -18,9 +18,14 @@ function statusText(s: Status): string {
 }
 
 export function Plugins({ onBack }: { onBack: () => void }) {
-  const { plugins, error, load } = usePlugins();
+  const { plugins, store, error, load, loadStore } = usePlugins();
   const admin = useAccount((s) => s.role === "admin");
+  const signedIn = useAccount((s) => s.role === "user" || s.role === "admin");
   useEffect(() => watchPlugins(), []);
+  useEffect(() => {
+    if (signedIn) void loadStore();
+  }, [signedIn, loadStore]);
+  const notInstalled = store.filter((r) => !plugins.some((p) => p.id === r.id));
 
   return (
     <Page
@@ -49,6 +54,16 @@ export function Plugins({ onBack }: { onBack: () => void }) {
           <PluginCard key={p.id} p={p} onChange={load} />
         ))}
       </div>
+      <section aria-label="From the store" className="mt-8 flex flex-col gap-4 border-t border-border pt-7">
+        <h2 className={sectionTitle}>From the store</h2>
+        {!signedIn ? (
+          <p className="m-0 text-sm text-muted">Sign in on the Account page to see Kiar's plugins.</p>
+        ) : notInstalled.length === 0 ? (
+          <p className="m-0 text-sm text-muted">You have every plugin in the store.</p>
+        ) : (
+          notInstalled.map((r) => <StoreCard key={r.id} row={r} />)
+        )}
+      </section>
       {admin && <InstallFolder onDone={load} />}
     </Page>
   );
@@ -133,6 +148,39 @@ function PluginCard({ p, onChange }: { p: PluginInfo; onChange: () => Promise<vo
         </button>
       </div>
       {note && (note.ok ? <InfoNote>{note.text}</InfoNote> : <ErrorNote>{note.text}</ErrorNote>)}
+    </section>
+  );
+}
+
+function StoreCard({ row }: { row: StorePlugin }) {
+  const install = usePlugins((s) => s.install);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <section aria-label={row.name} className={card}>
+      <div className="flex flex-wrap items-start gap-4">
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <h3 className={sectionTitle}>
+            {row.name} <span className="font-ui text-sm font-semibold text-muted">{row.version}</span>
+          </h3>
+          {row.description && <p className="m-0 text-sm leading-snug text-muted">{row.description}</p>}
+        </div>
+        <button
+          type="button"
+          className={primaryBtn}
+          disabled={busy}
+          onClick={() => {
+            setBusy(true);
+            setError(null);
+            install(row)
+              .catch((e: unknown) => setError(String(e)))
+              .finally(() => setBusy(false));
+          }}
+        >
+          {busy ? "Installing…" : "Install"}
+        </button>
+      </div>
+      {error && <ErrorNote>{error}</ErrorNote>}
     </section>
   );
 }

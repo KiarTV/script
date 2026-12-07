@@ -2,6 +2,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { create } from "zustand";
+import { supabase } from "../cloud/client";
+import type { Database } from "../cloud/database.types";
+import { useAccount } from "../account/store";
 
 export type PluginAction = { id: string; label: string; switch: boolean };
 export type PluginSetting = { id: string; label: string };
@@ -22,6 +25,15 @@ export type Status =
   | { kind: "stopped"; why: string }
   | { kind: "refused"; why: string };
 export type PluginInfo = { id: string; manifest: Manifest | null; status: Status };
+/** A plugin in Kiar's store: its latest version, signed manifest and signature (base64). */
+export type StorePlugin = Database["public"]["Tables"]["plugins"]["Row"];
+
+const b64 = (bytes: Uint8Array) => btoa(Array.from(bytes, (b) => String.fromCharCode(b)).join(""));
+/** The package headers `plugin_install` / `plugin_check` read (src-tauri commands.rs `package`). */
+const headers = (manifest: Uint8Array, signatureB64: string) => ({
+  "x-manifest": b64(manifest),
+  "x-signature": signatureB64,
+});
 
 export const pluginApi = {
   list: () => invoke<PluginInfo[]>("plugins_list"),
@@ -30,7 +42,45 @@ export const pluginApi = {
   remove: (id: string) => invoke<null>("plugin_remove", { id }),
   /** [message, macros added] */
   setting: (id: string, setting: string) => invoke<[string, number]>("plugin_setting", { id, setting }),
+  /** Installs a store plugin: checked against Kiar's key in the app before it runs. */
+  install: (row: StorePlugin, exe: Uint8Array) =>
+    invoke<Manifest>("plugin_install", exe, { headers: headers(new TextEncoder().encode(row.manifest), row.signature) }),
+  /** Only checks a package (Admin's publish): the same test the app runs before installing. */
+  check: (manifest: Uint8Array, signature: Uint8Array, exe: Uint8Array) =>
+    invoke<Manifest>("plugin_check", exe, { headers: headers(manifest, b64(signature)) }),
 };
+
+const bucket = () => supabase.storage.from("plugins");
+export const exePath = (id: string, version: string) => `${id}/${version}/plugin.exe`;
+
+/** Downloads a store plugin's program and installs it. */
+async function installFromStore(row: StorePlugin): Promise<Manifest> {
+  const { data, error } = await bucket().download(exePath(row.id, row.version));
+  if (error) throw new Error(`The download didn't work: ${error.message}`);
+  return pluginApi.install(row, new Uint8Array(await data.arrayBuffer()));
+}
+
+/** Kiar publishes a checked package: the program first, then the row that points at it. */
+export async function publish(manifest: Uint8Array, signature: Uint8Array, exe: Uint8Array): Promise<Manifest> {
+  const m = await pluginApi.check(manifest, signature, exe);
+  const up = await bucket().upload(exePath(m.id, m.version), exe, {
+    upsert: true,
+    contentType: "application/octet-stream",
+  });
+  if (up.error) throw new Error(`The upload didn't work: ${up.error.message}`);
+  const row = {
+    id: m.id,
+    name: m.name,
+    description: m.description,
+    version: m.version,
+    manifest: new TextDecoder().decode(manifest),
+    signature: b64(signature),
+    published_at: new Date().toISOString(),
+  };
+  const { error } = await supabase.from("plugins").upsert(row);
+  if (error) throw new Error(`The store didn't take it: ${error.message}`);
+  return m;
+}
 
 /** What a plugin adds, in plain words. */
 export function adds(m: Manifest): string[] {
@@ -43,12 +93,17 @@ export function adds(m: Manifest): string[] {
 
 type State = {
   plugins: PluginInfo[];
+  /** Kiar's store; empty when signed out or not approved yet. */
+  store: StorePlugin[];
   error: string | null;
   load: () => Promise<void>;
+  loadStore: () => Promise<void>;
+  install: (row: StorePlugin) => Promise<void>;
 };
 
-export const usePlugins = create<State>((set) => ({
+export const usePlugins = create<State>((set, get) => ({
   plugins: [],
+  store: [],
   error: null,
   load: async () => {
     try {
@@ -57,7 +112,44 @@ export const usePlugins = create<State>((set) => ({
       set({ error: String(e) });
     }
   },
+  loadStore: async () => {
+    const { data, error } = await supabase.from("plugins").select("*").order("name");
+    if (error) return set({ error: `The store couldn't be loaded: ${error.message}` });
+    set({ store: data });
+  },
+  install: async (row) => {
+    await installFromStore(row);
+    await get().load();
+  },
 }));
+
+/** Silent updates (ADR 0034): every installed plugin the store has in another version is
+ * replaced by the store's. The app checks Kiar's signature first, as for any install. */
+export async function updatePlugins(): Promise<void> {
+  const { load, loadStore } = usePlugins.getState();
+  await Promise.all([load(), loadStore()]);
+  const { plugins, store } = usePlugins.getState();
+  for (const p of plugins) {
+    const row = store.find((r) => r.id === p.id);
+    if (!row || p.manifest?.version === row.version) continue;
+    try {
+      await installFromStore(row);
+    } catch (e) {
+      console.warn(`plugin ${p.id} not updated: ${String(e)}`);
+    }
+  }
+  await load();
+}
+
+const approved = (role: string | null) => role === "user" || role === "admin";
+
+/** Updates plugins once the account is approved (at start, or after signing in). */
+export function startPluginUpdates(): () => void {
+  if (approved(useAccount.getState().role)) void updatePlugins();
+  return useAccount.subscribe((s, p) => {
+    if (approved(s.role) && !approved(p.role)) void updatePlugins();
+  });
+}
 
 /** Keeps the list current while a page shows it: a plugin that stops on its own shows at once. */
 export function watchPlugins(): () => void {

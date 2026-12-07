@@ -4,6 +4,7 @@ import { useMacros } from "../macros/store";
 import { useAccount } from "../account/store";
 import { useAdmin, type SharingMode } from "./store";
 import { errText } from "../cloud/client";
+import { publish } from "../plugins/store";
 
 /** Admins: send macros, approve people, choose who can send. Others who may send: only the first. */
 export function Admin() {
@@ -25,6 +26,7 @@ export function Admin() {
       <Send />
       {admin && <People me={userId} />}
       {admin && <WhoCanSend />}
+      {admin && <PublishPlugin />}
     </Page>
   );
 }
@@ -158,6 +160,54 @@ function WhoCanSend() {
           </span>
         </label>
       ))}
+    </Section>
+  );
+}
+
+/** Kiar's store (ADR 0034): a folder from `node scripts/plugin.mjs pack`, checked like the app
+ * checks a download, then uploaded. Everyone signed in gets it; installed copies update. */
+function PublishPlugin() {
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const pick = async (files: FileList | null) => {
+    const byName = new Map(Array.from(files ?? [], (f) => [f.name, f]));
+    const [manifest, sig, exe] = ["manifest.json", "manifest.sig", "plugin.exe"].map((n) => byName.get(n));
+    if (!manifest || !sig || !exe) {
+      setNote({ ok: false, text: "Pick all three files of the packed folder: plugin.exe, manifest.json and manifest.sig." });
+      return;
+    }
+    setBusy(true);
+    setNote(null);
+    try {
+      const bytes = async (f: File) => new Uint8Array(await f.arrayBuffer());
+      const m = await publish(await bytes(manifest), await bytes(sig), await bytes(exe));
+      setNote({ ok: true, text: `${m.name} ${m.version} is in the store. Installed copies update the next time the app starts.` });
+    } catch (e) {
+      setNote({ ok: false, text: String(e) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Section
+      title="Publish a plugin"
+      hint="Pick the three files node scripts/plugin.mjs pack made. Only packages your key signed go up."
+    >
+      <label className={`${outlineBtn} inline-flex items-center ${busy ? "pointer-events-none text-muted" : ""}`}>
+        {busy ? "Publishing…" : "Choose files"}
+        <input
+          type="file"
+          multiple
+          className="sr-only"
+          accept=".exe,.json,.sig"
+          disabled={busy}
+          onChange={(e) => {
+            void pick(e.target.files);
+            e.target.value = "";
+          }}
+        />
+      </label>
+      {note && (note.ok ? <InfoNote>{note.text}</InfoNote> : <ErrorNote>{note.text}</ErrorNote>)}
     </Section>
   );
 }

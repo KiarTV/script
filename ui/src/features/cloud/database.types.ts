@@ -57,6 +57,29 @@ export type Database = {
         Update: { deleted?: boolean; latest_hash?: string | null; latest_version?: number; local_id?: string; name?: string; owner?: string; uid?: string; updated_at?: string };
         Relationships: Rel[];
       };
+      plugins: {
+        Row: {
+          description: string;
+          id: string;
+          manifest: string;
+          name: string;
+          published_at: string;
+          signature: string;
+          version: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          description?: string;
+          id: string;
+          manifest: string;
+          name: string;
+          published_at?: string;
+          signature: string;
+          version: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["plugins"]["Insert"]>;
+        Relationships: Rel[];
+      };
       profiles: {
         Row: { created_at: string; display_name: string; id: string; role: Database["public"]["Enums"]["user_role"] };
         ComputedFields: never;

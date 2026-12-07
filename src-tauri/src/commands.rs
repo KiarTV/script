@@ -350,6 +350,47 @@ pub async fn plugin_install_folder(
         .map_err(msg)
 }
 
+/// A package sent from the page: the program as the raw body, its manifest and signature
+/// base64 in the `x-manifest` / `x-signature` headers (the store's row has them as text).
+fn package(request: &tauri::ipc::Request<'_>) -> CmdResult<(Vec<u8>, Vec<u8>, Vec<u8>)> {
+    use base64::Engine as _;
+    let tauri::ipc::InvokeBody::Raw(exe) = request.body() else {
+        return Err("expected the plugin program as raw bytes".into());
+    };
+    let header = |name: &str| -> CmdResult<Vec<u8>> {
+        let v = request
+            .headers()
+            .get(name)
+            .ok_or(format!("missing {name}"))?;
+        base64::engine::general_purpose::STANDARD
+            .decode(v.as_bytes())
+            .map_err(|e| format!("{name}: {e}"))
+    };
+    Ok((header("x-manifest")?, header("x-signature")?, exe.clone()))
+}
+
+/// Installs (or updates) a plugin downloaded from the store; refused unless Kiar signed it.
+#[tauri::command]
+pub async fn plugin_install(
+    state: State<'_, AppState>,
+    request: tauri::ipc::Request<'_>,
+) -> CmdResult<plugins::Manifest> {
+    let (manifest, sig, exe) = package(&request)?;
+    let p = state.plugins.clone();
+    tauri::async_runtime::spawn_blocking(move || p.install(&manifest, &sig, &exe))
+        .await
+        .map_err(msg)?
+        .map_err(msg)
+}
+
+/// Checks a package against Kiar's key without installing it: Admin's "Publish a plugin"
+/// refuses to upload anything the app would refuse to run.
+#[tauri::command]
+pub fn plugin_check(request: tauri::ipc::Request<'_>) -> CmdResult<plugins::Manifest> {
+    let (manifest, sig, exe) = package(&request)?;
+    plugins::verify(&plugins::KIAR_KEY, &manifest, &sig, &exe).map_err(msg)
+}
+
 #[tauri::command]
 pub async fn plugin_set_on(state: State<'_, AppState>, id: String, on: bool) -> CmdResult<()> {
     let p = state.plugins.clone();

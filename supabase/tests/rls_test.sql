@@ -22,6 +22,38 @@ update public.app_settings set sharing_mode = 'admin_only';
 
 set local role authenticated;
 
+-- The plugin store (ADR 0034): approved users read it, only the admin writes it.
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-00000000000a","role":"authenticated"}', true);
+insert into public.plugins (id, name, version, manifest, signature) values ('rlstest', 'RLS test', '1.0.0', '{}', 'sig');
+insert into storage.objects (bucket_id, name) values ('plugins', 'rlstest/1.0.0/plugin.exe');
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-00000000000b","role":"authenticated"}', true);
+do $$ begin
+  assert (select count(*) from public.plugins where id = 'rlstest') = 1, 'b reads the store';
+  assert (select count(*) from storage.objects where bucket_id = 'plugins') = 1, 'b sees the plugin file';
+  begin
+    insert into public.plugins (id, name, version, manifest, signature) values ('evil', 'x', '1', '{}', 's');
+    assert false, 'b published a plugin';
+  exception when insufficient_privilege then null;
+  end;
+  update public.plugins set version = '9' where id = 'rlstest';
+  delete from public.plugins where id = 'rlstest';
+  assert (select version from public.plugins where id = 'rlstest') = '1.0.0', 'b changed or removed a plugin';
+  begin
+    insert into storage.objects (bucket_id, name) values ('plugins', 'rlstest/9/plugin.exe');
+    assert false, 'b uploaded a plugin file';
+  exception when insufficient_privilege then null;
+  end;
+  update storage.objects set name = 'rlstest/swapped.exe' where bucket_id = 'plugins';
+  delete from storage.objects where bucket_id = 'plugins';
+  assert (select count(*) from storage.objects where bucket_id = 'plugins' and name = 'rlstest/1.0.0/plugin.exe') = 1,
+    'b swapped or removed a plugin file';
+end $$;
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-00000000000d","role":"authenticated"}', true);
+do $$ begin
+  assert (select count(*) from public.plugins) = 0, 'pending d sees no plugins';
+  assert (select count(*) from storage.objects where bucket_id = 'plugins') = 0, 'pending d sees no plugin files';
+end $$;
+
 -- a (admin) writes a macro, a version with one picture, and shares it with b and the group.
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-00000000000a","role":"authenticated"}', true);
 insert into public.macros (uid, local_id, name) values ('00000000-0000-0000-0000-0000000000a1', 'fish', 'Auto-fish');

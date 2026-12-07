@@ -125,7 +125,7 @@ let plugins: { id: string; manifest: object | null; status: { kind: string; why?
     }),
     status: { kind: "off" },
   },
-  { id: "wooting", manifest: null, status: { kind: "refused", why: "it isn't signed by Kiar" } },
+  { id: "razer", manifest: null, status: { kind: "refused", why: "it isn't signed by Kiar" } },
 ];
 
 // A drawn stand-in for a game frame, with a "bobber" a bit off from the template.
@@ -236,6 +236,13 @@ if (page) {
   const { useNav } = await import("../features/shell/Rail");
   // ?sub=plugins: a subpage (Settings → Plugins).
   useNav.setState({ page: page as "macros", sub: params.get("sub") === "plugins" ? "plugins" : null });
+}
+// Kiar's store, without the network.
+{
+  const { usePlugins } = await import("../features/plugins/store");
+  const row = { id: "wooting", name: "Wooting", version: "1.0.0", manifest: "", signature: "", published_at: "" };
+  const store = [{ ...row, description: "Key lights on Wooting keyboards." }];
+  usePlugins.setState({ loadStore: async () => usePlugins.setState({ store }) });
 }
 const { useMacros } = await import("../features/macros/store");
 // A macro that stopped while you were in the game: flagged until you point at it.
