@@ -38,6 +38,11 @@ impl<S: Read + Write> Rpc<S> {
         }
     }
 
+    #[cfg(test)]
+    pub fn into_inner(self) -> S {
+        self.stream
+    }
+
     fn write(&mut self, op: u32, body: &Value) -> Result<(), String> {
         let body = body.to_string();
         let len = u32::try_from(body.len()).map_err(|e| e.to_string())?;

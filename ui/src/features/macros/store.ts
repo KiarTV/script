@@ -50,7 +50,7 @@ interface MacrosState {
   unassign: (id: string) => Promise<void>;
   /** Puts a plugin action on a key (ADR 0035): a macro the list doesn't show, named like the
    * action. It replaces a plugin action already on that key; other macros there keep it. */
-  addPluginKey: (keys: string, mode: HotkeyMode, key: PluginKey, name: string) => Promise<void>;
+  addPluginKey: (keys: string, mode: HotkeyMode, key: PluginKey, name: string, color?: string) => Promise<void>;
   /** Adds a copied macro with its pictures (ADR 0032): a new id, off and on no key, so it
    * can't run until you put it on one. */
   paste: (clip: MacroClip) => Promise<void>;
@@ -185,13 +185,14 @@ export const useMacros = create<MacrosState>()((set) => ({
     else if (m) await save(offKey(m));
   },
 
-  addPluginKey: async (keys, mode, key, name) => {
+  addPluginKey: async (keys, mode, key, name, color) => {
     const { macros, remove, save } = useMacros.getState();
     const there = (m: Macro) => m.trigger.kind === "hotkey" && m.trigger.keys.toLowerCase() === keys.toLowerCase();
     for (const m of macros.filter((m) => m.plugin_key && there(m))) await remove(m.id);
     const m = await api.createMacro(name);
     set((s) => ({ macros: [...s.macros, m] }));
-    await save({ ...m, enabled: true, trigger: { kind: "hotkey", keys, mode }, plugin_key: key });
+    const light = color ? { color } : null;
+    await save({ ...m, enabled: true, trigger: { kind: "hotkey", keys, mode }, plugin_key: key, light });
   },
 
   paste: async ({ macro, pictures }) => {

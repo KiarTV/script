@@ -36,6 +36,24 @@ pub struct Action {
     /// It turns something on or off: takes `to` (none = flip) and answers the new state.
     #[serde(default)]
     pub switch: bool,
+    /// It takes a number (`discord.mic_volume(80)`): the range the app's field allows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<Amount>,
+    /// The heading it's listed under on the plugin's key page ("Your voice").
+    #[serde(default)]
+    pub group: String,
+    /// One line on what it does.
+    #[serde(default)]
+    pub hint: String,
+}
+
+/// The numbers an action takes, e.g. 0–100 %.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Amount {
+    pub min: f64,
+    pub max: f64,
+    #[serde(default)]
+    pub unit: String,
 }
 
 /// A button on the plugin's card in Settings → Plugins.
@@ -66,11 +84,12 @@ pub enum Call {
     Action {
         action: String,
         to: Option<bool>,
+        /// For actions that take a number.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value: Option<f64>,
     },
     /// A settings button (named `setting`: `id` is the request's).
-    Setting {
-        setting: String,
-    },
+    Setting { setting: String },
     /// Macro tool is closing: clean up and exit.
     Stop,
 }
@@ -110,7 +129,12 @@ pub trait Plugin {
         Ok(())
     }
     /// The new state for switch actions, `None` for others.
-    fn action(&mut self, action: &str, _to: Option<bool>) -> Result<Option<bool>, String> {
+    fn action(
+        &mut self,
+        action: &str,
+        _to: Option<bool>,
+        _value: Option<f64>,
+    ) -> Result<Option<bool>, String> {
         Err(format!("no action {action:?}"))
     }
     fn setting(&mut self, id: &str) -> Result<SettingResult, String> {
@@ -165,7 +189,9 @@ fn handle(p: &mut impl Plugin, call: Call) -> Result<Value, String> {
     let json = |v: Result<Value, serde_json::Error>| v.map_err(|e| e.to_string());
     match call {
         Call::Light { key, rgb, pulse } => p.light(&key, rgb, pulse).map(|()| Value::Null),
-        Call::Action { action, to } => json(serde_json::to_value(p.action(&action, to)?)),
+        Call::Action { action, to, value } => {
+            json(serde_json::to_value(p.action(&action, to, value)?))
+        }
         Call::Setting { setting } => json(serde_json::to_value(p.setting(&setting)?)),
         Call::Stop => Ok(Value::Null),
     }
@@ -183,9 +209,15 @@ mod tests {
             r.call,
             Call::Action {
                 action: "mute".into(),
-                to: None
+                to: None,
+                value: None
             }
         );
+        let r: Request = serde_json::from_str(
+            r#"{"id":4,"call":"action","action":"mic_volume","to":null,"value":80}"#,
+        )
+        .unwrap();
+        assert!(matches!(r.call, Call::Action { value: Some(v), .. } if v == 80.0));
         let reply: Out = serde_json::from_str(r#"{"id":3,"ok":true}"#).unwrap();
         assert!(matches!(
             reply,

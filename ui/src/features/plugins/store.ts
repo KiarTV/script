@@ -6,7 +6,16 @@ import { supabase } from "../cloud/client";
 import type { Database } from "../cloud/database.types";
 import { useAccount } from "../account/store";
 
-export type PluginAction = { id: string; label: string; switch: boolean };
+export type PluginAction = {
+  id: string;
+  label: string;
+  switch: boolean;
+  /** It takes a number, e.g. 0–100 %. */
+  value?: { min: number; max: number; unit: string } | null;
+  /** The heading it's listed under on the key page ("Your voice"). */
+  group?: string;
+  hint?: string;
+};
 export type PluginSetting = { id: string; label: string };
 export type Manifest = {
   id: string;
@@ -40,6 +49,9 @@ export const pluginApi = {
   installFolder: (path: string) => invoke<Manifest>("plugin_install_folder", { path }),
   setOn: (id: string, on: boolean) => invoke<null>("plugin_set_on", { id, on }),
   remove: (id: string) => invoke<null>("plugin_remove", { id }),
+  /** Runs an action now: the new state of a switch. */
+  action: (id: string, action: string, to: boolean | null, value: number | null) =>
+    invoke<boolean | null>("plugin_action", { id, action, to, value }),
   /** [message, macros added] */
   setting: (id: string, setting: string) => invoke<[string, number]>("plugin_setting", { id, setting }),
   /** Installs a store plugin: checked against Kiar's key in the app before it runs. */

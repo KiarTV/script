@@ -1,6 +1,10 @@
-//! The Discord plugin (ADR 0035): mute and deafen through Discord's own local connection,
-//! as G HUB does. "Connect" asks Discord once ("Allow Macro tool?"); the login token stays
-//! in this plugin's folder (gone with Remove). Each action is one short connection.
+//! The Discord plugin (ADR 0035): your voice in Discord (mute, push to talk, deafen,
+//! volumes, mic processing, leave the call) through Discord's own local connection, as G HUB
+//! does. "Connect" asks Discord once ("Allow Macro tool?"); the login token stays in this
+//! plugin's folder (gone with Remove).
+//!
+//! The connection stays open while the plugin runs: Discord puts voice settings an app
+//! changed back the way they were when that app disconnects (RPC docs, SET_VOICE_SETTINGS).
 mod rpc;
 
 use base64::Engine as _;
@@ -139,24 +143,99 @@ fn switch<S: Read + Write>(
     Ok(set[field].as_bool().unwrap_or(want))
 }
 
-struct Discord;
+/// Sets a volume (`by` false) or changes it by `value`, within 0–`max`.
+fn volume<S: Read + Write>(
+    rpc: &mut Rpc<S>,
+    side: &str,
+    max: f64,
+    value: Option<f64>,
+    by: bool,
+) -> Result<Option<bool>, String> {
+    let value = value.ok_or("give it a number, like 80")?;
+    let from = if by {
+        rpc.command("GET_VOICE_SETTINGS", json!({}))?[side]["volume"]
+            .as_f64()
+            .unwrap_or(0.0)
+    } else {
+        0.0
+    };
+    let v = (from + value).clamp(0.0, max);
+    rpc.command("SET_VOICE_SETTINGS", json!({ side: { "volume": v } }))?;
+    Ok(None)
+}
+
+/// One action of plugin.json on an open connection.
+fn act<S: Read + Write>(
+    rpc: &mut Rpc<S>,
+    action: &str,
+    to: Option<bool>,
+    value: Option<f64>,
+) -> Result<Option<bool>, String> {
+    match action {
+        "mute" => switch(rpc, "mute", to).map(Some),
+        "deafen" => switch(rpc, "deaf", to).map(Some),
+        // On = talking = not muted.
+        "talk" => switch(rpc, "mute", to.map(|t| !t)).map(|muted| Some(!muted)),
+        "noise_suppression" | "echo_cancellation" => switch(rpc, action, to).map(Some),
+        "auto_gain" => switch(rpc, "automatic_gain_control", to).map(Some),
+        "ptt_mode" => {
+            let now =
+                rpc.command("GET_VOICE_SETTINGS", json!({}))?["mode"]["type"] == "PUSH_TO_TALK";
+            let want = to.unwrap_or(!now);
+            let kind = if want {
+                "PUSH_TO_TALK"
+            } else {
+                "VOICE_ACTIVITY"
+            };
+            let set = rpc.command("SET_VOICE_SETTINGS", json!({ "mode": { "type": kind } }))?;
+            Ok(Some(
+                set["mode"]["type"]
+                    .as_str()
+                    .map_or(want, |t| t == "PUSH_TO_TALK"),
+            ))
+        }
+        "mic_volume" => volume(rpc, "input", 100.0, value, false),
+        "mic_volume_by" => volume(rpc, "input", 100.0, value, true),
+        "sound_volume" => volume(rpc, "output", 200.0, value, false),
+        "sound_volume_by" => volume(rpc, "output", 200.0, value, true),
+        "leave" => rpc
+            .command("SELECT_VOICE_CHANNEL", json!({ "channel_id": null }))
+            .map(|_| None),
+        other => Err(format!("no action {other:?}")),
+    }
+}
+
+/// The open connection, kept so Discord keeps what we set (see the top of this file).
+#[derive(Default)]
+struct Discord {
+    rpc: Option<Rpc<std::fs::File>>,
+}
 
 impl Plugin for Discord {
-    fn action(&mut self, action: &str, to: Option<bool>) -> Result<Option<bool>, String> {
-        let field = match action {
-            "mute" => "mute",
-            "deafen" => "deaf",
-            other => return Err(format!("no action {other:?}")),
-        };
+    fn action(
+        &mut self,
+        action: &str,
+        to: Option<bool>,
+        value: Option<f64>,
+    ) -> Result<Option<bool>, String> {
+        if let Some(rpc) = self.rpc.as_mut()
+            && let Ok(r) = act(rpc, action, to, value)
+        {
+            return Ok(r);
+        }
+        // Not connected yet, or Discord restarted: one new connection, then try once more.
         let (mut rpc, _) = session(false)?;
-        switch(&mut rpc, field, to).map(Some)
+        let r = act(&mut rpc, action, to, value);
+        self.rpc = Some(rpc);
+        r
     }
 
     fn setting(&mut self, id: &str) -> Result<SettingResult, String> {
         if id != "connect" {
             return Err(format!("no setting {id:?}"));
         }
-        let (_, me) = session(true)?;
+        let (rpc, me) = session(true)?;
+        self.rpc = Some(rpc);
         let name = me["user"]["global_name"]
             .as_str()
             .or(me["user"]["username"].as_str())
@@ -169,7 +248,7 @@ impl Plugin for Discord {
 }
 
 fn main() {
-    serve(Discord);
+    serve(Discord::default());
 }
 
 #[cfg(test)]
@@ -208,5 +287,43 @@ mod tests {
         assert_eq!(switch(&mut rpc, "mute", Some(false)), Ok(false));
         assert_eq!(switch(&mut rpc, "mute", Some(true)), Ok(true));
         assert!(muted.get());
+    }
+
+    #[test]
+    fn talk_unmutes_volumes_stay_in_range_and_leave_leaves() {
+        let fake = FakeDiscord::new(|msg| match msg["cmd"].as_str() {
+            None => json!({ "evt": "READY" }),
+            Some("GET_VOICE_SETTINGS") => {
+                json!({ "data": { "mute": true, "input": { "volume": 95.0 } } })
+            }
+            Some("SET_VOICE_SETTINGS") => json!({ "data": msg["args"] }),
+            Some("SELECT_VOICE_CHANNEL") => json!({ "data": null }),
+            _ => json!({ "evt": "ERROR", "data": { "message": "?" } }),
+        });
+        let mut rpc = Rpc::open(fake, "1").unwrap();
+        assert_eq!(act(&mut rpc, "talk", Some(true), None), Ok(Some(true)));
+        assert_eq!(act(&mut rpc, "mic_volume_by", None, Some(10.0)), Ok(None));
+        assert_eq!(act(&mut rpc, "sound_volume", None, Some(250.0)), Ok(None));
+        assert!(act(&mut rpc, "mic_volume", None, None).is_err());
+        assert_eq!(act(&mut rpc, "leave", None, None), Ok(None));
+        assert!(act(&mut rpc, "nope", None, None).is_err());
+        let sent: Vec<Value> = rpc.into_inner().inbox;
+        let sets: Vec<&Value> = sent
+            .iter()
+            .filter(|m| m["cmd"] == "SET_VOICE_SETTINGS")
+            .map(|m| &m["args"])
+            .collect();
+        assert_eq!(
+            sets,
+            [
+                &json!({ "mute": false }),
+                &json!({ "input": { "volume": 100.0 } }),
+                &json!({ "output": { "volume": 200.0 } }),
+            ]
+        );
+        assert!(
+            sent.iter()
+                .any(|m| m["cmd"] == "SELECT_VOICE_CHANNEL" && m["args"]["channel_id"].is_null())
+        );
     }
 }

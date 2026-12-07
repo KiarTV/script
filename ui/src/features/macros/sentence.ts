@@ -37,7 +37,7 @@ function clickWords(s: ClickStep): string {
 
 /** "discord mute", "discord mute on". */
 export function pluginDo(a: Extract<Action, { action: "plugin" }>): string {
-  const to = a.to === true ? " on" : a.to === false ? " off" : "";
+  const to = a.value != null ? ` ${a.value}` : a.to === true ? " on" : a.to === false ? " off" : "";
   return `${a.plugin} ${a.plugin_action}${to}`;
 }
 

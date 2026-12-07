@@ -7,7 +7,12 @@ struct Echo {
 }
 
 impl Plugin for Echo {
-    fn action(&mut self, action: &str, to: Option<bool>) -> Result<Option<bool>, String> {
+    fn action(
+        &mut self,
+        action: &str,
+        to: Option<bool>,
+        _value: Option<f64>,
+    ) -> Result<Option<bool>, String> {
         match action {
             "flip" => {
                 self.on = to.unwrap_or(!self.on);

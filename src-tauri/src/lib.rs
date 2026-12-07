@@ -95,6 +95,7 @@ pub fn run() -> tauri::Result<()> {
             commands::plugin_set_on,
             commands::plugin_remove,
             commands::plugin_setting,
+            commands::plugin_action,
         ])
         .run(tauri::generate_context!())
 }

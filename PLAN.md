@@ -144,7 +144,7 @@ read_number(area) -> number?       -- first number in the text read there
 remember(name, v) / recall(name, default) -- numbers/text/bools kept across runs until
                                    -- the app closes; 100 names, 1000 chars each
 math.random(a, b)                  -- Luau's own, already allowed
-<plugin>.<action>(on?) -> bool?    -- installed plugins' actions, e.g. discord.mute() (ADR 0034)
+<plugin>.<action>(on? | n) -> bool? -- installed plugins' actions, e.g. discord.mute(), discord.mic_volume(80) (ADR 0034, 0035)
 ```
 
 Limits: a per-tick instruction budget and a memory cap (Luau interrupts) so a bad
@@ -282,9 +282,9 @@ for anything decided along the way.
      **Done.**
   3. The store: Supabase table + private bucket (admin writes), publish from the Admin
      page, install and silent updates. **Done.**
-  4. Discord plugin: mute/deafen on a key (right-click a G-key, toggle or hold, red while
-     on), as a step and in scripts. **Built** (ADR 0035); waits for Kiar's Discord
-     Application ID (`CLIENT_ID` in `plugins/discord/src/main.rs`) and a test on his PC.
+  4. Discord plugin: right-click a key → "Discord…" → a page for that key (mute, push to
+     talk, deafen, volumes, mic clean-up, leave the call; press or hold; lit while on), as
+     a step and in scripts. **Built** (ADR 0035); waits for a test on Kiar's PC.
   5. Wooting lighting plugin (untested without a Wooting). Plan: `plugins/wooting`,
      `lighting: true` only. Wooting's `wooting-rgb-sdk.dll` (MPL-2.0, prebuilt release) is
      embedded in the signed exe and written next to it at start, so the signature covers it.

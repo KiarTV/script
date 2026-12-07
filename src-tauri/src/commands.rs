@@ -409,6 +409,23 @@ pub async fn plugin_remove(state: State<'_, AppState>, id: String) -> CmdResult<
         .map_err(msg)
 }
 
+/// Runs a plugin action now ("Try it" on a plugin key's page): the new state of a switch.
+#[tauri::command]
+pub async fn plugin_action(
+    state: State<'_, AppState>,
+    id: String,
+    action: String,
+    to: Option<bool>,
+    value: Option<f64>,
+) -> CmdResult<Option<bool>> {
+    use engine::PluginBackend;
+    let p = state.plugins.clone();
+    tauri::async_runtime::spawn_blocking(move || p.action(&id, &action, to, value))
+        .await
+        .map_err(msg)?
+        .map_err(msg)
+}
+
 /// Presses a plugin's Settings button. Macros it hands back are added (new ones only),
 /// checked like any macro; the answer is its message and how many came in.
 #[tauri::command]

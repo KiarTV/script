@@ -60,22 +60,23 @@ fn installs_runs_answers_and_sends_events() {
     p.install(&m, &sig, &exe).unwrap();
     assert_eq!(status(&p, "echo"), Status::Running);
     assert_eq!(p.actions(), [("echo".to_owned(), "flip".to_owned())]);
-    assert_eq!(p.action("echo", "flip", None), Ok(Some(true)));
-    assert_eq!(p.action("echo", "flip", None), Ok(Some(false)));
-    assert_eq!(p.action("echo", "flip", Some(true)), Ok(Some(true)));
+    assert_eq!(p.action("echo", "flip", None, None), Ok(Some(true)));
+    assert_eq!(p.action("echo", "flip", None, None), Ok(Some(false)));
+    assert_eq!(p.action("echo", "flip", Some(true), None), Ok(Some(true)));
     assert_eq!(p.setting("echo", "hello").unwrap().message, "pressed hello");
-    assert!(p.action("echo", "nope", None).is_err());
+    assert!(p.action("echo", "nope", None, None).is_err());
     // Too slow: the caller gives up, the plugin keeps working.
     let slow = p.call(
         "echo",
         plugins::Call::Action {
             action: "slow".into(),
             to: None,
+            value: None,
         },
         Duration::from_millis(200),
     );
     assert!(slow.unwrap_err().to_string().contains("in time"));
-    assert_eq!(p.action("echo", "flip", Some(false)), Ok(Some(false)));
+    assert_eq!(p.action("echo", "flip", Some(false), None), Ok(Some(false)));
     assert!(
         events
             .lock()
@@ -90,7 +91,7 @@ fn installs_runs_answers_and_sends_events() {
     assert_eq!(status(&p, "echo"), Status::Running);
 
     // A crash ends only the plugin; it says so.
-    assert!(p.action("echo", "crash", None).is_err());
+    assert!(p.action("echo", "crash", None, None).is_err());
     std::thread::sleep(Duration::from_millis(300));
     assert!(matches!(status(&p, "echo"), Status::Stopped(_)));
     assert!(

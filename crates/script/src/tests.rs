@@ -90,8 +90,17 @@ impl Host for Fake {
         .map(|(p, a)| (p.to_owned(), a.to_owned()))
         .into()
     }
-    fn plugin_action(&self, p: &str, a: &str, to: Option<bool>) -> Result<Option<bool>, String> {
-        self.push(format!("plugin {p}.{a} {to:?}"));
+    fn plugin_action(
+        &self,
+        p: &str,
+        a: &str,
+        to: Option<bool>,
+        value: Option<f64>,
+    ) -> Result<Option<bool>, String> {
+        match value {
+            Some(v) => self.push(format!("plugin {p}.{a} = {v}")),
+            None => self.push(format!("plugin {p}.{a} {to:?}")),
+        }
         Ok(Some(to.unwrap_or(true)))
     }
 }
@@ -507,8 +516,9 @@ fn remember_keeps_values_between_runs_within_limits() {
 #[test]
 fn plugin_actions_are_tables_but_never_replace_the_api_or_open_os() {
     let (r, log) = go(
-        r#"local on = discord.mute(); discord.deafen(false)
+        r#"local on = discord.mute(); discord.deafen(false); discord.mute(80)
            if on then notify("muted") end
+           if pcall(discord.mute, "loud") then notify("took a string") end
            key.press("E")
            if os ~= nil then notify("os leaked") end"#,
         Fake::default(),
@@ -519,6 +529,7 @@ fn plugin_actions_are_tables_but_never_replace_the_api_or_open_os() {
         [
             "plugin discord.mute None",
             "plugin discord.deafen Some(false)",
+            "plugin discord.mute = 80",
             "notify muted",
             "key E Tap"
         ]

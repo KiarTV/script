@@ -30,5 +30,7 @@ took more than one try to understand.
   are exact integers in `ccoeff_rows` (vision/matcher.rs).
 - Plugin protocol requests flatten the call into `{id, call, …}`: a call field named `id`
   collides with the request id (the plugin never answers). Settings use `setting`. [[0034-plugins-are-signed-helper-programs-from-kiars-store]]
+- Discord RPC puts back voice settings an app changed when that app disconnects: the
+  Discord plugin must keep its connection open, never one connection per press. [[0035-discord-mute-and-deafen-through-a-plugin-on-a-key-or-as-a-st]]
 - Before publishing a plugin: `cargo test -p plugins -- --ignored` checks every package in
   dist/plugins against Kiar's real key (Node's signature ↔ the app's check).

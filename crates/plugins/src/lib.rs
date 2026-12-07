@@ -440,10 +440,17 @@ impl engine::PluginBackend for Plugins {
             .collect()
     }
 
-    fn action(&self, plugin: &str, action: &str, to: Option<bool>) -> Result<Option<bool>, String> {
+    fn action(
+        &self,
+        plugin: &str,
+        action: &str,
+        to: Option<bool>,
+        value: Option<f64>,
+    ) -> Result<Option<bool>, String> {
         let call = Call::Action {
             action: action.into(),
             to,
+            value,
         };
         let v = self
             .call(plugin, call, CALL_TIMEOUT)

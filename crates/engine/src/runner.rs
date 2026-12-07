@@ -52,12 +52,14 @@ pub trait LightingBackend: Send + Sync + 'static {
 pub trait PluginBackend: Send + Sync + 'static {
     /// (plugin id, action id) of every running plugin: scripts get `<plugin>.<action>(on?)`.
     fn actions(&self) -> Vec<(String, String)>;
-    /// `to` none flips a switch action. The new state for switch actions, else `None`.
+    /// `to` none flips a switch action; `value` for actions that take a number. The new
+    /// state for switch actions, else `None`.
     fn action(
         &self,
         plugin: &str,
         action: &str,
         to: Option<bool>,
+        value: Option<f64>,
     ) -> std::result::Result<Option<bool>, String>;
 }
 
@@ -73,6 +75,7 @@ impl PluginBackend for NoPlugins {
         plugin: &str,
         _: &str,
         _: Option<bool>,
+        _: Option<f64>,
     ) -> std::result::Result<Option<bool>, String> {
         Err(format!("the {plugin} plugin isn't installed"))
     }
@@ -416,7 +419,8 @@ fn plugin_worker(inner: &Weak<Inner>, jobs: &mpsc::Receiver<PluginJob>) {
         let Some(inner) = inner.upgrade() else {
             return;
         };
-        match inner.backends.plugins.action(&key.plugin, &key.action, to) {
+        let plugins = &inner.backends.plugins;
+        match plugins.action(&key.plugin, &key.action, to, key.value) {
             Ok(Some(on)) => {
                 let mut set = lock(&inner.plugin_on);
                 if on {
@@ -472,7 +476,7 @@ fn run_light(m: &Macro, bank: u8, default: (u8, u8, u8)) -> Option<(String, (u8,
 
 /// Pulses the key of every running macro and gives back keys no macro runs on any more.
 /// Where macros of two banks share a G-key, the current bank's colour wins. A plugin key
-/// that's on (Discord muted) is steady red, on its own bank only.
+/// that's on (Discord muted) is steady in its colour (red by default), on its own bank only.
 fn refresh_lights(inner: &Inner) {
     let mut lit = lock(&inner.run_lit);
     let ids: Vec<String> = lock(&inner.running).keys().cloned().collect();
@@ -497,8 +501,8 @@ fn refresh_lights(inner: &Inner) {
             .iter()
             .filter_map(|id| macros.get(id))
         {
-            if let Some((key, _, true)) = run_light(&a.m, bank, default) {
-                want.entry(key).or_insert((crate::light::ON_COLOR, false));
+            if let Some((key, rgb, true)) = run_light(&a.m, bank, crate::light::ON_COLOR) {
+                want.entry(key).or_insert((rgb, false));
             }
         }
     }

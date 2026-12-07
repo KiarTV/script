@@ -842,6 +842,7 @@ impl crate::PluginBackend for FakePlugin {
         plugin: &str,
         action: &str,
         to: Option<bool>,
+        _: Option<f64>,
     ) -> std::result::Result<Option<bool>, String> {
         if (plugin, action) != ("discord", "mute") {
             return Err("Discord isn't running".into());
@@ -867,6 +868,7 @@ fn a_plugin_key_calls_its_plugin_without_a_run_and_is_red_while_on() {
         m.plugin_key = Some(crate::model::PluginKey {
             plugin: "discord".into(),
             action: action.into(),
+            value: None,
         });
         m
     };
@@ -906,4 +908,13 @@ fn a_plugin_key_calls_its_plugin_without_a_run_and_is_red_while_on() {
     r.engine.key_event(0x7F, true);
     wait_until("error", || !errors(&r).is_empty());
     assert_eq!(errors(&r), ["None: Discord isn't running"]);
+
+    // A key with its own colour is steady in that colour while on.
+    let mut green = key(HotkeyMode::Toggle, "F17", "mute"); // G5 · M1
+    green.light = Some(crate::model::Light {
+        color: "#00FF00".into(),
+    });
+    r.engine.upsert(green).unwrap();
+    r.engine.key_event(0x80, true);
+    wait_until("green", || lights().iter().any(|l| l == "set G5 0,255,0"));
 }

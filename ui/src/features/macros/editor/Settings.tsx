@@ -640,6 +640,22 @@ function PluginDo(props: {
           />
         </Field>
       )}
+      {offer?.action.value && (
+        <Field label={`Amount (${offer.action.value.min} to ${offer.action.value.max}${offer.action.value.unit})`}>
+          <input
+            type="number"
+            aria-label="Amount"
+            min={offer.action.value.min}
+            max={offer.action.value.max}
+            value={step.value ?? ""}
+            onChange={(e) => {
+              const n = e.target.valueAsNumber;
+              set({ ...step, value: Number.isFinite(n) ? n : null });
+            }}
+            className="box-border min-h-11 w-28 rounded-[6px] border-2 border-off bg-surface px-3 font-mono text-sm text-ink"
+          />
+        </Field>
+      )}
     </>
   );
 }

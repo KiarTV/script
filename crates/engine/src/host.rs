@@ -378,7 +378,11 @@ impl script::Host for MacroHost {
         plugin: &str,
         action: &str,
         to: Option<bool>,
+        value: Option<f64>,
     ) -> Result<Option<bool>, String> {
-        self.inner.backends.plugins.action(plugin, action, to)
+        self.inner
+            .backends
+            .plugins
+            .action(plugin, action, to, value)
     }
 }

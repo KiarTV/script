@@ -30,10 +30,13 @@ pub struct Macro {
     pub plugin_key: Option<PluginKey>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PluginKey {
     pub plugin: String,
     pub action: String,
+    /// For actions that take a number (mic volume 80).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<f64>,
 }
 
 /// A macro as read from a file or a share, including what older versions wrote.
@@ -413,6 +416,9 @@ pub enum Action {
         plugin_action: String,
         #[serde(default)]
         to: Option<bool>,
+        /// For actions that take a number; passed instead of `to`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value: Option<f64>,
     },
 }
 

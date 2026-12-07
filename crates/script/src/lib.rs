@@ -99,12 +99,14 @@ pub trait Host: Send + Sync {
     fn plugin_actions(&self) -> Vec<(String, String)> {
         Vec::new()
     }
-    /// `to` none flips a switch. The new state for switch actions, else `None`.
+    /// `to` none flips a switch; `value` for actions that take a number. The new state for
+    /// switch actions, else `None`.
     fn plugin_action(
         &self,
         plugin: &str,
         _action: &str,
         _to: Option<bool>,
+        _value: Option<f64>,
     ) -> Result<Option<bool>, String> {
         Err(format!("the {plugin} plugin isn't installed"))
     }
@@ -650,7 +652,8 @@ fn register_api(lua: &Lua, g: &Table, host: Arc<dyn Host>, opts: Options) -> mlu
     plugin_api(lua, g, host)
 }
 
-/// `discord.mute(on?)` for each installed plugin's actions; the plugin answers the new state.
+/// `discord.mute(on?)` / `discord.mic_volume(80)` for each installed plugin's actions; the
+/// plugin answers the new state.
 fn plugin_api(lua: &Lua, g: &Table, host: Arc<dyn Host>) -> mlua::Result<()> {
     let mut ours: Vec<String> = Vec::new();
     for (plugin, action) in host.plugin_actions() {
@@ -670,8 +673,19 @@ fn plugin_api(lua: &Lua, g: &Table, host: Arc<dyn Host>) -> mlua::Result<()> {
         let h = host.clone();
         table.set(
             action.clone(),
-            lua.create_function(move |_, to: Option<bool>| {
-                h.plugin_action(&plugin, &action, to).map_err(host_err)
+            lua.create_function(move |_, arg: Value| {
+                let (to, value) = match arg {
+                    Value::Nil => (None, None),
+                    Value::Boolean(b) => (Some(b), None),
+                    Value::Integer(i) => (None, Some(i as f64)),
+                    Value::Number(n) => (None, Some(n)),
+                    _ => {
+                        let e = format!("{plugin}.{action} takes true, false or a number");
+                        return Err(mlua::Error::runtime(e));
+                    }
+                };
+                h.plugin_action(&plugin, &action, to, value)
+                    .map_err(host_err)
             })?,
         )?;
     }

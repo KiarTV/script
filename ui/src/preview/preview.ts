@@ -129,8 +129,22 @@ let plugins: { id: string; manifest: object | null; status: { kind: string; why?
   {
     id: "discord",
     manifest: manifest("discord", "Discord", {
-      description: "Mute and deafen yourself in Discord from a key or a macro.",
-      actions: [{ id: "mute", label: "Discord: mute", switch: true }, { id: "deafen", label: "Discord: deafen", switch: true }],
+      description: "Your voice in Discord on a key or in a macro.",
+      // A copy of plugins/discord/plugin.json's actions.
+      actions: [
+        {"id": "mute", "label": "Mute", "switch": true, "group": "Your voice", "hint": "Your mic goes silent."},
+        {"id": "talk", "label": "Push to talk", "switch": true, "group": "Your voice", "hint": "You're heard only while it's on. Best on Hold."},
+        {"id": "deafen", "label": "Deafen", "switch": true, "group": "Your voice", "hint": "You hear no one, and no one hears you."},
+        {"id": "mic_volume", "label": "Set mic volume", "group": "Volume", "hint": "Your mic at one level.", "value": {"min": 0, "max": 100, "unit": "%"}},
+        {"id": "mic_volume_by", "label": "Mic volume up or down", "group": "Volume", "hint": "Each press changes it a bit.", "value": {"min": -100, "max": 100, "unit": "%"}},
+        {"id": "sound_volume", "label": "Set sound volume", "group": "Volume", "hint": "Everyone else at one level.", "value": {"min": 0, "max": 200, "unit": "%"}},
+        {"id": "sound_volume_by", "label": "Sound volume up or down", "group": "Volume", "hint": "Each press changes it a bit.", "value": {"min": -200, "max": 200, "unit": "%"}},
+        {"id": "noise_suppression", "label": "Noise suppression", "switch": true, "group": "Mic clean-up", "hint": "Filters out keyboard and fan noise."},
+        {"id": "echo_cancellation", "label": "Echo cancellation", "switch": true, "group": "Mic clean-up", "hint": "Stops your speakers coming back through the mic."},
+        {"id": "auto_gain", "label": "Automatic gain", "switch": true, "group": "Mic clean-up", "hint": "Evens out loud and quiet speech."},
+        {"id": "ptt_mode", "label": "Push-to-talk mode", "switch": true, "group": "Mic clean-up", "hint": "Switches Discord between push to talk and voice activity."},
+        {"id": "leave", "label": "Leave the call", "group": "Call", "hint": "Hangs up the voice channel you're in."},
+      ],
       settings: [{ id: "connect", label: "Connect" }],
     }),
     status: { kind: "running" },
@@ -180,6 +194,8 @@ mockIPC(
       }
       case "plugin_setting":
         return ["Connected to Discord as kiar.", 0];
+      case "plugin_action":
+        return a.value == null ? true : null;
       case "plugin_remove":
         plugins = plugins.filter((x) => x.id !== a.id);
         return null;

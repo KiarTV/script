@@ -27,8 +27,33 @@ real Discord connection, not a pressed shortcut. Plugins came first
 - Discord limits an unapproved app to its owner and 50 testers: Kiar adds friends as App
   Testers in the Developer Portal.
 
+## Update 2026-12-08: one Discord page per key, more than mute
+
+- Right-click a key → one entry per plugin with actions ("Discord…") → the plugin's key
+  page (`ui/src/features/plugins/KeyPage.tsx`): the key drawn large and lit in its colour
+  when "Try it now" turns it on, then what it does, how the key works (press to switch /
+  hold, or an amount), its light colour (`light` on the macro; red by default) and Connect.
+  Clicking a plugin key on the board opens the same page.
+- The page is built from the manifest: actions now carry `group`, `hint` and `value`
+  (`{min, max, unit}`), so another plugin gets the same page without new UI.
+- Discord actions: mute, push to talk (on = unmuted, best on Hold), deafen, set mic / sound
+  volume, mic / sound volume up or down, noise suppression, echo cancellation, automatic
+  gain, push-to-talk mode, leave the call.
+- Actions that take a number get `value` all the way through: protocol (`Call::Action`),
+  `PluginBackend::action`, `PluginKey.value`, the Do step and scripts
+  (`discord.mic_volume(80)`; a boolean is still `to`).
+- **The plugin keeps its Discord connection open.** Discord's RPC docs: voice settings an
+  app changed go back to what they were when that app disconnects. One short connection per
+  press (the first version) would have undone every mute at once. If a call fails, the
+  plugin reconnects once and retries.
+
 ## Consequences
 
 - Muting in Discord itself, or from a script, isn't seen: the red light can be stale until
   the next key press (each press reads Discord's state first, so it corrects itself).
 - The app's `CLIENT_ID` is Kiar's Discord Application ID, compiled into the signed plugin.
+- While the plugin runs it holds Discord's voice-settings lock: another app (a Stream Deck
+  plugin) can't change them at the same time. When Macro tool closes, Discord puts back what
+  the plugin changed.
+- Not done: joining a channel (needs a channel picker), switching mic or headset device,
+  one person's volume.
