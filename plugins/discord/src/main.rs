@@ -131,14 +131,15 @@ fn login<S: Pipe>(rpc: &mut Rpc<S>, ask: bool) -> Result<Value, String> {
     rpc.command("AUTHENTICATE", json!({ "access_token": t.access_token }))
 }
 
-/// Flips (`to` none) or sets Discord's `mute` / `deaf`; answers what it is now.
+/// Flips (`to` none) or sets Discord's `mute` / `deaf`; answers what it will be (sent
+/// without waiting, see rpc.rs).
 fn switch<S: Pipe>(rpc: &mut Rpc<S>, field: &str, to: Option<bool>) -> Result<bool, String> {
     let want = match to {
         Some(t) => t, // a hold says what it wants: nothing to look up
         None => !rpc.voice()?[field].as_bool().unwrap_or(false),
     };
-    let set = rpc.command("SET_VOICE_SETTINGS", json!({ field: want }))?;
-    Ok(set[field].as_bool().unwrap_or(want))
+    rpc.set(json!({ field: want }))?;
+    Ok(want)
 }
 
 /// Sets a volume (`by` false) or changes it by `value`, within 0–`max`.
@@ -156,7 +157,7 @@ fn volume<S: Pipe>(
         0.0
     };
     let v = (from + value).clamp(0.0, max);
-    rpc.command("SET_VOICE_SETTINGS", json!({ side: { "volume": v } }))?;
+    rpc.set(json!({ side: { "volume": v } }))?;
     Ok(None)
 }
 
@@ -182,12 +183,8 @@ fn act<S: Pipe>(
             } else {
                 "VOICE_ACTIVITY"
             };
-            let set = rpc.command("SET_VOICE_SETTINGS", json!({ "mode": { "type": kind } }))?;
-            Ok(Some(
-                set["mode"]["type"]
-                    .as_str()
-                    .map_or(want, |t| t == "PUSH_TO_TALK"),
-            ))
+            rpc.set(json!({ "mode": { "type": kind } }))?;
+            Ok(Some(want))
         }
         "mic_volume" => volume(rpc, "input", 100.0, value, false),
         "mic_volume_by" => volume(rpc, "input", 100.0, value, true),

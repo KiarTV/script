@@ -3,8 +3,12 @@
 //!
 //! Every read has a deadline (Discord can be slow or stuck), and the voice settings are
 //! kept from Discord's own updates (`VOICE_SETTINGS_UPDATE`, every reply), so a key press
-//! needs one message, not a question first: Discord takes 1–600 ms to answer a
-//! GET_VOICE_SETTINGS (it lists every audio device each time).
+//! needs one message, not a question first.
+//!
+//! Changes are sent without waiting for Discord's answer, as Elgato's Stream Deck plugin
+//! does (`callAndForget("SET_VOICE_SETTINGS", …)`): Discord takes 17–450 ms to answer one
+//! (Kiar's log), and nothing waits on that. Its answer is read at the next press: a refusal
+//! drops what we guessed, and while changes are on their way, older news is ignored.
 use serde_json::{Value, json};
 use std::{
     io::{Read, Write},
@@ -50,6 +54,9 @@ pub struct Rpc<S> {
     stream: S,
     /// Discord's voice settings as last heard (Null until asked once).
     voice: Value,
+    /// Changes sent that Discord hasn't answered yet, and when the last one went.
+    pending: usize,
+    sent: Instant,
 }
 
 impl<S: Pipe> Rpc<S> {
@@ -58,6 +65,8 @@ impl<S: Pipe> Rpc<S> {
         let mut rpc = Rpc {
             stream,
             voice: Value::Null,
+            pending: 0,
+            sent: Instant::now(),
         };
         rpc.write(HANDSHAKE, &json!({ "v": 1, "client_id": client_id }))?;
         let ready = rpc.read(Instant::now() + HELLO)?;
@@ -103,6 +112,28 @@ impl<S: Pipe> Rpc<S> {
         Ok(self.voice.clone())
     }
 
+    /// Sends a change to the voice settings and returns at once (see the top of this file).
+    pub fn set(&mut self, args: Value) -> Result<(), String> {
+        self.drain()?;
+        let nonce = uuid::Uuid::new_v4().to_string();
+        self.write(
+            FRAME,
+            &json!({ "cmd": "SET_VOICE_SETTINGS", "args": args, "nonce": nonce }),
+        )?;
+        if self.voice.is_object() {
+            merge(&mut self.voice, &args); // what Discord will say, so the next press flips it back
+        }
+        self.pending += 1;
+        self.sent = Instant::now();
+        Ok(())
+    }
+
+    /// Our changes are on their way: whatever Discord says meanwhile is older than them.
+    /// (After 2 s an unanswered one counts as lost.)
+    fn in_flight(&self) -> bool {
+        self.pending > 0 && self.sent.elapsed() < ANSWER
+    }
+
     #[cfg(test)]
     pub fn stream_mut(&mut self) -> &mut S {
         &mut self.stream
@@ -139,24 +170,28 @@ impl<S: Pipe> Rpc<S> {
 
     /// Keeps voice settings from an update or a reply that carries them.
     fn note(&mut self, frame: &Value) {
-        let voice = frame["evt"] == "VOICE_SETTINGS_UPDATE"
-            || (frame["evt"].is_null()
-                && matches!(
-                    frame["cmd"].as_str(),
-                    Some("GET_VOICE_SETTINGS" | "SET_VOICE_SETTINGS")
-                ));
-        if let (true, Some(data)) = (voice, frame["data"].as_object()) {
-            if !self.voice.is_object() {
-                // Only a full GET starts the cache: a partial update would hide what it lacks.
-                if frame["cmd"] != "GET_VOICE_SETTINGS" {
-                    return;
-                }
-                self.voice = json!({});
-            }
-            for (k, v) in data {
-                self.voice[k] = v.clone();
+        let error = frame["evt"] == "ERROR";
+        let get = frame["cmd"] == "GET_VOICE_SETTINGS" && !error;
+        if frame["cmd"] == "SET_VOICE_SETTINGS" && frame["nonce"].is_string() {
+            self.pending = self.pending.saturating_sub(1);
+            if error {
+                eprintln!("discord: Discord refused a change: {}", message(frame));
+                self.voice = Value::Null; // what we guessed didn't happen: ask again
+                return;
             }
         }
+        let voice = get
+            || (!error && frame["cmd"] == "SET_VOICE_SETTINGS")
+            || frame["evt"] == "VOICE_SETTINGS_UPDATE";
+        // A GET was sent after our changes, so it's never older than them.
+        if !voice || (!get && self.in_flight()) {
+            return;
+        }
+        // Only a full GET starts the cache: a partial update would hide what it lacks.
+        if !self.voice.is_object() && !get {
+            return;
+        }
+        merge(&mut self.voice, &frame["data"]);
     }
 
     fn write(&mut self, op: u32, body: &Value) -> Result<(), String> {
@@ -202,6 +237,18 @@ pub const SLOW: &str = "Discord didn't answer";
 
 fn lost(e: std::io::Error) -> String {
     format!("{LOST}: {e}")
+}
+
+/// `src` over `dst`, object by object (`{input: {volume}}` keeps the input device).
+fn merge(dst: &mut Value, src: &Value) {
+    match (dst, src) {
+        (Value::Object(d), Value::Object(s)) => {
+            for (k, v) in s {
+                merge(d.entry(k.clone()).or_insert(Value::Null), v);
+            }
+        }
+        (d, s) => *d = s.clone(),
+    }
 }
 
 fn message(v: &Value) -> String {
@@ -329,6 +376,35 @@ pub mod tests {
             "Not authenticated"
         );
         assert_eq!(rpc.stream.inbox[0], json!({ "v": 1, "client_id": "123" }));
+    }
+
+    #[test]
+    fn changes_go_out_at_once_and_older_news_never_undoes_them() {
+        let fake = FakeDiscord::new(|m| match m["cmd"].as_str() {
+            None => json!({ "evt": "READY" }),
+            Some("GET_VOICE_SETTINGS") => json!({ "data": { "mute": false, "deaf": false } }),
+            Some("SET_VOICE_SETTINGS") if m["args"]["deaf"] == true => {
+                json!({ "evt": "ERROR", "data": { "message": "locked by another app" } })
+            }
+            _ => json!({ "data": m["args"] }),
+        });
+        let mut rpc = Rpc::open(fake, "1").unwrap();
+        rpc.voice().unwrap();
+        rpc.set(json!({ "mute": true })).unwrap();
+        assert_eq!(rpc.voice["mute"], true, "guessed before Discord answers");
+        // News from before our change arrives while it's on its way: ignored.
+        rpc.note(&json!({ "evt": "VOICE_SETTINGS_UPDATE", "data": { "mute": false } }));
+        assert_eq!(rpc.voice().unwrap()["mute"], true);
+        assert_eq!(rpc.pending, 0, "its answer was read");
+        // Discord refuses: the guess goes, and the next look asks again.
+        rpc.set(json!({ "deaf": true })).unwrap();
+        assert_eq!(rpc.voice().unwrap()["deaf"], false);
+        let gets = rpc
+            .stream
+            .inbox
+            .iter()
+            .filter(|m| m["cmd"] == "GET_VOICE_SETTINGS");
+        assert_eq!(gets.count(), 2);
     }
 
     #[test]

@@ -61,10 +61,24 @@ real Discord connection, not a pressed shortcut. Plugins came first
 - Every read has a deadline (2 s for commands, 55 s for the "Allow?" window, 30 s for
   hello) via `PeekNamedPipe`, so a stuck Discord can't hang the plugin.
 
+## Update 2026-12-08: changes go out without waiting, as Elgato's plugin does
+
+- The second log: hello 18 ms, login 197 ms, the app side 0 ms, but each SET took Discord
+  17–446 ms to answer, and the press waited for it. Discord's own time, not ours.
+- How others do it: Elgato's Stream Deck Discord plugin (Fred Emmott's, `DiscordClient.cpp`)
+  keeps one connection, follows `VOICE_SETTINGS_UPDATE`, and sends `SET_VOICE_SETTINGS`
+  with `callAndForget`: it never waits for the answer. The key's state comes from what it
+  sent and the updates.
+- Ours now does the same (`Rpc::set`): the press returns as soon as the change is written,
+  the light shows what was asked. Discord's answer is read at the next press. A refusal
+  ("locked by another app") drops the guess, so the next press asks Discord again. While
+  changes are unanswered, older updates are ignored, so quick presses can't flip twice.
+- How fast Discord itself mutes is still up to Discord; only the waiting is gone.
+
 ## Consequences
 
-- Muting in Discord itself, or from a script, isn't seen: the red light can be stale until
-  the next key press (each press reads Discord's state first, so it corrects itself).
+- Muting in Discord itself reaches the plugin as an update, but only at the next press: the
+  red light can be stale until then (the press itself still flips the right way).
 - The app's `CLIENT_ID` is Kiar's Discord Application ID, compiled into the signed plugin.
 - While the plugin runs it holds Discord's voice-settings lock: another app (a Stream Deck
   plugin) can't change them at the same time. When Macro tool closes, Discord puts back what

@@ -39,7 +39,8 @@ instead of appending history (history goes in `sessions/`).
   Plugin dev loop: `pnpm plugin dev <id>` + `pnpm tauri dev`, rebuild on save, unsigned in
   the debug app only [[0036-plugin-dev-builds-run-unsigned-in-the-debug-app-and-restart-]].
   Discord link rebuilt from Kiar's timings (one kept connection Connect reuses, no GET per
-  press, VOICE_SETTINGS_UPDATE followed, read deadlines). Kiar retests with
+  press, VOICE_SETTINGS_UPDATE followed, read deadlines), then changes sent without waiting
+  for Discord's answer (as Elgato's Stream Deck plugin). Kiar retests with
   `pnpm plugin dev discord`; the log has per-press timings. Then repack + publish.
   Key menu: what's on the key, Clear, New macro on this key, Paste, Discord….
   Next: 5 Wooting.

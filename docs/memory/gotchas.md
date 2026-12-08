@@ -33,7 +33,8 @@ took more than one try to understand.
 - Discord RPC puts back voice settings an app changed when that app disconnects: the
   Discord plugin must keep its connection open, never one connection per press. Never open
   a second one either (Discord took 24 s to greet it), and don't ask GET_VOICE_SETTINGS per
-  press (1–635 ms: it lists audio devices); follow VOICE_SETTINGS_UPDATE instead. [[0035-discord-mute-and-deafen-through-a-plugin-on-a-key-or-as-a-st]]
+  press (1–635 ms: it lists audio devices); follow VOICE_SETTINGS_UPDATE instead. Don't
+  wait for a SET's answer either (17–446 ms): send and go, as Elgato's plugin does. [[0035-discord-mute-and-deafen-through-a-plugin-on-a-key-or-as-a-st]]
 - Working on a plugin: `pnpm plugin dev <id>` with `pnpm tauri dev`, never pack/install by
   hand. A dev build needs its own Connect (its folder is target/dev-plugins/<id>). [[0036-plugin-dev-builds-run-unsigned-in-the-debug-app-and-restart-]]
 - Before publishing a plugin: `cargo test -p plugins -- --ignored` checks every package in
