@@ -173,7 +173,14 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         plugins: plugins.clone(),
     });
     // After AppState exists: their first events (the G-key bank) need it.
-    std::thread::spawn(move || plugins.start_all());
+    std::thread::spawn(move || {
+        plugins.start_all();
+        // `pnpm plugin dev <id>` builds land here and run unsigned: never in a release app.
+        #[cfg(debug_assertions)]
+        plugins.watch_dev(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/dev-plugins"),
+        );
+    });
     build_tray(app)?;
     Ok(())
 }

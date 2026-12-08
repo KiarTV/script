@@ -96,6 +96,7 @@ function PluginCard({ p, onChange }: { p: PluginInfo; onChange: () => Promise<vo
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <h2 className={sectionTitle}>
             {m?.name ?? p.id} {m && <span className="font-ui text-sm font-semibold text-muted">{m.version}</span>}
+            {p.dev && <span className="ml-2 rounded-[4px] bg-highlight px-1.5 py-0.5 align-[2px] font-ui text-xs font-semibold text-ink stay-light">Dev build</span>}
           </h2>
           {m?.description && <p className="m-0 text-sm leading-snug text-muted">{m.description}</p>}
           {(p.status.kind === "stopped" || p.status.kind === "refused") && (

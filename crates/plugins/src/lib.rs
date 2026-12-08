@@ -61,6 +61,8 @@ pub struct Info {
     /// `None` when it was refused before its manifest could be trusted.
     pub manifest: Option<Manifest>,
     pub status: Status,
+    /// A dev build from this repo (`pnpm plugin dev`), unsigned, debug app only (ADR 0036).
+    pub dev: bool,
 }
 
 struct Proc {
@@ -75,6 +77,7 @@ struct Entry {
     manifest: Option<Manifest>,
     status: Status,
     proc: Option<Proc>,
+    dev: bool,
 }
 
 struct Shared {
@@ -130,8 +133,39 @@ impl Plugins {
                 id: id.clone(),
                 manifest: e.manifest.clone(),
                 status: e.status.clone(),
+                dev: e.dev,
             })
             .collect()
+    }
+
+    /// Dev builds (ADR 0036): runs `<dir>/<id>/` (what `pnpm plugin dev` writes: the newest
+    /// `*.exe` and `manifest.json`) **unsigned**, in place of the installed plugin, and
+    /// restarts it whenever a new build lands. Gone (no manifest) → the installed one again.
+    /// Only the debug app calls this: a release app never runs an unsigned plugin.
+    pub fn watch_dev(&self, dir: PathBuf) {
+        let host = self.clone();
+        std::thread::spawn(move || {
+            let mut seen: HashMap<String, std::time::SystemTime> = HashMap::new();
+            loop {
+                let now = dev_builds(&dir);
+                for (id, stamp) in &now {
+                    if seen.get(id) != Some(stamp) {
+                        host.load_dev(id, &dir.join(id));
+                    }
+                }
+                for id in seen.keys().filter(|id| !now.contains_key(*id)) {
+                    tracing::info!("plugin {id}: dev build gone, back to the installed one");
+                    host.stop(id);
+                    lock(&host.0.entries).remove(id);
+                    if host.0.dir.join(id).is_dir() {
+                        host.load(id);
+                    }
+                    (host.0.on_event)(id, "stopped", Value::Null);
+                }
+                seen = now;
+                std::thread::sleep(Duration::from_millis(500));
+            }
+        });
     }
 
     /// Checks the package, replaces any older version and starts it (unless turned off).
@@ -282,8 +316,37 @@ impl Plugins {
         Ok(rx)
     }
 
+    fn load_dev(&self, id: &str, folder: &Path) {
+        self.stop(id);
+        let manifest = std::fs::read(folder.join("manifest.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Manifest>(&b).ok())
+            .filter(|m| m.id == id);
+        let (status, proc) = match (&manifest, newest_exe(folder)) {
+            (Some(_), Some(exe)) => match self.spawn(id, &exe) {
+                Ok(p) => (Status::Running, Some(p)),
+                Err(e) => (Status::Stopped(format!("couldn't start: {e}")), None),
+            },
+            _ => (Status::Stopped("the dev build is incomplete".into()), None),
+        };
+        tracing::info!("plugin {id}: dev build {status:?}");
+        lock(&self.0.entries).insert(
+            id.to_owned(),
+            Entry {
+                manifest,
+                status,
+                proc,
+                dev: true,
+            },
+        );
+        (self.0.on_event)(id, "started", Value::Null);
+    }
+
     /// Reads the plugin's files, checks them and starts it unless it's turned off.
     fn load(&self, id: &str) {
+        if lock(&self.0.entries).get(id).is_some_and(|e| e.dev) {
+            return; // a dev build stands in for it until it's gone
+        }
         self.stop(id);
         let dir = self.0.dir.join(id);
         let read = |name: &str| std::fs::read(dir.join(name));
@@ -324,6 +387,7 @@ impl Plugins {
                 manifest,
                 status,
                 proc,
+                dev: false,
             },
         );
     }
@@ -358,8 +422,9 @@ impl Plugins {
         std::thread::spawn(move || read_out(&shared, &pid, stdout, &pend, &quit));
         let pid = id.to_owned();
         std::thread::spawn(move || {
+            // The plugin's own log lines carry their level already.
             for line in BufReader::new(stderr).lines().map_while(Result::ok) {
-                tracing::warn!(plugin = %pid, "{line}");
+                tracing::info!(plugin = %pid, "{line}");
             }
         });
         Ok(Proc {
@@ -392,6 +457,36 @@ impl Plugins {
         let _ = p.child.kill();
         let _ = p.child.wait();
     }
+}
+
+/// Dev builds in `dir`: id → when its manifest was last written (it's written last).
+fn dev_builds(dir: &Path) -> HashMap<String, std::time::SystemTime> {
+    let Ok(dirs) = std::fs::read_dir(dir) else {
+        return HashMap::new();
+    };
+    dirs.flatten()
+        .filter_map(|d| {
+            let id = d.file_name().to_string_lossy().into_owned();
+            let stamp = d
+                .path()
+                .join("manifest.json")
+                .metadata()
+                .ok()?
+                .modified()
+                .ok()?;
+            valid_id(&id).then_some((id, stamp))
+        })
+        .collect()
+}
+
+/// Each build is a new file: Windows can't overwrite an exe that's running.
+fn newest_exe(folder: &Path) -> Option<PathBuf> {
+    std::fs::read_dir(folder)
+        .ok()?
+        .flatten()
+        .map(|d| d.path())
+        .filter(|p| p.extension().is_some_and(|e| e == "exe"))
+        .max_by_key(|p| p.metadata().and_then(|m| m.modified()).ok())
 }
 
 /// One plugin's stdout: answers go to whoever waits for them, events to `on_event`.

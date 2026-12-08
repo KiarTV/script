@@ -7,6 +7,11 @@
 //                                       the repo; prints the public half for verify.rs
 //   node scripts/plugin.mjs pack <id>   build plugins/<id>, sign it, write
 //                                       dist/plugins/<id>/{plugin.exe,manifest.json,manifest.sig}
+//   node scripts/plugin.mjs dev [id…]   (pnpm plugin dev discord) build plugins/<id> (all
+//                                       without ids) and rebuild on every save; the app from
+//                                       `pnpm tauri dev` runs each build unsigned in place of
+//                                       the installed plugin and restarts it (ADR 0036).
+//                                       Ctrl+C: the app goes back to the installed one.
 //
 // No dependencies; plain Node (node:crypto does Ed25519).
 
@@ -55,7 +60,68 @@ function pack(id) {
   console.log(`${meta.name} ${meta.version} signed: ${out}`);
 }
 
-const [cmd, arg] = process.argv.slice(2);
+const DEV = path.join(ROOT, "target", "dev-plugins");
+
+/** One debug build into target/dev-plugins/<id>/: a new exe each time (Windows can't
+ * overwrite the one running), then the manifest, which tells the app to restart it. */
+function devBuild(id) {
+  const meta = JSON.parse(fs.readFileSync(path.join(ROOT, "plugins", id, "plugin.json"), "utf8"));
+  const bin = `plugin-${id}`;
+  try {
+    execFileSync("cargo", ["build", "-p", bin], { cwd: ROOT, stdio: "inherit" });
+  } catch {
+    console.error(`✗ ${id}: the build failed; the app keeps the last good one`);
+    return;
+  }
+  const exe = fs.readFileSync(path.join(ROOT, "target", "debug", `${bin}.exe`));
+  const out = path.join(DEV, id);
+  fs.mkdirSync(out, { recursive: true });
+  const name = `plugin-${Date.now()}.exe`;
+  fs.writeFileSync(path.join(out, name), exe);
+  const sha256 = crypto.createHash("sha256").update(exe).digest("hex");
+  fs.writeFileSync(path.join(out, "manifest.json"), JSON.stringify({ ...meta, sha256 }, null, 2));
+  for (const f of fs.readdirSync(out).filter((f) => f.endsWith(".exe") && f !== name)) {
+    try {
+      fs.unlinkSync(path.join(out, f));
+    } catch {
+      // still running until the app restarts it: gone after the next build
+    }
+  }
+  console.log(`✓ ${meta.name} built: the app restarts it (needs pnpm tauri dev running)`);
+}
+
+function dev(ids) {
+  const all = fs.readdirSync(path.join(ROOT, "plugins")).filter((d) => fs.existsSync(path.join(ROOT, "plugins", d, "plugin.json")));
+  const picked = ids.length ? ids : all;
+  for (const id of picked) if (!all.includes(id)) die(`no plugins/${id}/plugin.json (have: ${all.join(", ")})`);
+  for (const id of picked) devBuild(id);
+
+  // Rebuild on save: a plugin's own folder rebuilds it, the SDK rebuilds them all.
+  const due = new Set();
+  let timer = null;
+  const later = (ids) => {
+    for (const id of ids) due.add(id);
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      const now = [...due];
+      due.clear();
+      for (const id of now) devBuild(id);
+    }, 300);
+  };
+  for (const id of picked) fs.watch(path.join(ROOT, "plugins", id), { recursive: true }, () => later([id]));
+  fs.watch(path.join(ROOT, "crates", "plugin-sdk", "src"), { recursive: true }, () => later(picked));
+
+  // Ctrl+C: no manifest = no dev build, so the app runs the installed plugin again.
+  process.on("SIGINT", () => {
+    for (const id of picked) fs.rmSync(path.join(DEV, id, "manifest.json"), { force: true });
+    console.log("Dev builds off: the app is back on the installed plugins.");
+    process.exit(0);
+  });
+  console.log(`Watching ${picked.map((id) => `plugins/${id}`).join(", ")}. Ctrl+C to stop.`);
+}
+
+const [cmd, ...args] = process.argv.slice(2);
 if (cmd === "keygen") keygen();
-else if (cmd === "pack") pack(arg);
-else die("usage: node scripts/plugin.mjs keygen | pack <id>");
+else if (cmd === "pack") pack(args[0]);
+else if (cmd === "dev") dev(args);
+else die("usage: node scripts/plugin.mjs keygen | pack <id> | dev [id…]");

@@ -32,6 +32,8 @@ decisions: **PLAN.md** (read it first, every session).
 - `pnpm check`: fmt + clippy (-D warnings) + cargo test + eslint + tsc + vitest.
   **Must pass before every commit.**
 - `cargo test -p vision`: vision tests against `fixtures/`
+- `pnpm plugin dev [id…]`: next to `pnpm tauri dev`, rebuilds `plugins/<id>` on save and
+  the app restarts it, unsigned (ADR 0036). `pnpm plugin pack <id>` to ship.
 
 ## Architecture rules
 - `crates/engine` has no Tauri dependency. Windows code sits behind traits

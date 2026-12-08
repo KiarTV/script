@@ -33,7 +33,8 @@ export type Status =
   | { kind: "off" }
   | { kind: "stopped"; why: string }
   | { kind: "refused"; why: string };
-export type PluginInfo = { id: string; manifest: Manifest | null; status: Status };
+/** `dev`: a build from this repo (`pnpm plugin dev`), unsigned, only in the debug app (ADR 0036). */
+export type PluginInfo = { id: string; manifest: Manifest | null; status: Status; dev?: boolean };
 /** A plugin in Kiar's store: its latest version, signed manifest and signature (base64). */
 export type StorePlugin = Database["public"]["Tables"]["plugins"]["Row"];
 

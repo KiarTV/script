@@ -32,5 +32,7 @@ took more than one try to understand.
   collides with the request id (the plugin never answers). Settings use `setting`. [[0034-plugins-are-signed-helper-programs-from-kiars-store]]
 - Discord RPC puts back voice settings an app changed when that app disconnects: the
   Discord plugin must keep its connection open, never one connection per press. [[0035-discord-mute-and-deafen-through-a-plugin-on-a-key-or-as-a-st]]
+- Working on a plugin: `pnpm plugin dev <id>` with `pnpm tauri dev`, never pack/install by
+  hand. A dev build needs its own Connect (its folder is target/dev-plugins/<id>). [[0036-plugin-dev-builds-run-unsigned-in-the-debug-app-and-restart-]]
 - Before publishing a plugin: `cargo test -p plugins -- --ignored` checks every package in
   dist/plugins against Kiar's real key (Node's signature ↔ the app's check).

@@ -36,6 +36,8 @@ instead of appending history (history goes in `sessions/`).
   mic clean-up, leave; press/hold; light colour; Try it + Connect. Do step "Use a plugin").
   Discord 1.1.0 packed to dist/plugins/discord (keeps its connection open: Discord undoes
   settings on disconnect); next Kiar publishes it from Admin and tests Connect + a key.
+  Plugin dev loop: `pnpm plugin dev <id>` + `pnpm tauri dev`, rebuild on save, unsigned in
+  the debug app only [[0036-plugin-dev-builds-run-unsigned-in-the-debug-app-and-restart-]].
   Next: 5 Wooting.
 - Kiar's signing key: `%USERPROFILE%\.macro-tool\plugin-key.pem` (public half in
   `crates/plugins/src/verify.rs`). Must be backed up; never in the repo.

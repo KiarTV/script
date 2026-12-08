@@ -6,6 +6,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "tauri": "tauri",
+    "plugin": "node scripts/plugin.mjs",
     "lint": "eslint .",
     "test": "vitest run",
     "check": "cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace && eslint . && tsc --noEmit && vitest run"

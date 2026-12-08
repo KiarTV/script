@@ -153,6 +153,53 @@ fn never_goes_back_to_an_older_signed_version() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+#[test]
+fn a_dev_build_stands_in_for_the_installed_plugin_and_restarts_on_each_build() {
+    let (p, dir, _) = host("dev");
+    let exe = exe();
+    let (m, sig) = package(&exe, "echo");
+    p.install(&m, &sig, &exe).unwrap();
+    let dev = dir.join("dev");
+    let build = |n: u32| {
+        // What `pnpm plugin dev` writes: a new exe per build, then the manifest, unsigned.
+        let folder = dev.join("echo");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join(format!("plugin-{n}.exe")), &exe).unwrap();
+        let manifest = json!({ "id": "echo", "name": "Echo", "version": format!("0.0.{n}"),
+            "sha256": "", "actions": [{ "id": "flip", "label": "Flip", "switch": true }] });
+        std::fs::write(folder.join("manifest.json"), manifest.to_string()).unwrap();
+    };
+    let info = |p: &Plugins| p.list().into_iter().find(|i| i.id == "echo").unwrap();
+    let wait = |what: &str, f: &dyn Fn() -> bool| {
+        for _ in 0..60 {
+            if f() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        panic!("never: {what}");
+    };
+    build(1);
+    p.watch_dev(dev.clone());
+    wait("dev build runs", &|| {
+        info(&p).dev && info(&p).status == Status::Running
+    });
+    assert_eq!(p.action("echo", "flip", None, None), Ok(Some(true)));
+    std::thread::sleep(Duration::from_millis(1100)); // a newer file time
+    build(2);
+    wait("rebuilt", &|| {
+        info(&p).manifest.is_some_and(|m| m.version == "0.0.2")
+    });
+    // A new process: its switch starts off again.
+    assert_eq!(p.action("echo", "flip", None, None), Ok(Some(true)));
+    std::fs::remove_file(dev.join("echo/manifest.json")).unwrap();
+    wait("back to the installed one", &|| !info(&p).dev);
+    assert_eq!(info(&p).manifest.unwrap().version, "1.0.0");
+    assert_eq!(info(&p).status, Status::Running);
+    p.stop_all();
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// Before publishing: every package in dist/plugins (from `scripts/plugin.mjs pack`) passes
 /// the app's own check with Kiar's real key. `cargo test -p plugins -- --ignored`
 #[test]
