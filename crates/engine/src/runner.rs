@@ -298,7 +298,12 @@ impl Engine {
                         Op::Stop => Some(false),
                         _ => None,
                     };
-                    let job = (armed.m.id.clone(), key.clone(), to);
+                    let job = (
+                        armed.m.id.clone(),
+                        key.clone(),
+                        to,
+                        std::time::Instant::now(),
+                    );
                     let _ = self.inner.plugin_jobs.send(job);
                 } else {
                     todo.push((armed.m.id.clone(), op));
@@ -409,18 +414,29 @@ enum Op {
     Stop,
 }
 
-/// A plugin-key macro's id, what it calls, and `to` (none = flip).
-type PluginJob = (String, PluginKey, Option<bool>);
+/// A plugin-key macro's id, what it calls, `to` (none = flip), and when the key went.
+type PluginJob = (String, PluginKey, Option<bool>, std::time::Instant);
 /// A lit key's colour and whether it pulses.
 type Lit = ((u8, u8, u8), bool);
 
 fn plugin_worker(inner: &Weak<Inner>, jobs: &mpsc::Receiver<PluginJob>) {
-    for (id, key, to) in jobs {
+    for (id, key, to, pressed) in jobs {
         let Some(inner) = inner.upgrade() else {
             return;
         };
         let plugins = &inner.backends.plugins;
-        match plugins.action(&key.plugin, &key.action, to, key.value) {
+        let start = std::time::Instant::now();
+        let result = plugins.action(&key.plugin, &key.action, to, key.value);
+        // How long a press takes, for slow-key reports: waiting behind earlier presses, then the call.
+        tracing::info!(
+            plugin = %key.plugin,
+            action = %key.action,
+            queued_ms = start.duration_since(pressed).as_millis() as u64,
+            call_ms = start.elapsed().as_millis() as u64,
+            ok = result.is_ok(),
+            "plugin key"
+        );
+        match result {
             Ok(Some(on)) => {
                 let mut set = lock(&inner.plugin_on);
                 if on {

@@ -131,11 +131,12 @@ export function MacroList() {
     setNote(null);
     void macroClip(m).then(paste).catch(oops);
   };
-  const pasteMacro = () => {
+  /** Pastes a copied macro as a new one; with `keys`, onto that key. */
+  const pasteMacro = (keys?: string) => {
     setNote(null);
     void readClip()
       .then((clip) => {
-        if (clip && "macro" in clip) return paste(clip);
+        if (clip && "macro" in clip) return paste(clip, keys);
         oops(clip ? "That's a step: open a macro and press Ctrl+V there." : "Nothing to paste: copy a macro first.");
       })
       .catch(oops);
@@ -202,11 +203,33 @@ export function MacroList() {
     else open(id);
   };
 
+  /** A key's menu: what's on it first, then what could go there. */
   const keyItems = (key: string): MenuItem[] => {
     const keys = hotkeyFor(key, bank, { ctrl: false, alt: false, shift: false });
-    if (!withActions.length)
-      return [{ label: "Plugins add things here, like Discord (Settings → Plugins)", disabled: true, onPick: () => {} }];
-    return withActions.map((p) => ({ label: `${p.manifest?.name ?? p.id}…`, onPick: () => setKeyPage({ plugin: p.id, keys }) }));
+    const here = macros.filter((m) => sameKeys(m, keys));
+    const edit = here.map(
+      (m): MenuItem => ({
+        label: m.plugin_key ? `Edit ${m.name}…` : `Edit ${m.name}`,
+        onPick: () =>
+          m.plugin_key ? setKeyPage({ plugin: m.plugin_key.plugin, keys }) : open(m.id),
+      }),
+    );
+    const clear: MenuItem[] = here.length
+      ? [
+          {
+            label: "Clear this key",
+            confirm: "Click again to clear it",
+            onPick: () => void Promise.all(here.map((m) => unassign(m.id))).catch(oops),
+          },
+        ]
+      : [];
+    const add: MenuItem[] = [
+      { label: "New macro on this key", onPick: () => void create(keys).catch(oops) },
+      { label: "Paste a macro here", onPick: () => pasteMacro(keys) },
+      ...withActions.map((p) => ({ label: `${p.manifest?.name ?? p.id}…`, onPick: () => setKeyPage({ plugin: p.id, keys }) })),
+    ];
+    if (here.length) add[0] = { ...add[0], gap: true };
+    return [...edit, ...clear, ...add];
   };
 
   if (keyPage) return <KeyPage {...keyPage} onBack={() => setKeyPage(null)} />;
@@ -335,8 +358,8 @@ export function MacroList() {
           />
           <p className="m-0 max-w-[62ch] text-sm leading-snug text-muted">
             Drag a macro onto a key to turn it on, and off the board to turn it off. Hold Ctrl, Alt or Shift while you
-            drop it for a combo.{withActions.length > 0 &&
-              ` Right-click a key to put ${withActions.map((p) => p.manifest?.name ?? p.id).join(" or ")} on it.`}
+            drop it for a combo. Right-click a key for a new macro on it
+            {withActions.length > 0 && `, or ${withActions.map((p) => p.manifest?.name ?? p.id).join(" or ")}`}.
           </p>
         </section>
       </div>
@@ -365,7 +388,7 @@ export function MacroList() {
           close={closeMenu}
           items={[
             { label: "Copy", keys: "Ctrl+C", onPick: () => copyMacro(menuMacro) },
-            { label: "Paste", keys: "Ctrl+V", onPick: pasteMacro },
+            { label: "Paste", keys: "Ctrl+V", onPick: () => pasteMacro() },
             { label: "Duplicate", keys: "Ctrl+D", onPick: () => duplicate(menuMacro) },
             {
               label: "Delete",
@@ -380,7 +403,7 @@ export function MacroList() {
       {keyMenu && (
         <Menu
           {...keyMenu}
-          label={`${keyLabel(hotkeyFor(keyMenu.key, bank, { ctrl: false, alt: false, shift: false }))}: plugins`}
+          label={`${keyLabel(hotkeyFor(keyMenu.key, bank, { ctrl: false, alt: false, shift: false }))}: actions`}
           close={closeKeyMenu}
           items={keyItems(keyMenu.key)}
         />

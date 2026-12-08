@@ -35,7 +35,8 @@ interface MacrosState {
   load: () => Promise<void>;
   listen: () => Promise<() => void>;
   open: (id: string | null) => void;
-  create: () => Promise<void>;
+  /** A new macro, opened in the editor; with `keys`, already on that key. */
+  create: (keys?: string) => Promise<void>;
   save: (m: Macro) => Promise<Macro>;
   /** Replaces a macro the backend already changed (e.g. after saving a picture). */
   replace: (m: Macro) => void;
@@ -53,7 +54,8 @@ interface MacrosState {
   addPluginKey: (keys: string, mode: HotkeyMode, key: PluginKey, name: string, color?: string) => Promise<void>;
   /** Adds a copied macro with its pictures (ADR 0032): a new id, off and on no key, so it
    * can't run until you put it on one. */
-  paste: (clip: MacroClip) => Promise<void>;
+  /** A copied macro as a new one; with `keys`, on that key (sharing it). */
+  paste: (clip: MacroClip, keys?: string) => Promise<void>;
   testRun: (id: string) => Promise<void>;
   stopAll: () => Promise<void>;
 }
@@ -65,6 +67,13 @@ const offKey = (m: Macro): Macro => ({
   ...m,
   enabled: false,
   trigger: m.trigger.kind === "hotkey" ? { ...m.trigger, keys: "" } : m.trigger,
+});
+
+/** On a key, which turns it on (ADR 0008); a hotkey macro keeps its mode. */
+const onKey = (m: Macro, keys: string): Macro => ({
+  ...m,
+  enabled: true,
+  trigger: { kind: "hotkey", keys, mode: m.trigger.kind === "hotkey" ? m.trigger.mode : "toggle" },
 });
 
 /** When each running macro started (it outlives the `changed` flag, cleared on hover). */
@@ -140,8 +149,10 @@ export const useMacros = create<MacrosState>()((set) => ({
 
   open: (id) => set({ openId: id, lastError: null }),
 
-  create: async () => {
-    const m = await api.createMacro("New macro");
+  create: async (keys) => {
+    const fresh = await api.createMacro("New macro");
+    // Saved on its key before the editor opens, so the editor starts from that.
+    const m = keys ? await api.saveMacro(onKey(fresh, keys)) : fresh;
     set((s) => ({ macros: [...s.macros, m], openId: m.id }));
   },
 
@@ -167,10 +178,7 @@ export const useMacros = create<MacrosState>()((set) => ({
     const { macros, save } = useMacros.getState();
     const same = (m: Macro) => m.trigger.kind === "hotkey" && m.trigger.keys.toLowerCase() === keys.toLowerCase();
     const changes = macros.flatMap((m): Macro[] => {
-      if (m.id === id) {
-        const mode = m.trigger.kind === "hotkey" ? m.trigger.mode : "toggle";
-        return [{ ...m, enabled: true, trigger: { kind: "hotkey", keys, mode } }];
-      }
+      if (m.id === id) return [onKey(m, keys)];
       return replace && same(m) ? [offKey(m)] : [];
     });
     // Free the key first, so it never runs two macros in between.
@@ -195,12 +203,13 @@ export const useMacros = create<MacrosState>()((set) => ({
     await save({ ...m, enabled: true, trigger: { kind: "hotkey", keys, mode }, plugin_key: key, light });
   },
 
-  paste: async ({ macro, pictures }) => {
+  paste: async ({ macro, pictures }, keys) => {
     const m = offKey({ ...macro, id: crypto.randomUUID(), name: `${macro.name} (copy)` });
-    const saved = await api.putMacro(
+    const put = await api.putMacro(
       m,
       pictures.map((p) => [p.name, fromBase64(p.png)]),
     );
+    const saved = keys ? await api.saveMacro(onKey(put, keys)) : put;
     set((s) => ({ macros: [...s.macros, saved] }));
   },
 

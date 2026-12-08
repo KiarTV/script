@@ -90,10 +90,15 @@ fn authorize<S: Read + Write>(rpc: &mut Rpc<S>, silent: bool) -> Result<Token, S
         ("code_verifier", &verifier),
         ("redirect_uri", REDIRECT),
     ];
+    let t = std::time::Instant::now();
     let a: Answer = ureq::post("https://discord.com/api/oauth2/token")
         .send_form(form)
         .and_then(|mut r| r.body_mut().read_json())
         .map_err(|e| format!("Discord's login didn't work: {e}"))?;
+    eprintln!(
+        "discord: token exchange with discord.com in {} ms",
+        t.elapsed().as_millis()
+    );
     let token = Token {
         access_token: a.access_token,
         expires_at: now() + a.expires_in,
@@ -227,13 +232,19 @@ impl Plugin for Discord {
         to: Option<bool>,
         value: Option<f64>,
     ) -> Result<Option<bool>, String> {
+        let t = std::time::Instant::now();
         let mut slot = self.slot();
+        eprintln!(
+            "discord: {action} waited {} ms for the connection",
+            t.elapsed().as_millis()
+        );
         if let Some(rpc) = slot.as_mut() {
             match act(rpc, action, to, value) {
                 Err(e) if e.starts_with(rpc::LOST) => {} // Discord restarted: connect again
                 r => return r,
             }
         }
+        eprintln!("discord: {action} needs a new connection");
         let (mut rpc, _) = session(false)?;
         let r = act(&mut rpc, action, to, value);
         *slot = Some(rpc);
@@ -244,7 +255,9 @@ impl Plugin for Discord {
         if id != "connect" {
             return Err(format!("no setting {id:?}"));
         }
+        let t = std::time::Instant::now();
         let (rpc, me) = session(true)?;
+        eprintln!("discord: Connect done in {} ms", t.elapsed().as_millis());
         *self.slot() = Some(rpc);
         let name = me["user"]["global_name"]
             .as_str()

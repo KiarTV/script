@@ -83,7 +83,10 @@ export function Menu(props: { x: number; y: number; label: string; items: MenuIt
             }}
             className={`flex min-h-11 cursor-pointer items-center gap-4 rounded-[6px] border-none bg-transparent px-2 text-left font-ui text-sm text-ink hover:bg-chip disabled:cursor-default disabled:text-muted disabled:hover:bg-transparent ${asking === i ? "font-semibold text-danger" : ""}`}
           >
-            {asking === i ? it.confirm : it.label}
+            {/* Long names (a macro's) end in … instead of wrapping; the full one is the tooltip. */}
+            <span className="min-w-0 truncate" title={it.label}>
+              {asking === i ? it.confirm : it.label}
+            </span>
             {it.keys && <span className="ml-auto font-mono text-xs text-muted">{it.keys}</span>}
           </button>
         </div>

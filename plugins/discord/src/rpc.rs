@@ -24,6 +24,15 @@ impl<S: Read + Write> Rpc<S> {
 
     /// Sends a command and returns its `data`, or Discord's error message.
     pub fn command(&mut self, cmd: &str, args: Value) -> Result<Value, String> {
+        let t = std::time::Instant::now();
+        let r = self.command_inner(cmd, args);
+        // Timings for Kiar's log (shortcut: measuring before the link is rebuilt, ADR 0035).
+        let ok = if r.is_ok() { "ok" } else { "failed" };
+        eprintln!("discord: {cmd} {ok} in {} ms", t.elapsed().as_millis());
+        r
+    }
+
+    fn command_inner(&mut self, cmd: &str, args: Value) -> Result<Value, String> {
         let nonce = uuid::Uuid::new_v4().to_string();
         self.write(FRAME, &json!({ "cmd": cmd, "args": args, "nonce": nonce }))?;
         loop {
@@ -92,7 +101,13 @@ pub fn connect(client_id: &str) -> Result<Rpc<std::fs::File>, String> {
             .write(true)
             .open(format!(r"\\.\pipe\discord-ipc-{n}"));
         if let Ok(f) = pipe {
-            return Rpc::open(f, client_id);
+            let t = std::time::Instant::now();
+            let rpc = Rpc::open(f, client_id);
+            eprintln!(
+                "discord: pipe {n} opened, hello answered in {} ms",
+                t.elapsed().as_millis()
+            );
+            return rpc;
         }
     }
     Err("Discord isn't running".into())

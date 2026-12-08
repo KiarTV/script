@@ -38,6 +38,10 @@ instead of appending history (history goes in `sessions/`).
   settings on disconnect); next Kiar publishes it from Admin and tests Connect + a key.
   Plugin dev loop: `pnpm plugin dev <id>` + `pnpm tauri dev`, rebuild on save, unsigned in
   the debug app only [[0036-plugin-dev-builds-run-unsigned-in-the-debug-app-and-restart-]].
+  Kiar: Discord feels slow, Connect took ~1 min. Timings now in the log ("plugin key"
+  queued_ms/call_ms; "discord: <cmd> ok in N ms"; pipe/token exchange/Connect): waiting
+  for Kiar's log lines, then rebuild the plugin's Discord link (reader thread, events,
+  reply timeout). Key menu: what's on the key, Clear, New macro on this key, Paste, Discord….
   Next: 5 Wooting.
 - Kiar's signing key: `%USERPROFILE%\.macro-tool\plugin-key.pem` (public half in
   `crates/plugins/src/verify.rs`). Must be backed up; never in the repo.
