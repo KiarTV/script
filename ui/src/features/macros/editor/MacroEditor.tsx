@@ -297,8 +297,10 @@ export function MacroEditor({ saved }: { saved: Macro }) {
 
   return (
     // Under 880px (list 240 + editor 640) the list column goes and the editor keeps the
-    // whole width, with "All macros" in its header.
-    <div className="sheet @container flex min-w-0 flex-1 items-stretch overflow-y-auto bg-surface">
+    // whole width, with "All macros" in its header. flex-wrap: a wrapping line grows with
+    // its content, so both columns reach the bottom of the scroll and the editor's bottom
+    // padding shows (a single line is only as tall as the sheet). They never actually wrap.
+    <div className="sheet @container flex min-w-0 flex-1 flex-wrap items-stretch overflow-y-auto bg-surface">
       <aside
         aria-label="All macros"
         className="box-border flex max-w-[280px] flex-[1_1_240px] flex-col gap-1.5 border-r border-border bg-ground px-3.5 py-5 @max-[880px]:hidden"

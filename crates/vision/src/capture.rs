@@ -110,6 +110,21 @@ fn find_window(target: &Target) -> Result<Window> {
     }
 }
 
+/// Programs with a capturable window now, as `Target::Process` names them: sorted, once
+/// each, this app left out. For picking "Only in window".
+pub fn window_programs() -> Result<Vec<String>> {
+    let me = std::process::id();
+    let mut names: Vec<String> = Window::enumerate()
+        .map_err(|e| Error::Capture(e.to_string()))?
+        .into_iter()
+        .filter(|w| w.process_id().is_ok_and(|p| p != me))
+        .filter_map(|w| w.process_name().ok())
+        .collect();
+    names.sort_by_key(|n| n.to_lowercase());
+    names.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
+    Ok(names)
+}
+
 fn start_session(window: Window) -> Result<Session> {
     let latest: Latest = Arc::default();
     let settings = Settings::new(

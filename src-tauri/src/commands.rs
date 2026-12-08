@@ -114,6 +114,12 @@ pub fn step_code(step: engine::model::Step) -> String {
     codegen::card_code(&step)
 }
 
+/// Programs with a window open, to pick "Only in window" from.
+#[tauri::command]
+pub fn window_programs() -> CmdResult<Vec<String>> {
+    vision::capture::window_programs().map_err(msg)
+}
+
 #[derive(serde::Serialize)]
 pub struct Frozen {
     data_url: String,

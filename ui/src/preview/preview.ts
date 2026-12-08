@@ -177,6 +177,8 @@ mockIPC(
       case "save_macro":
       case "set_enabled":
         return a.m ?? { ...macros.find((m) => m.id === a.id), enabled: a.enabled };
+      case "window_programs":
+        return ["Discord.exe", "chrome.exe", "RobloxPlayerBeta.exe", "steam.exe"];
       case "step_code":
         return "if hit then click(hit) end\n";
       case "preview_code":

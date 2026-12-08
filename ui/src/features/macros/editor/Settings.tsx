@@ -10,6 +10,7 @@ import { useBoardPrefs } from "../boardPrefs";
 import { LookTest } from "./LookTest";
 import { CodeEditor } from "./CodeEditor";
 import { runningActions, usePlugins } from "../../plugins/store";
+import { Menu, type MenuItem } from "../../shell/ContextMenu";
 
 // Step colours (PLAN.md §7) as token references, so changing a token reaches the cards.
 const ink = "var(--color-ink)";
@@ -159,6 +160,16 @@ const num = (v: string, fallback = 0) => {
 export function TriggerSettings({ draft, update }: { draft: Macro; update: (p: Partial<Macro>) => void }) {
   const t = draft.trigger;
   const runColor = useBoardPrefs((s) => s.runColor);
+  const [programs, setPrograms] = useState<{ x: number; y: number; keyboard: boolean; items: MenuItem[] } | null>(null);
+  const setWindow = (v: string) => update({ window: v.trim() ? { match: "process", value: v.trim() } : null });
+  const pickProgram = async (at: HTMLElement, keyboard: boolean) => {
+    const r = at.getBoundingClientRect();
+    const names = await api.windowPrograms().catch(() => []);
+    const items: MenuItem[] = names.length
+      ? names.map((n) => ({ label: n, onPick: () => setWindow(n) }))
+      : [{ label: "No windows open", onPick: () => {}, disabled: true }];
+    setPrograms({ x: r.left, y: r.bottom + 4, keyboard, items });
+  };
   return (
     <>
       <Heading kind="hotkey" title="Step 1 · Hotkey" />
@@ -187,16 +198,16 @@ export function TriggerSettings({ draft, update }: { draft: Macro; update: (p: P
           </>
         )}
         <Field label="Only in window (program name, empty = any window)">
-          <TextInput
-            label="Only in window"
-            value={draft.window?.value ?? ""}
-            placeholder="RobloxPlayerBeta.exe"
-            onChange={(v) =>
-              update({
-                window: v.trim() ? { match: "process", value: v.trim() } : null,
-              })
-            }
-          />
+          <TextInput label="Only in window" value={draft.window?.value ?? ""} placeholder="RobloxPlayerBeta.exe" onChange={setWindow} />
+          <button
+            type="button"
+            aria-haspopup="menu"
+            className={`${linkBtn} self-start`}
+            onClick={(e) => void pickProgram(e.currentTarget, e.detail === 0)}
+          >
+            Pick a running program
+          </button>
+          {programs && <Menu {...programs} label="Running programs" close={() => setPrograms(null)} />}
         </Field>
         <Field label="Key colour while it runs">
           <div className="flex items-center gap-3">

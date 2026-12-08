@@ -78,6 +78,7 @@ pub fn run() -> tauri::Result<()> {
             commands::stop_all,
             commands::preview_code,
             commands::step_code,
+            commands::window_programs,
             commands::capture_window,
             commands::test_look,
             commands::set_run_color,
