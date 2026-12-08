@@ -1,5 +1,4 @@
 // Full-screen editor from docs/design/macros-studio-mockup.html (open view).
-import { WindowControls } from "../../shell/WindowControls";
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { api } from "../api";
 import { useMacros } from "../store";
@@ -346,9 +345,9 @@ export function MacroEditor({ saved }: { saved: Macro }) {
                 className="field-sizing-content min-w-[4ch] rounded-[6px] border-[1.5px] border-transparent bg-transparent px-1 font-heading text-[30px] font-bold tracking-[-0.02em] text-ink hover:border-border focus:border-ink"
               />
             </div>
-            <WindowControls />
+            {/* No window × here: next to the macro's name it reads as "close this macro" (ADR 0015). */}
           </div>
-          {/* Its own row, right edge under the window's ×. */}
+          {/* Its own row, under the name. */}
           <div className="flex flex-wrap items-center justify-end gap-2.5">
             {/* Hotkey macros are on while they sit on a key (ADR 0008); only the rest switch. */}
             {saved.trigger.kind !== "hotkey" && (

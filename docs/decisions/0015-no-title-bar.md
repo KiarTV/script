@@ -15,3 +15,7 @@ Capability `default` gains the four window permissions these need.
 **Cost:** Windows 11's snap-layout flyout on the maximize button is gone (Win+Z and dragging
 to a screen edge still snap). If an undecorated window loses its resize edges on AtlasOS,
 suspect AtlasOS first.
+
+**Update (2026-12-08):** the macro editor has no ×. Beside the macro's name it read as
+"close this macro", not "close the app" (Kiar). There, Alt+F4, a double-click on the title
+row, Win+↓ or "All macros" stand in for it.
