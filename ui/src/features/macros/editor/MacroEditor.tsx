@@ -333,22 +333,20 @@ export function MacroEditor({ saved }: { saved: Macro }) {
       </aside>
 
       <section aria-label={`Edit ${draft.name}`} className="box-border flex min-w-0 flex-[999_1_640px] flex-col gap-5 pt-5 pr-8 pb-9 pl-9">
-        <div className="flex flex-col gap-3">
-          <div data-tauri-drag-region className="flex items-start gap-3">
-            <div data-tauri-drag-region className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
-              {back("hidden @max-[880px]:flex")}
-              <h1 className="sr-only">{draft.name}</h1>
-              <input
-                aria-label="Macro name"
-                value={draft.name}
-                onChange={(e) => update({ name: e.target.value })}
-                className="field-sizing-content min-w-[4ch] rounded-[6px] border-[1.5px] border-transparent bg-transparent px-1 font-heading text-[30px] font-bold tracking-[-0.02em] text-ink hover:border-border focus:border-ink"
-              />
-            </div>
-            {/* No window × here: next to the macro's name it reads as "close this macro" (ADR 0015). */}
+        {/* Name and actions share one row; the actions wrap under the name when it's narrow.
+            No window × here: next to the name it reads as "close this macro" (ADR 0015). */}
+        {back("hidden self-start @max-[880px]:flex")}
+        <div data-tauri-drag-region className="flex flex-wrap items-center gap-x-6 gap-y-3">
+          <div data-tauri-drag-region className="flex min-w-0 flex-1 items-center">
+            <h1 className="sr-only">{draft.name}</h1>
+            <input
+              aria-label="Macro name"
+              value={draft.name}
+              onChange={(e) => update({ name: e.target.value })}
+              className="field-sizing-content min-w-[4ch] rounded-[6px] border-[1.5px] border-transparent bg-transparent px-1 font-heading text-[30px] font-bold tracking-[-0.02em] text-ink hover:border-border focus:border-ink"
+            />
           </div>
-          {/* Its own row, under the name. */}
-          <div className="flex flex-wrap items-center justify-end gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5">
             {/* Hotkey macros are on while they sit on a key (ADR 0008); only the rest switch. */}
             {saved.trigger.kind !== "hotkey" && (
               <Switch small on={saved.enabled} label={saved.name} onToggle={() => void setEnabled(saved.id, !saved.enabled)} />
@@ -781,7 +779,8 @@ function StepCard(props: {
         </span>
         <span className="box-border flex w-full flex-col gap-2 p-2.5">
           <span className="text-xs leading-snug break-words text-muted">{props.detail}</span>
-          {props.active && <span className="text-xs font-semibold text-hot-ink">Running</span>}
+          {/* hot-ink is made for the ink plate (as on the running row); on paper pink text is 3.5:1. */}
+          {props.active && <span className="self-start rounded-[3px] bg-ink px-1.5 py-0.5 text-xs font-semibold text-hot-ink">Running</span>}
         </span>
       </button>
       {props.ports}
