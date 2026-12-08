@@ -156,9 +156,11 @@ impl Plugins {
                 for id in seen.keys().filter(|id| !now.contains_key(*id)) {
                     tracing::info!("plugin {id}: dev build gone, back to the installed one");
                     host.stop(id);
-                    lock(&host.0.entries).remove(id);
+                    // Swapped in one step: the list never misses the plugin meanwhile.
                     if host.0.dir.join(id).is_dir() {
-                        host.load(id);
+                        host.load_installed(id);
+                    } else {
+                        lock(&host.0.entries).remove(id);
                     }
                     (host.0.on_event)(id, "stopped", Value::Null);
                 }
@@ -347,6 +349,10 @@ impl Plugins {
         if lock(&self.0.entries).get(id).is_some_and(|e| e.dev) {
             return; // a dev build stands in for it until it's gone
         }
+        self.load_installed(id);
+    }
+
+    fn load_installed(&self, id: &str) {
         self.stop(id);
         let dir = self.0.dir.join(id);
         let read = |name: &str| std::fs::read(dir.join(name));

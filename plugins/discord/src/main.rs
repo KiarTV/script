@@ -9,12 +9,11 @@ mod rpc;
 
 use base64::Engine as _;
 use plugin_sdk::{Plugin, SettingResult, serve};
-use rpc::Rpc;
+use rpc::{Pipe, Rpc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
-    io::{Read, Write},
     path::PathBuf,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
     time::{SystemTime, UNIX_EPOCH},
@@ -67,7 +66,7 @@ fn challenge(verifier: &str) -> String {
 
 /// Asks Discord for a login code (`prompt: none` = silently, if allowed before) and trades it
 /// for a token: the one call to discord.com.
-fn authorize<S: Read + Write>(rpc: &mut Rpc<S>, silent: bool) -> Result<Token, String> {
+fn authorize<S: Pipe>(rpc: &mut Rpc<S>, silent: bool) -> Result<Token, String> {
     let (verifier, code_challenge) = pkce();
     let mut args = json!({
         "client_id": CLIENT_ID, "scopes": SCOPES,
@@ -76,7 +75,9 @@ fn authorize<S: Read + Write>(rpc: &mut Rpc<S>, silent: bool) -> Result<Token, S
     if silent {
         args["prompt"] = "none".into();
     }
-    let data = rpc.command("AUTHORIZE", args)?;
+    // Discord shows its "Allow?" window: a person answers it.
+    let wait = if silent { rpc::ANSWER } else { rpc::PERSON };
+    let data = rpc.command_for("AUTHORIZE", args, wait)?;
     let code = data["code"].as_str().ok_or("Discord gave no login code")?;
     #[derive(Deserialize)]
     struct Answer {
@@ -108,49 +109,40 @@ fn authorize<S: Read + Write>(rpc: &mut Rpc<S>, silent: bool) -> Result<Token, S
     Ok(token)
 }
 
-/// A connection Discord trusts. `ask`: may show Discord's "Allow?" window (Connect only;
-/// a key press in a game never does).
-fn session(ask: bool) -> Result<(Rpc<std::fs::File>, Value), String> {
-    if CLIENT_ID.is_empty() {
-        return Err("this Discord plugin has no Discord app set yet".into());
-    }
-    let mut rpc = rpc::connect(CLIENT_ID)?;
+/// Logs the open connection in. `ask`: may show Discord's "Allow?" window (Connect only;
+/// a key press in a game never does). Answers who's logged in.
+fn login<S: Pipe>(rpc: &mut Rpc<S>, ask: bool) -> Result<Value, String> {
     let saved = load_token();
     if let Some(t) = saved.as_ref().filter(|t| t.expires_at > now() + 60)
         && let Ok(me) = rpc.command("AUTHENTICATE", json!({ "access_token": t.access_token }))
     {
-        return Ok((rpc, me));
+        return Ok(me);
     }
     if saved.is_none() && !ask {
         return Err("press Connect on the Discord plugin first (Settings → Plugins)".into());
     }
-    let t = authorize(&mut rpc, !ask).map_err(|e| {
+    let t = authorize(rpc, !ask).map_err(|e| {
         if ask {
             e
         } else {
             format!("{e}. Press Connect on the Discord plugin again")
         }
     })?;
-    let me = rpc.command("AUTHENTICATE", json!({ "access_token": t.access_token }))?;
-    Ok((rpc, me))
+    rpc.command("AUTHENTICATE", json!({ "access_token": t.access_token }))
 }
 
 /// Flips (`to` none) or sets Discord's `mute` / `deaf`; answers what it is now.
-fn switch<S: Read + Write>(
-    rpc: &mut Rpc<S>,
-    field: &str,
-    to: Option<bool>,
-) -> Result<bool, String> {
-    let now_on = rpc.command("GET_VOICE_SETTINGS", json!({}))?[field]
-        .as_bool()
-        .unwrap_or(false);
-    let want = to.unwrap_or(!now_on);
+fn switch<S: Pipe>(rpc: &mut Rpc<S>, field: &str, to: Option<bool>) -> Result<bool, String> {
+    let want = match to {
+        Some(t) => t, // a hold says what it wants: nothing to look up
+        None => !rpc.voice()?[field].as_bool().unwrap_or(false),
+    };
     let set = rpc.command("SET_VOICE_SETTINGS", json!({ field: want }))?;
     Ok(set[field].as_bool().unwrap_or(want))
 }
 
 /// Sets a volume (`by` false) or changes it by `value`, within 0–`max`.
-fn volume<S: Read + Write>(
+fn volume<S: Pipe>(
     rpc: &mut Rpc<S>,
     side: &str,
     max: f64,
@@ -159,9 +151,7 @@ fn volume<S: Read + Write>(
 ) -> Result<Option<bool>, String> {
     let value = value.ok_or("give it a number, like 80")?;
     let from = if by {
-        rpc.command("GET_VOICE_SETTINGS", json!({}))?[side]["volume"]
-            .as_f64()
-            .unwrap_or(0.0)
+        rpc.voice()?[side]["volume"].as_f64().unwrap_or(0.0)
     } else {
         0.0
     };
@@ -171,7 +161,7 @@ fn volume<S: Read + Write>(
 }
 
 /// One action of plugin.json on an open connection.
-fn act<S: Read + Write>(
+fn act<S: Pipe>(
     rpc: &mut Rpc<S>,
     action: &str,
     to: Option<bool>,
@@ -185,8 +175,7 @@ fn act<S: Read + Write>(
         "noise_suppression" | "echo_cancellation" => switch(rpc, action, to).map(Some),
         "auto_gain" => switch(rpc, "automatic_gain_control", to).map(Some),
         "ptt_mode" => {
-            let now =
-                rpc.command("GET_VOICE_SETTINGS", json!({}))?["mode"]["type"] == "PUSH_TO_TALK";
+            let now = rpc.voice()?["mode"]["type"] == "PUSH_TO_TALK";
             let want = to.unwrap_or(!now);
             let kind = if want {
                 "PUSH_TO_TALK"
@@ -211,17 +200,64 @@ fn act<S: Read + Write>(
     }
 }
 
-/// The open connection, kept so Discord keeps what we set (see the top of this file), and
-/// so a key press costs two quick messages instead of a new login. Shared with the thread
-/// that connects at start.
+/// The one connection to Discord, kept open: Discord puts back what we set when it closes
+/// (see the top of this file), and a second connection once took Discord 24 s to greet.
+/// `me` is who's logged in on it (none yet: Connect logs in on this same connection).
+struct Link {
+    rpc: Rpc<std::fs::File>,
+    me: Option<Value>,
+}
+
+/// Shared with the thread that connects at start.
 #[derive(Default)]
 struct Discord {
-    rpc: Arc<Mutex<Option<Rpc<std::fs::File>>>>,
+    link: Arc<Mutex<Option<Link>>>,
+}
+
+/// The connection, logged in: opens and logs in only what's missing.
+fn ready(slot: &mut Option<Link>, ask: bool) -> Result<&mut Link, String> {
+    if CLIENT_ID.is_empty() {
+        return Err("this Discord plugin has no Discord app set yet".into());
+    }
+    let link = match slot {
+        Some(l) => l,
+        None => slot.insert(Link {
+            rpc: rpc::connect(CLIENT_ID)?,
+            me: None,
+        }),
+    };
+    if link.me.is_none() {
+        let me = login(&mut link.rpc, ask)?;
+        // Mutes in Discord itself reach us, so a press never has to ask first.
+        if let Err(e) = link.rpc.subscribe("VOICE_SETTINGS_UPDATE") {
+            eprintln!("discord: no voice updates: {e}");
+        }
+        link.me = Some(me);
+    }
+    Ok(link)
 }
 
 impl Discord {
-    fn slot(&self) -> MutexGuard<'_, Option<Rpc<std::fs::File>>> {
-        self.rpc.lock().unwrap_or_else(PoisonError::into_inner)
+    fn slot(&self) -> MutexGuard<'_, Option<Link>> {
+        self.link.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Runs `f` on the logged-in connection; if Discord restarted, once more on a new one.
+    fn with<T>(&self, ask: bool, f: impl Fn(&mut Link) -> Result<T, String>) -> Result<T, String> {
+        let mut slot = self.slot();
+        let r = ready(&mut slot, ask).and_then(&f);
+        match r {
+            Err(e) if e.starts_with(rpc::LOST) => {
+                eprintln!("discord: {e}; connecting again");
+                *slot = None;
+                let r = ready(&mut slot, ask).and_then(&f);
+                if r.as_ref().is_err_and(|e| e.starts_with(rpc::LOST)) {
+                    *slot = None;
+                }
+                r
+            }
+            r => r,
+        }
     }
 }
 
@@ -232,23 +268,7 @@ impl Plugin for Discord {
         to: Option<bool>,
         value: Option<f64>,
     ) -> Result<Option<bool>, String> {
-        let t = std::time::Instant::now();
-        let mut slot = self.slot();
-        eprintln!(
-            "discord: {action} waited {} ms for the connection",
-            t.elapsed().as_millis()
-        );
-        if let Some(rpc) = slot.as_mut() {
-            match act(rpc, action, to, value) {
-                Err(e) if e.starts_with(rpc::LOST) => {} // Discord restarted: connect again
-                r => return r,
-            }
-        }
-        eprintln!("discord: {action} needs a new connection");
-        let (mut rpc, _) = session(false)?;
-        let r = act(&mut rpc, action, to, value);
-        *slot = Some(rpc);
-        r
+        self.with(false, |l| act(&mut l.rpc, action, to, value))
     }
 
     fn setting(&mut self, id: &str) -> Result<SettingResult, String> {
@@ -256,9 +276,8 @@ impl Plugin for Discord {
             return Err(format!("no setting {id:?}"));
         }
         let t = std::time::Instant::now();
-        let (rpc, me) = session(true)?;
+        let me = self.with(true, |l| Ok(l.me.clone().unwrap_or_default()))?;
         eprintln!("discord: Connect done in {} ms", t.elapsed().as_millis());
-        *self.slot() = Some(rpc);
         let name = me["user"]["global_name"]
             .as_str()
             .or(me["user"]["username"].as_str())
@@ -272,13 +291,13 @@ impl Plugin for Discord {
 
 fn main() {
     let discord = Discord::default();
-    // Connect right away (if Connect was done before), so the first key press is quick too.
-    // A press meanwhile waits for this; without Discord or a login it gives up at once.
-    let early = discord.rpc.clone();
+    // Connect right away, so the first key press is quick too, and Connect finds the
+    // connection open. A press meanwhile waits for this; without Discord it gives up at once.
+    let early = discord.link.clone();
     std::thread::spawn(move || {
         let mut slot = early.lock().unwrap_or_else(PoisonError::into_inner);
-        if slot.is_none() {
-            *slot = session(false).ok().map(|(rpc, _)| rpc);
+        if let Err(e) = ready(&mut slot, false) {
+            eprintln!("discord: not logged in at start: {e}");
         }
     });
     serve(discord);
@@ -358,5 +377,34 @@ mod tests {
             sent.iter()
                 .any(|m| m["cmd"] == "SELECT_VOICE_CHANNEL" && m["args"]["channel_id"].is_null())
         );
+    }
+
+    #[test]
+    fn a_press_asks_discord_once_then_follows_its_updates() {
+        let fake = FakeDiscord::new(|msg| match msg["cmd"].as_str() {
+            None => json!({ "evt": "READY" }),
+            Some("GET_VOICE_SETTINGS") => json!({ "data": { "mute": false } }),
+            Some("SET_VOICE_SETTINGS") => json!({ "data": msg["args"] }),
+            _ => json!({ "evt": "ERROR", "data": { "message": "?" } }),
+        });
+        let mut rpc = Rpc::open(fake, "1").unwrap();
+        assert_eq!(switch(&mut rpc, "mute", None), Ok(true));
+        assert_eq!(switch(&mut rpc, "mute", None), Ok(false));
+        // Kiar mutes in Discord itself: the next press unmutes, it doesn't mute twice.
+        rpc.stream_mut()
+            .push(json!({ "evt": "VOICE_SETTINGS_UPDATE", "data": { "mute": true } }));
+        assert_eq!(switch(&mut rpc, "mute", None), Ok(false));
+        let sent = rpc.into_inner().inbox;
+        let gets = sent
+            .iter()
+            .filter(|m| m["cmd"] == "GET_VOICE_SETTINGS")
+            .count();
+        assert_eq!(gets, 1, "one question, then Discord's own updates");
+        let sets: Vec<&Value> = sent
+            .iter()
+            .filter(|m| m["cmd"] == "SET_VOICE_SETTINGS")
+            .map(|m| &m["args"]["mute"])
+            .collect();
+        assert_eq!(sets, [&json!(true), &json!(false), &json!(false)]);
     }
 }

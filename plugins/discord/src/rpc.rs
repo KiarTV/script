@@ -1,44 +1,126 @@
 //! Discord's local RPC (the connection G HUB uses): frames on `\\.\pipe\discord-ipc-N`,
 //! each an opcode (u32 LE), a length (u32 LE) and JSON.
+//!
+//! Every read has a deadline (Discord can be slow or stuck), and the voice settings are
+//! kept from Discord's own updates (`VOICE_SETTINGS_UPDATE`, every reply), so a key press
+//! needs one message, not a question first: Discord takes 1–600 ms to answer a
+//! GET_VOICE_SETTINGS (it lists every audio device each time).
 use serde_json::{Value, json};
-use std::io::{Read, Write};
+use std::{
+    io::{Read, Write},
+    time::{Duration, Instant},
+};
 
 const HANDSHAKE: u32 = 0;
 const FRAME: u32 = 1;
+/// How long a command may take before the press gives up (the app waits 5 s in all).
+pub const ANSWER: Duration = Duration::from_secs(2);
+/// Discord's "Allow?" window waits for a person.
+pub const PERSON: Duration = Duration::from_secs(55);
+/// Saying hello once took Discord 24 s on a fresh connection (Kiar's log, 2026-12-08).
+const HELLO: Duration = Duration::from_secs(30);
+
+/// A pipe that can say how much is waiting, so reads never block past their deadline.
+pub trait Pipe: Read + Write {
+    fn waiting(&self) -> std::io::Result<usize>;
+}
+
+impl Pipe for std::fs::File {
+    fn waiting(&self) -> std::io::Result<usize> {
+        use std::os::windows::io::AsRawHandle;
+        use windows::Win32::{Foundation::HANDLE, System::Pipes::PeekNamedPipe};
+        let mut n = 0u32;
+        // SAFETY: a live pipe handle we own, and only the byte count is written.
+        unsafe {
+            PeekNamedPipe(
+                HANDLE(self.as_raw_handle()),
+                None,
+                0,
+                None,
+                Some(&mut n),
+                None,
+            )
+        }
+        .map_err(std::io::Error::other)?;
+        Ok(n as usize)
+    }
+}
 
 pub struct Rpc<S> {
     stream: S,
+    /// Discord's voice settings as last heard (Null until asked once).
+    voice: Value,
 }
 
-impl<S: Read + Write> Rpc<S> {
+impl<S: Pipe> Rpc<S> {
     /// Says hello as our Discord app and waits for READY.
     pub fn open(stream: S, client_id: &str) -> Result<Self, String> {
-        let mut rpc = Rpc { stream };
+        let mut rpc = Rpc {
+            stream,
+            voice: Value::Null,
+        };
         rpc.write(HANDSHAKE, &json!({ "v": 1, "client_id": client_id }))?;
-        let ready = rpc.read()?;
+        let ready = rpc.read(Instant::now() + HELLO)?;
         if ready["evt"] != "READY" {
             return Err(format!("Discord said no: {}", message(&ready)));
         }
         Ok(rpc)
     }
 
-    /// Sends a command and returns its `data`, or Discord's error message.
+    /// Sends a command and returns its `data`, or Discord's error message, within `ANSWER`.
     pub fn command(&mut self, cmd: &str, args: Value) -> Result<Value, String> {
-        let t = std::time::Instant::now();
-        let r = self.command_inner(cmd, args);
-        // Timings for Kiar's log (shortcut: measuring before the link is rebuilt, ADR 0035).
+        self.command_for(cmd, args, ANSWER)
+    }
+
+    /// The same, waiting up to `wait` (Discord's "Allow?" window).
+    pub fn command_for(&mut self, cmd: &str, args: Value, wait: Duration) -> Result<Value, String> {
+        let t = Instant::now();
+        let nonce = uuid::Uuid::new_v4().to_string();
+        let r = self.send(
+            json!({ "cmd": cmd, "args": args, "nonce": nonce }),
+            &nonce,
+            wait,
+        );
         let ok = if r.is_ok() { "ok" } else { "failed" };
         eprintln!("discord: {cmd} {ok} in {} ms", t.elapsed().as_millis());
         r
     }
 
-    fn command_inner(&mut self, cmd: &str, args: Value) -> Result<Value, String> {
+    /// Asks Discord to tell us about `evt` from now on (e.g. VOICE_SETTINGS_UPDATE).
+    pub fn subscribe(&mut self, evt: &str) -> Result<(), String> {
         let nonce = uuid::Uuid::new_v4().to_string();
-        self.write(FRAME, &json!({ "cmd": cmd, "args": args, "nonce": nonce }))?;
+        let msg = json!({ "cmd": "SUBSCRIBE", "evt": evt, "args": {}, "nonce": nonce });
+        self.send(msg, &nonce, ANSWER).map(|_| ())
+    }
+
+    /// Discord's voice settings now: what it told us, after reading anything it sent since
+    /// (a mute in Discord itself). Asks only the first time.
+    pub fn voice(&mut self) -> Result<Value, String> {
+        self.drain()?;
+        if self.voice.is_null() {
+            self.command("GET_VOICE_SETTINGS", json!({}))?;
+        }
+        Ok(self.voice.clone())
+    }
+
+    #[cfg(test)]
+    pub fn stream_mut(&mut self) -> &mut S {
+        &mut self.stream
+    }
+
+    #[cfg(test)]
+    pub fn into_inner(self) -> S {
+        self.stream
+    }
+
+    fn send(&mut self, msg: Value, nonce: &str, wait: Duration) -> Result<Value, String> {
+        self.drain()?;
+        self.write(FRAME, &msg)?;
+        let deadline = Instant::now() + wait;
         loop {
-            let mut reply = self.read()?;
-            if reply["nonce"] != nonce.as_str() {
-                continue; // an event we didn't ask for
+            let mut reply = self.read(deadline)?;
+            if reply["nonce"] != nonce {
+                continue; // an event, or a reply to a command that gave up waiting
             }
             if reply["evt"] == "ERROR" {
                 return Err(message(&reply));
@@ -47,9 +129,34 @@ impl<S: Read + Write> Rpc<S> {
         }
     }
 
-    #[cfg(test)]
-    pub fn into_inner(self) -> S {
-        self.stream
+    /// Reads whatever Discord sent meanwhile, keeping its voice settings.
+    fn drain(&mut self) -> Result<(), String> {
+        while self.stream.waiting().map_err(lost)? > 0 {
+            self.read(Instant::now() + ANSWER)?;
+        }
+        Ok(())
+    }
+
+    /// Keeps voice settings from an update or a reply that carries them.
+    fn note(&mut self, frame: &Value) {
+        let voice = frame["evt"] == "VOICE_SETTINGS_UPDATE"
+            || (frame["evt"].is_null()
+                && matches!(
+                    frame["cmd"].as_str(),
+                    Some("GET_VOICE_SETTINGS" | "SET_VOICE_SETTINGS")
+                ));
+        if let (true, Some(data)) = (voice, frame["data"].as_object()) {
+            if !self.voice.is_object() {
+                // Only a full GET starts the cache: a partial update would hide what it lacks.
+                if frame["cmd"] != "GET_VOICE_SETTINGS" {
+                    return;
+                }
+                self.voice = json!({});
+            }
+            for (k, v) in data {
+                self.voice[k] = v.clone();
+            }
+        }
     }
 
     fn write(&mut self, op: u32, body: &Value) -> Result<(), String> {
@@ -65,7 +172,14 @@ impl<S: Read + Write> Rpc<S> {
             .map_err(lost)
     }
 
-    fn read(&mut self) -> Result<Value, String> {
+    /// One frame, waiting at most until `deadline` for it to start.
+    fn read(&mut self, deadline: Instant) -> Result<Value, String> {
+        while self.stream.waiting().map_err(lost)? < 8 {
+            if Instant::now() >= deadline {
+                return Err(format!("{SLOW} in time"));
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
         let mut head = [0u8; 8];
         self.stream.read_exact(&mut head).map_err(lost)?;
         let len = u32::from_le_bytes([head[4], head[5], head[6], head[7]]) as usize;
@@ -74,12 +188,17 @@ impl<S: Read + Write> Rpc<S> {
         }
         let mut body = vec![0; len];
         self.stream.read_exact(&mut body).map_err(lost)?;
-        serde_json::from_slice(&body).map_err(|e| format!("Discord sent something odd: {e}"))
+        let frame: Value = serde_json::from_slice(&body)
+            .map_err(|e| format!("Discord sent something odd: {e}"))?;
+        self.note(&frame);
+        Ok(frame)
     }
 }
 
 /// How errors start when the pipe itself broke (Discord closed or restarted).
 pub const LOST: &str = "the connection to Discord broke";
+/// How errors start when Discord is there but didn't answer.
+pub const SLOW: &str = "Discord didn't answer";
 
 fn lost(e: std::io::Error) -> String {
     format!("{LOST}: {e}")
@@ -101,7 +220,7 @@ pub fn connect(client_id: &str) -> Result<Rpc<std::fs::File>, String> {
             .write(true)
             .open(format!(r"\\.\pipe\discord-ipc-{n}"));
         if let Ok(f) = pipe {
-            let t = std::time::Instant::now();
+            let t = Instant::now();
             let rpc = Rpc::open(f, client_id);
             eprintln!(
                 "discord: pipe {n} opened, hello answered in {} ms",
@@ -127,6 +246,14 @@ pub mod tests {
     }
 
     impl FakeDiscord {
+        /// Something Discord sends on its own (a mute in Discord itself).
+        pub fn push(&mut self, event: Value) {
+            let body = event.to_string();
+            self.out.extend(FRAME.to_le_bytes());
+            self.out.extend((body.len() as u32).to_le_bytes());
+            self.out.extend(body.bytes());
+        }
+
         pub fn new(answer: impl FnMut(&Value) -> Value + 'static) -> Self {
             FakeDiscord {
                 inbox: Vec::new(),
@@ -149,19 +276,29 @@ pub mod tests {
                 let msg: Value = serde_json::from_slice(&self.buf[8..8 + len]).unwrap();
                 self.buf.drain(..8 + len);
                 let mut reply = (self.answer)(&msg);
-                if let Some(n) = msg.get("nonce") {
+                if reply.get("nonce").is_none()
+                    && let Some(n) = msg.get("nonce")
+                {
                     reply["nonce"] = n.clone();
                 }
+                if reply.get("cmd").is_none()
+                    && let Some(c) = msg.get("cmd")
+                {
+                    reply["cmd"] = c.clone(); // as Discord does
+                }
                 self.inbox.push(msg);
-                let body = reply.to_string();
-                self.out.extend(FRAME.to_le_bytes());
-                self.out.extend((body.len() as u32).to_le_bytes());
-                self.out.extend(body.bytes());
+                self.push(reply);
             }
             Ok(b.len())
         }
         fn flush(&mut self) -> io::Result<()> {
             Ok(())
+        }
+    }
+
+    impl Pipe for FakeDiscord {
+        fn waiting(&self) -> io::Result<usize> {
+            Ok(self.out.len())
         }
     }
 
@@ -192,5 +329,21 @@ pub mod tests {
             "Not authenticated"
         );
         assert_eq!(rpc.stream.inbox[0], json!({ "v": 1, "client_id": "123" }));
+    }
+
+    #[test]
+    fn a_silent_discord_gives_up_at_the_deadline() {
+        let fake = FakeDiscord::new(|m| match m["cmd"].as_str() {
+            None => json!({ "evt": "READY" }),
+            _ => json!({}), // answers, but never with our nonce
+        });
+        let mut rpc = Rpc::open(fake, "1").unwrap();
+        rpc.stream.answer = Box::new(|_| json!({ "evt": "SOMETHING_ELSE", "nonce": null }));
+        let t = Instant::now();
+        let e = rpc
+            .command_for("GET_VOICE_SETTINGS", json!({}), Duration::from_millis(50))
+            .unwrap_err();
+        assert!(e.starts_with(SLOW), "{e}");
+        assert!(t.elapsed() < Duration::from_millis(500));
     }
 }

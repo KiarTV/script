@@ -49,6 +49,18 @@ real Discord connection, not a pressed shortcut. Plugins came first
   as soon as it starts (when Connect was done before), and connects again only when the
   pipe broke (Discord restarted), then retries once.
 
+## Update 2026-12-08: what Kiar's timings showed
+
+- Connect took 28 s, 24 of them Discord saying hello on a *second* connection opened just
+  after the first closed. Now there is one connection (`Link` in main.rs): opened at plugin
+  start, and Connect logs in on that same one.
+- Presses: the app side took 0 ms; Discord took 1–635 ms to answer GET_VOICE_SETTINGS (it
+  lists every audio device each time). A press no longer asks: the plugin subscribes to
+  `VOICE_SETTINGS_UPDATE` and keeps Discord's settings from it and every reply, so a flip
+  is one SET. A hold doesn't look anything up at all.
+- Every read has a deadline (2 s for commands, 55 s for the "Allow?" window, 30 s for
+  hello) via `PeekNamedPipe`, so a stuck Discord can't hang the plugin.
+
 ## Consequences
 
 - Muting in Discord itself, or from a script, isn't seen: the red light can be stale until

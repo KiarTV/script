@@ -31,7 +31,9 @@ took more than one try to understand.
 - Plugin protocol requests flatten the call into `{id, call, …}`: a call field named `id`
   collides with the request id (the plugin never answers). Settings use `setting`. [[0034-plugins-are-signed-helper-programs-from-kiars-store]]
 - Discord RPC puts back voice settings an app changed when that app disconnects: the
-  Discord plugin must keep its connection open, never one connection per press. [[0035-discord-mute-and-deafen-through-a-plugin-on-a-key-or-as-a-st]]
+  Discord plugin must keep its connection open, never one connection per press. Never open
+  a second one either (Discord took 24 s to greet it), and don't ask GET_VOICE_SETTINGS per
+  press (1–635 ms: it lists audio devices); follow VOICE_SETTINGS_UPDATE instead. [[0035-discord-mute-and-deafen-through-a-plugin-on-a-key-or-as-a-st]]
 - Working on a plugin: `pnpm plugin dev <id>` with `pnpm tauri dev`, never pack/install by
   hand. A dev build needs its own Connect (its folder is target/dev-plugins/<id>). [[0036-plugin-dev-builds-run-unsigned-in-the-debug-app-and-restart-]]
 - Before publishing a plugin: `cargo test -p plugins -- --ignored` checks every package in
