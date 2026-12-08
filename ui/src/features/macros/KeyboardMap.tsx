@@ -161,8 +161,9 @@ export function KeyboardMap(props: Props) {
   const groups = [...byKey].flatMap(([id, ms]) => {
     const c = keyCenter(id, keys);
     const t = keyTop(id, keys);
-    // The drawn board keeps every callout above it, like G HUB; the photo needs side ones.
-    return c && t ? [{ id, ms, c, t, side: PHOTO ? sideOf(id) : ("top" as const) }] : [];
+    // The drawn board keeps callouts above it, like G HUB, except G1–G5: their column gets
+    // side labels as on the photo, cleaner than long lines up from the board's edge.
+    return c && t ? [{ id, ms, c, t, side: PHOTO || isGkey(id) ? sideOf(id) : ("top" as const) }] : [];
   });
   const top = groups.filter((g) => g.side === "top");
   const left = groups.filter((g) => g.side === "left");
