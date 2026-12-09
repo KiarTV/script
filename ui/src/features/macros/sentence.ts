@@ -54,14 +54,14 @@ function actionParts(a: Action): Part[] {
   }
 }
 
-function stepParts(s: Step, watch: Area | null): Part[] {
+function stepParts(s: Step, watch: Area | null, extra = 0): Part[] {
   switch (s.kind) {
     case "find_image":
       return [T(s.keep_looking ? "wait for " : "look for "), I(s.template), T(" in "), P(placeName(s.area ?? watch))];
     case "read_text":
       return [T(s.keep_looking ? "wait until " : "check that "), P(placeName(s.area ?? watch)), T(" reads "), R(s.look_for)];
     case "wait":
-      return [T(`wait ${s.ms >= 1000 ? `${s.ms / 1000} s` : `${s.ms} ms`}`)];
+      return [T(`wait ${extra > 0 ? `${s.ms}–${s.ms + extra} ms` : s.ms >= 1000 ? `${s.ms / 1000} s` : `${s.ms} ms`}`)];
     case "click":
       return [T(s.times > 1 ? `${clickWords(s)} ${s.times} times` : clickWords(s))];
     case "do": {
@@ -99,7 +99,7 @@ export function sentence(m: Macro): Part[] {
       watch = s.area;
       continue;
     }
-    const p = stepParts(s, watch);
+    const p = stepParts(s, watch, m.wait_random_ms ?? 0);
     if (p.length) phrases.push(p);
   }
   if (phrases.length === 0) return [...lead, T("do nothing yet.")];

@@ -28,6 +28,13 @@ pub struct Macro {
     /// Toggle/once flips it on each press; hold turns it on while the key is down.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plugin_key: Option<PluginKey>,
+    /// Every wait of the steps lasts up to this many ms longer, at random (ADR 0037).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub wait_random_ms: u64,
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -70,6 +77,8 @@ struct MacroFile {
     light: Option<Light>,
     #[serde(default)]
     plugin_key: Option<PluginKey>,
+    #[serde(default)]
+    wait_random_ms: u64,
 }
 
 impl From<MacroFile> for Macro {
@@ -102,6 +111,7 @@ impl From<MacroFile> for Macro {
             permissions: f.permissions,
             light: f.light,
             plugin_key: f.plugin_key,
+            wait_random_ms: f.wait_random_ms,
         }
     }
 }
@@ -467,6 +477,7 @@ impl Macro {
             permissions: Vec::new(),
             light: None,
             plugin_key: None,
+            wait_random_ms: 0,
         };
         m.derive_permissions();
         m

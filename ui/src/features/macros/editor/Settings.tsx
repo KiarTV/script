@@ -197,6 +197,14 @@ export function TriggerSettings({ draft, update }: { draft: Macro; update: (p: P
             </Field>
           </>
         )}
+        <Field label="Waits vary by up to (ms)">
+          <TextInput
+            label="Waits vary by up to"
+            value={String(draft.wait_random_ms ?? 0)}
+            onChange={(v) => update({ wait_random_ms: num(v) })}
+          />
+          <Hint>Each wait between steps lasts up to this much longer, a different amount each time. 0 keeps waits exact.</Hint>
+        </Field>
         <Field label="Only in window (program name, empty = any window)">
           <TextInput label="Only in window" value={draft.window?.value ?? ""} placeholder="RobloxPlayerBeta.exe" onChange={setWindow} />
           <button

@@ -58,3 +58,7 @@ test("hand-edited code and empty macros say so", () => {
   expect(text({ ...autoClick, code_manual: true, code: "x()" })).toBe("While Ctrl+Alt+C is on, run code edited by hand.");
   expect(text({ ...autoClick, steps: [] })).toBe("While Ctrl+Alt+C is on, do nothing yet.");
 });
+
+test("waits that vary read as a range", () => {
+  expect(text({ ...autoClick, wait_random_ms: 40 })).toContain("then wait 80–120 ms");
+});

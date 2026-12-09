@@ -79,7 +79,7 @@ pub fn generate(m: &Macro) -> String {
         let mut states = String::new();
         for (i, step) in m.steps.iter().enumerate() {
             let mut code = mark(&m.steps, i);
-            step_code(step, targets(&m.steps, i), &mut code);
+            macro_step_code(m, step, targets(&m.steps, i), &mut code);
             let word = if i == 0 { "if" } else { "elseif" };
             let _ = write!(states, "{word} at == {} then\n{}", i + 1, indent(&code));
         }
@@ -93,7 +93,7 @@ pub fn generate(m: &Macro) -> String {
     } else {
         for (i, step) in m.steps.iter().enumerate() {
             body.push_str(&mark(&m.steps, i));
-            step_code(step, Targets::default(), &mut body);
+            macro_step_code(m, step, Targets::default(), &mut body);
         }
     }
     let once = matches!(
@@ -267,6 +267,16 @@ pub fn card_code(step: &Step) -> String {
     let mut out = String::new();
     step_code(step, Targets::default(), &mut out);
     out
+}
+
+/// A step inside its macro: waits get the macro's random extra (ADR 0037).
+fn macro_step_code(m: &Macro, step: &Step, to: Targets, out: &mut String) {
+    match step {
+        Step::Wait { ms } if m.wait_random_ms > 0 => {
+            let _ = writeln!(out, "wait({ms}, {{ jitter = {} }})", m.wait_random_ms);
+        }
+        _ => step_code(step, to, out),
+    }
 }
 
 fn step_code(step: &Step, to: Targets, out: &mut String) {
@@ -534,6 +544,18 @@ pub(crate) mod tests {
     use super::*;
     use crate::model::Step;
     use vision::area::Preset;
+
+    #[test]
+    fn waits_get_the_macros_random_extra() {
+        let mut m = Macro::new("Vary");
+        m.steps = vec![Step::click(), Step::Wait { ms: 80 }];
+        assert!(generate(&m).contains("wait(80)\n"));
+        m.wait_random_ms = 40;
+        assert!(generate(&m).contains("wait(80, { jitter = 40 })\n"));
+        // Saved files without it stay as they were.
+        let json = serde_json::to_string(&Macro::new("Plain")).unwrap();
+        assert!(!json.contains("wait_random_ms"));
+    }
 
     #[test]
     fn auto_click_matches_the_mockup() {
