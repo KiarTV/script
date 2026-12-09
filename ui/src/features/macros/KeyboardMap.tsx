@@ -23,7 +23,7 @@ import {
   sideOf,
   keyLabel,
 } from "./keyboard";
-import { PixelIcon } from "../shell/PixelIcon";
+import { CROSS, PixelIcon } from "../shell/PixelIcon";
 import type { Backlight } from "./api";
 import type { Macro } from "./types";
 import { PHOTO_FILE, lightSrc, useBoardPrefs } from "./boardPrefs";
@@ -32,7 +32,6 @@ import { drawnBoard } from "./layouts";
 const PAD = 0.45; // case around the keys
 const LABEL_W = 4.2;
 const ROW_H = 1.7; // a callout: name over its key chip
-const CROSS = ["........", ".##..##.", "..####..", "...##...", "..####..", ".##..##.", "........", "........"];
 // Legends a real keyboard prints as symbols, drawn on the bitmap grid like the rest of the app.
 const LEFT = ["........", "..#.....", ".##.....", "########", "########", ".##.....", "..#.....", "........"];
 const SHIFT = ["...##...", "..#..#..", ".#....#.", "###..###", "..#..#..", "..#..#..", "..####..", "........"];

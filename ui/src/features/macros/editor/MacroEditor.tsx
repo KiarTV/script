@@ -4,6 +4,7 @@ import { api } from "../api";
 import { useMacros } from "../store";
 import { placeName, pluginDo, sentence, triggerLabel } from "../sentence";
 import { Dialog, Sentence, Switch, outlineBtn as dialogBtn, primaryBtn } from "../parts";
+import { CROSS, PixelIcon } from "../../shell/PixelIcon";
 import { exitsOf, leadFor, leadOf, leadWords, setLead, type Exit, type Lead } from "./exits";
 import { EXIT_WORD, ExitStrip, exitId, laneRoom, links, Wires, type Pull } from "./Wires";
 import { keyLabel } from "../keyboard";
@@ -100,6 +101,13 @@ export function MacroEditor({ saved }: { saved: Macro }) {
     setSel(i + 1);
   };
   const fail = (e: unknown) => setStatus({ ok: false, text: String(e) });
+  const showRun = tested && !!(traces?.length || lastError) && !isRunning;
+  // "Changes saved." and the like go by themselves; problems stay until closed.
+  useEffect(() => {
+    if (!status?.ok) return;
+    const t = setTimeout(() => setStatus(null), 4000);
+    return () => clearTimeout(t);
+  }, [status]);
 
   /** The answer to "Save changes?" when leaving with unsaved edits: go on, or stay (null). */
   const answerLeave = async (keep: boolean | null) => {
@@ -622,31 +630,36 @@ export function MacroEditor({ saved }: { saved: Macro }) {
           </div>
         )}
 
-        {tested && (traces?.length || lastError) && !isRunning ? (
-          <div role="status" className="flex flex-col gap-1 rounded-[6px] bg-lens-soft px-4 py-3 text-sm text-lens-ink">
-            <span className="font-semibold">{lastError ? "Test run stopped" : "Test run finished"}</span>
-            {(traces ?? []).map((t, i) => (
-              <span key={i}>{t}</span>
-            ))}
-            {lastError && (
-              <span className="font-semibold">
-                {lastError.line ? `Line ${lastError.line}: ` : ""}
-                {lastError.message}
-              </span>
+        {/* Pinned to the bottom of the view: on a long macro or a small window the end of the
+            page is out of sight, and these answer what you just did. */}
+        {(showRun || status || notice) && (
+          <div className="sticky bottom-4 z-10 mt-auto flex flex-col gap-2">
+            {showRun && (
+              <Note tone={lastError ? "bad" : "ok"} onClose={() => setTested(false)}>
+                <span className="font-semibold">{lastError ? "Test run stopped" : "Test run finished"}</span>
+                <span className="flex max-h-[30vh] flex-col gap-1 overflow-y-auto font-normal">
+                  {(traces ?? []).map((t, i) => (
+                    <span key={i}>{t}</span>
+                  ))}
+                </span>
+                {lastError && (
+                  <span className="font-semibold">
+                    {lastError.line ? `Line ${lastError.line}: ` : ""}
+                    {lastError.message}
+                  </span>
+                )}
+              </Note>
             )}
-          </div>
-        ) : null}
-        {status && (
-          <div
-            role={status.ok ? "status" : "alert"}
-            className={`rounded-[6px] px-4 py-3 text-sm font-semibold ${status.ok ? "bg-lens-soft text-lens-ink" : "bg-danger-soft text-danger"}`}
-          >
-            {status.text}
-          </div>
-        )}
-        {notice && (
-          <div role="status" className="stay-light rounded-[6px] bg-highlight px-4 py-3 text-sm font-semibold text-ink">
-            {notice}
+            {status && (
+              <Note tone={status.ok ? "ok" : "bad"} onClose={() => setStatus(null)}>
+                {status.text}
+              </Note>
+            )}
+            {notice && (
+              <Note tone="notice" onClose={() => useMacros.setState({ notice: null })}>
+                {notice}
+              </Note>
+            )}
           </div>
         )}
       </section>
@@ -842,6 +855,27 @@ function StepCard(props: {
         </span>
       </button>
       {props.ports}
+    </div>
+  );
+}
+
+/** A message pinned under the editor: the test run's log, a save, a script's notify(). */
+function Note({ tone, onClose, children }: { tone: "ok" | "bad" | "notice"; onClose: () => void; children: ReactNode }) {
+  const look = { ok: "bg-lens-soft text-lens-ink", bad: "bg-danger-soft text-danger", notice: "stay-light bg-highlight text-ink" }[tone];
+  return (
+    <div
+      role={tone === "bad" ? "alert" : "status"}
+      className={`flex items-start gap-3 rounded-[6px] px-4 py-3 text-sm font-semibold shadow-[0_10px_28px_-10px_color-mix(in_srgb,var(--color-shade)_45%,transparent)] ${look}`}
+    >
+      <div className="flex min-w-0 flex-1 flex-col gap-1">{children}</div>
+      <button
+        type="button"
+        onClick={onClose}
+        aria-label="Close message"
+        className="-my-1 -mr-2 flex size-8 flex-none cursor-pointer items-center justify-center rounded border-none bg-transparent p-0 text-current opacity-70 hover:opacity-100"
+      >
+        <PixelIcon rows={CROSS} />
+      </button>
     </div>
   );
 }
