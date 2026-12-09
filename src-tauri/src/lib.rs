@@ -53,6 +53,17 @@ pub fn run() -> tauri::Result<()> {
             show_main(app)
         }))
         .plugin(tauri_plugin_notification::init())
+        // Size and place only, never visibility (a --hidden start stays in the tray). The
+        // plugin skips a saved position that is on no connected monitor.
+        .plugin(
+            tauri_plugin_window_state::Builder::new()
+                .with_state_flags(
+                    tauri_plugin_window_state::StateFlags::SIZE
+                        | tauri_plugin_window_state::StateFlags::POSITION
+                        | tauri_plugin_window_state::StateFlags::MAXIMIZED,
+                )
+                .build(),
+        )
         // Windows starts the app with --hidden at sign-in: tray only, hotkeys armed.
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
