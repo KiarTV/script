@@ -64,6 +64,8 @@ struct At {
 /// A fast loop changes card every few ms; the editor hears at most this often, and again
 /// whenever the script waits, so a card it stays on is always shown.
 const STEP_EVERY: Duration = Duration::from_millis(50);
+/// How often a look tries again while the window can't be seen.
+const CAPTURE_RETRY: Duration = Duration::from_millis(250);
 
 impl MacroHost {
     pub(crate) fn new(
@@ -119,13 +121,27 @@ impl MacroHost {
         }
     }
 
+    /// The window's picture. While it can't be seen (minimized, Alt+Tab's switcher in
+    /// front, the game not open) this waits until it can, instead of failing the macro.
     fn grab(&self) -> Result<Captured, String> {
-        let c = self
-            .inner
-            .backends
-            .capture
-            .grab(&target_of(&self.m))
-            .map_err(|e| e.to_string())?;
+        let mut told = false;
+        let c = loop {
+            match self.inner.backends.capture.grab(&target_of(&self.m)) {
+                Ok(c) => break c,
+                Err(e) => {
+                    if !told {
+                        tracing::info!(id = %self.m.id, "can't see the window, waiting: {e}");
+                        self.trace(format!(
+                            "can't see the window, waiting until it's back ({e})"
+                        ));
+                        told = true;
+                    }
+                    if self.flag.wait(CAPTURE_RETRY) {
+                        return Err(script::STOPPED.to_owned());
+                    }
+                }
+            }
+        };
         *lock(&self.geometry) = Some((c.image.width(), c.image.height(), c.origin.0, c.origin.1));
         Ok(c)
     }
