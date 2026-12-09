@@ -12,6 +12,7 @@ use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
 };
+use tauri_plugin_notification::NotificationExt;
 
 pub struct AppState {
     pub engine: Engine,
@@ -51,6 +52,7 @@ pub fn run() -> tauri::Result<()> {
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             show_main(app)
         }))
+        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             init_log(app.handle());
             // Built here, not from the config ("create": false), only so the page may read the
@@ -227,14 +229,38 @@ fn on_engine_event(app: &AppHandle, event: EngineEvent) {
         EngineEvent::Stopped { id } => ("macro-stopped", ev(id, None, None)),
         EngineEvent::Error { id, message, line } => {
             tracing::warn!(%id, ?line, "macro error: {message}");
+            toast_if_hidden(app, &id, &message);
             ("macro-error", ev(id, Some(message), line))
         }
         EngineEvent::Trace { id, line } => ("macro-trace", ev(id, Some(line), None)),
-        EngineEvent::Notify { id, text } => ("macro-notify", ev(id, Some(text), None)),
+        EngineEvent::Notify { id, text } => {
+            toast_if_hidden(app, &id, &text);
+            ("macro-notify", ev(id, Some(text), None))
+        }
         EngineEvent::Step { .. } => return,
     };
     let _ = app.emit(name, payload);
     update_tray(app);
+}
+
+/// A Windows toast, only while the window is hidden (the page shows it otherwise). Local
+/// only: nothing leaves the PC.
+fn toast_if_hidden(app: &AppHandle, id: &str, text: &str) {
+    let visible = app
+        .get_webview_window("main")
+        .is_some_and(|w| w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false));
+    if visible {
+        return;
+    }
+    let title = app
+        .try_state::<AppState>()
+        .and_then(|s| s.storage.load_all().ok())
+        .and_then(|all| all.into_iter().find(|m| m.id == id))
+        .map_or_else(|| "Macro tool".to_owned(), |m| m.name);
+    if let Err(e) = app.notification().builder().title(title).body(text).show() {
+        // AtlasOS strips some WinRT parts, so toasts may not work on such a PC.
+        tracing::warn!("toast not shown (AtlasOS may lack the Windows notification parts): {e}");
+    }
 }
 
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
