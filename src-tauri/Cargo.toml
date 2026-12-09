@@ -16,6 +16,7 @@ plugins = { path = "../crates/plugins" }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 tauri = { version = "2.13.0", features = ["tray-icon"] }
+tauri-plugin-single-instance = "2.5.5"
 tracing = "0.1.44"
 tracing-subscriber = "0.3.23"
 vision = { version = "0.1.0", path = "../crates/vision" }

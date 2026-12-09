@@ -47,6 +47,10 @@ const TRAY_ID: &str = "main";
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() -> tauri::Result<()> {
     tauri::Builder::default()
+        // First, as its docs require. A second launch exits; the first one shows its window.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            show_main(app)
+        }))
         .setup(|app| {
             init_log(app.handle());
             // Built here, not from the config ("create": false), only so the page may read the
@@ -243,12 +247,7 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
         .menu(&menu)
         .on_menu_event(|app, event| match event.id.as_ref() {
             "stop" => app.state::<AppState>().engine.stop_all(),
-            "show" => {
-                if let Some(w) = app.get_webview_window("main") {
-                    let _ = w.show();
-                    let _ = w.set_focus();
-                }
-            }
+            "show" => show_main(app),
             "quit" => {
                 // A moment to clean up (give the keyboard its lights back); the job object
                 // ends any plugin that doesn't.
@@ -264,6 +263,14 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     }
     tray.build(app)?;
     Ok(())
+}
+
+fn show_main(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
 }
 
 fn update_tray(app: &AppHandle) {
