@@ -245,3 +245,28 @@ test("the area is a 3×3 grid; Shift-click picks the block between two cells", (
   expect(document.body.textContent).toContain("check that 4 squares of the window reads");
   expect(grid.getAllByRole("button", { pressed: true })).toHaveLength(4);
 });
+
+test("leaving with unsaved edits asks first; Don't save leaves, Cancel stays", async () => {
+  show();
+  // Nothing changed: leaving doesn't ask.
+  expect((screen.getByRole("button", { name: "Save changes" }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.change(screen.getByRole("textbox", { name: "Macro name" }), { target: { value: "Renamed" } });
+
+  useMacros.getState().open(null);
+  const ask = await screen.findByRole("dialog", { name: "Save changes to Renamed?" });
+  fireEvent.click(within(ask).getByRole("button", { name: "Cancel" }));
+  expect(useMacros.getState().openId).toBe("1");
+
+  useMacros.getState().open(null);
+  fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Don't save" }));
+  expect(useMacros.getState().openId).toBeNull();
+  expect(api.saveMacro).not.toHaveBeenCalledWith(expect.objectContaining({ name: "Renamed" }));
+});
+
+test("Ctrl+S saves", async () => {
+  show();
+  fireEvent.change(screen.getByRole("textbox", { name: "Macro name" }), { target: { value: "Renamed" } });
+  fireEvent.keyDown(window, { key: "s", ctrlKey: true });
+  expect(await screen.findByText("Changes saved.")).toBeTruthy();
+  expect(api.saveMacro).toHaveBeenCalledWith(expect.objectContaining({ name: "Renamed" }));
+});

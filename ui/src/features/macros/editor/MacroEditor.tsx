@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as R
 import { api } from "../api";
 import { useMacros } from "../store";
 import { placeName, pluginDo, sentence, triggerLabel } from "../sentence";
-import { Sentence, Switch } from "../parts";
+import { Dialog, Sentence, Switch, outlineBtn as dialogBtn, primaryBtn } from "../parts";
 import { exitsOf, leadFor, leadOf, leadWords, setLead, type Exit, type Lead } from "./exits";
 import { EXIT_WORD, ExitStrip, exitId, laneRoom, links, Wires, type Pull } from "./Wires";
 import { keyLabel } from "../keyboard";
@@ -24,6 +24,7 @@ export function MacroEditor({ saved }: { saved: Macro }) {
   const traces = useMacros((s) => s.traces[saved.id]);
   const at = useMacros((s) => (isRunning ? s.at[saved.id] : undefined));
   const notice = useMacros((s) => (s.notice?.id === saved.id ? s.notice.text : null));
+  const leaving = useMacros((s) => s.leaving);
   const { open, save, remove, setEnabled, testRun, replace } = useMacros.getState();
 
   const [draft, setDraft] = useState<Macro>(saved);
@@ -62,9 +63,16 @@ export function MacroEditor({ saved }: { saved: Macro }) {
     setDraft((d) => ({ ...d, assets: m.assets, asset_info: m.asset_info }));
   };
 
+  // On/off and pictures change on the saved macro right away, not through the draft.
+  const unsaved =
+    JSON.stringify({ ...draft, enabled: saved.enabled, assets: saved.assets, asset_info: saved.asset_info }) !==
+    JSON.stringify(saved);
+  useEffect(() => useMacros.setState({ unsaved }), [unsaved]);
+  useEffect(() => () => useMacros.setState({ unsaved: false, leaving: null }), []);
+
   const doSave = async (): Promise<boolean> => {
     try {
-      const m = await save(draft);
+      const m = await save({ ...draft, enabled: saved.enabled });
       setDraft(m);
       setStatus({ ok: true, text: "Changes saved." });
       return true;
@@ -91,11 +99,26 @@ export function MacroEditor({ saved }: { saved: Macro }) {
   };
   const fail = (e: unknown) => setStatus({ ok: false, text: String(e) });
 
+  /** The answer to "Save changes?" when leaving with unsaved edits: go on, or stay (null). */
+  const answerLeave = async (keep: boolean | null) => {
+    const go = useMacros.getState().leaving;
+    if (keep === null || !go) return useMacros.setState({ leaving: null });
+    if (keep && !(await doSave())) return useMacros.setState({ leaving: null });
+    useMacros.setState({ unsaved: false, leaving: null });
+    go();
+  };
+
   // Ctrl+C / Ctrl+V / Ctrl+D on the selected card, through the Windows clipboard (ADR 0032).
   // Not while typing, and Ctrl+C leaves selected text to the browser.
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
       const k = e.key.toLowerCase();
+      // Ctrl+S saves from anywhere in the editor, typing included.
+      if (e.ctrlKey && !e.altKey && !e.shiftKey && k === "s") {
+        e.preventDefault();
+        if (!e.repeat && unsaved) void doSave();
+        return;
+      }
       if (!e.ctrlKey || e.altKey || e.shiftKey || e.repeat || !["c", "v", "d"].includes(k)) return;
       if (tab !== "steps" || draft.code_manual) return;
       if ((e.target as HTMLElement).closest("input, textarea, select, [contenteditable='true']")) return;
@@ -357,7 +380,9 @@ export function MacroEditor({ saved }: { saved: Macro }) {
             <button
               type="button"
               onClick={() => void doSave()}
-              className="min-h-11 cursor-pointer rounded-[6px] border-2 border-ink bg-ink px-[18px] font-ui text-sm font-semibold text-surface disabled:border-off disabled:bg-off disabled:text-muted"
+              disabled={!unsaved}
+              aria-keyshortcuts="Control+S"
+              className="min-h-11 cursor-pointer rounded-[6px] border-2 border-ink bg-ink px-[18px] font-ui text-sm font-semibold text-surface disabled:cursor-default disabled:border-off disabled:bg-off disabled:text-muted"
             >
               Save changes
             </button>
@@ -609,6 +634,23 @@ export function MacroEditor({ saved }: { saved: Macro }) {
           </div>
         )}
       </section>
+
+      {leaving && (
+        <Dialog label={`Save changes to ${draft.name}?`} onClose={() => void answerLeave(null)}>
+          <p className="m-0 text-[15px] text-ink">You changed this macro. Save it before you leave, or leave without the changes?</p>
+          <div className="flex flex-wrap justify-end gap-2">
+            <button type="button" onClick={() => void answerLeave(null)} className={dialogBtn}>
+              Cancel
+            </button>
+            <button type="button" onClick={() => void answerLeave(false)} className={dialogBtn}>
+              Don't save
+            </button>
+            <button type="button" autoFocus onClick={() => void answerLeave(true)} className={primaryBtn}>
+              Save
+            </button>
+          </div>
+        </Dialog>
+      )}
     </div>
   );
 }

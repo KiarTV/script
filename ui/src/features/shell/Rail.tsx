@@ -16,8 +16,12 @@ export const useNav = create<{
   sub: null,
   go: (page) => {
     // Leaving for another page closes an open macro, so Macros comes back to the board.
-    if (page !== "macros") useMacros.getState().open(null);
-    set({ page, sub: null });
+    // Unsaved edits: the editor asks first, and the page changes only once they're dealt with.
+    if (page === "macros") return set({ page, sub: null });
+    useMacros.getState().leave(() => {
+      useMacros.getState().open(null);
+      set({ page, sub: null });
+    });
   },
   goSub: (sub) => set({ sub }),
 }));
