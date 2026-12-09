@@ -76,6 +76,7 @@ pub fn run() -> tauri::Result<()> {
             commands::set_enabled,
             commands::run_macro,
             commands::stop_all,
+            commands::pause_hotkeys,
             commands::preview_code,
             commands::step_code,
             commands::window_programs,

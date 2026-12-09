@@ -156,6 +156,8 @@ pub(crate) struct Inner {
     macros: Mutex<HashMap<String, Armed>>,
     running: Mutex<HashMap<String, Arc<StopFlag>>>,
     keys: Mutex<HotkeyState>,
+    /// Hotkeys don't start macros until then: the editor is recording a hotkey.
+    hotkeys_paused: Mutex<Option<std::time::Instant>>,
     /// G HUB's current G-key bank, 0 = unknown.
     bank: AtomicU8,
     /// The pulse colour for macros without their own (Settings).
@@ -193,6 +195,7 @@ impl Engine {
             macros: Mutex::default(),
             running: Mutex::default(),
             keys: Mutex::default(),
+            hotkeys_paused: Mutex::default(),
             bank: AtomicU8::new(0),
             run_color: Mutex::new(crate::light::RUN_COLOR),
             run_lit: Mutex::default(),
@@ -266,11 +269,23 @@ impl Engine {
         Ok(m)
     }
 
+    /// Presses start no macro for `ms` (0 = from now on they do again), while the editor
+    /// records a hotkey. It ends by itself so a lost "done" can't leave hotkeys dead.
+    /// Releases still count (a held macro stops) and the panic key never goes through here.
+    pub fn pause_hotkeys(&self, ms: u64) {
+        let until = (ms > 0)
+            .then(|| std::time::Instant::now() + std::time::Duration::from_millis(ms.min(30_000)));
+        *lock(&self.inner.hotkeys_paused) = until;
+    }
+
     /// Feeds one physical key event (from the key listener) into the hotkey matcher.
     pub fn key_event(&self, vk: u16, down: bool) {
         let Some(mods) = lock(&self.inner.keys).update(vk, down) else {
             return; // key repeat or a modifier: nothing to match
         };
+        if down && lock(&self.inner.hotkeys_paused).is_some_and(|t| std::time::Instant::now() < t) {
+            return;
+        }
         let mut todo = Vec::new();
         let (mut bound, mut hits) = (false, Vec::new());
         for armed in lock(&self.inner.macros).values() {

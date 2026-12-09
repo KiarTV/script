@@ -248,3 +248,43 @@ export function placeLabels(xs: number[], width: number): Placed[] {
   }
   return out;
 }
+
+/** Windows key codes the engine names (hotkey.rs NAMED), besides A–Z, 0–9, Num0–9 and F1–F24. */
+const VK_NAMES: Record<number, string> = {
+  0x20: "Space",
+  0x0d: "Enter",
+  0x09: "Tab",
+  0x1b: "Esc",
+  0x08: "Backspace",
+  0x2d: "Insert",
+  0x2e: "Delete",
+  0x24: "Home",
+  0x23: "End",
+  0x21: "PageUp",
+  0x22: "PageDown",
+  0x25: "Left",
+  0x26: "Up",
+  0x27: "Right",
+  0x28: "Down",
+  0x13: "Pause",
+  0xe2: "<",
+  0xc0: "Ö",
+};
+
+/** The engine's name for a key from its Windows key code; null for modifiers and keys it has no name for. */
+export function vkName(vk: number): string | null {
+  if ((vk >= 0x30 && vk <= 0x39) || (vk >= 0x41 && vk <= 0x5a)) return String.fromCharCode(vk);
+  if (vk >= 0x60 && vk <= 0x69) return `Num${vk - 0x60}`;
+  if (vk >= 0x70 && vk <= 0x87) return `F${vk - 0x6f}`;
+  return VK_NAMES[vk] ?? null;
+}
+
+/**
+ * A key press as a hotkey ("Ctrl+Alt+C"), named like the engine does. WebView2's `keyCode`
+ * is the Windows key code, so letters follow the keyboard's language (Z on a German board).
+ */
+export function hotkeyOf(e: { keyCode: number; ctrlKey: boolean; altKey: boolean; shiftKey: boolean; metaKey: boolean }): string | null {
+  const key = vkName(e.keyCode);
+  if (!key) return null;
+  return [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", e.metaKey && "Win", key].filter(Boolean).join("+");
+}

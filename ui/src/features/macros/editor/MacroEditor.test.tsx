@@ -10,6 +10,7 @@ import type { Macro } from "../types";
 vi.mock("../api", () => ({
   api: {
     saveMacro: vi.fn(async (m: Macro) => m),
+    pauseHotkeys: vi.fn(async () => null),
     previewCode: vi.fn(async () => "-- code"),
     stepCode: vi.fn(async () => "mouse.left_click()\n"),
     templateUrl: vi.fn(async () => "data:,"),
@@ -37,7 +38,9 @@ const show = () => {
 
 test("editing the hotkey and saving sends the new trigger", async () => {
   show();
-  fireEvent.change(screen.getByRole("textbox", { name: "Hotkey" }), { target: { value: "F8" } });
+  const hotkey = screen.getByRole("button", { name: "Hotkey" });
+  fireEvent.click(hotkey);
+  fireEvent.keyDown(hotkey, { key: "F8", keyCode: 0x77 });
   fireEvent.click(screen.getByRole("button", { name: "Hold" }));
   expect(screen.getByText(/While you hold/)).toBeTruthy();
 
@@ -284,4 +287,18 @@ test("Ctrl+Z brings a removed step back, Ctrl+Y removes it again", async () => {
   expect(cards()).toBe(before);
   fireEvent.keyDown(document.body, { key: "y", ctrlKey: true });
   expect(cards()).toBe(before - 1);
+});
+
+test("recording a hotkey pauses hotkeys, takes the combo, and won't take Pause", () => {
+  show();
+  const hotkey = screen.getByRole("button", { name: "Hotkey" });
+  fireEvent.click(hotkey);
+  expect(api.pauseHotkeys).toHaveBeenLastCalledWith(15_000);
+  fireEvent.keyDown(hotkey, { key: "Pause", keyCode: 0x13 });
+  expect(screen.getByRole("alert").textContent).toContain("panic key");
+  fireEvent.keyDown(hotkey, { key: "Control", keyCode: 0x11, ctrlKey: true });
+  fireEvent.keyDown(hotkey, { key: "z", keyCode: 0x5a, ctrlKey: true });
+  expect(hotkey.textContent).toBe("Ctrl+Z");
+  expect(api.pauseHotkeys).toHaveBeenLastCalledWith(0);
+  expect(document.body.textContent).toContain("Ctrl+Z is on");
 });

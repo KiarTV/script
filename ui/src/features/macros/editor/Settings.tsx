@@ -1,5 +1,5 @@
 // The settings panel under the step cards: the trigger, or the selected step.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { api } from "../api";
 import { placeName, pluginDo } from "../sentence";
 import { block, cellsOf, firstCell, gridName } from "../areaGrid";
@@ -7,6 +7,7 @@ import { Seg } from "../parts";
 import type { Action, ActionName, Area, ClickAt, ClickStep, DoStep, HotkeyMode, Macro, Step, StepKind } from "../types";
 import { CaptureModal } from "./CaptureModal";
 import { useBoardPrefs } from "../boardPrefs";
+import { hotkeyOf, keyLabel } from "../keyboard";
 import { LookTest } from "./LookTest";
 import { CodeEditor } from "./CodeEditor";
 import { runningActions, usePlugins } from "../../plugins/store";
@@ -177,7 +178,7 @@ export function TriggerSettings({ draft, update }: { draft: Macro; update: (p: P
         {t.kind === "hotkey" && (
           <>
             <Field label="Hotkey">
-              <TextInput label="Hotkey" value={t.keys} placeholder="Ctrl+Alt+C" onChange={(keys) => update({ trigger: { ...t, keys } })} />
+              <HotkeyRecorder keys={t.keys} onChange={(keys) => update({ trigger: { ...t, keys } })} />
             </Field>
             <Field label="Mode">
               <Seg<HotkeyMode>
@@ -849,6 +850,73 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 }
 
 /** Help for a field, shown while you're in it. */
+const RECORD_MS = 15_000;
+
+/** Click, then press the key or combo. Meanwhile hotkeys start no macro, so pressing a key
+ * that's already taken doesn't run what's on it; the panic key still works. */
+function HotkeyRecorder({ keys, onChange }: { keys: string; onChange: (keys: string) => void }) {
+  const [rec, setRec] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  // Space and Enter would click the button again on key up, right after being recorded.
+  const swallowUp = useRef(false);
+  useEffect(() => {
+    if (!rec) return;
+    void api.pauseHotkeys(RECORD_MS).catch(() => undefined);
+    const stop = setTimeout(() => setRec(false), RECORD_MS);
+    return () => {
+      clearTimeout(stop);
+      void api.pauseHotkeys(0).catch(() => undefined);
+    };
+  }, [rec]);
+  const onKeyDown = (e: KeyboardEvent<HTMLButtonElement>) => {
+    if (!rec) return;
+    e.preventDefault();
+    e.stopPropagation(); // not Ctrl+S, Ctrl+Z… of the editor
+    if (e.repeat) return;
+    const mods = e.ctrlKey || e.altKey || e.shiftKey || e.metaKey;
+    if (e.key === "Escape" && !mods) return setRec(false);
+    if (e.key === "Pause") return setNote("Pause is the panic key: it always stops every macro.");
+    const k = hotkeyOf(e);
+    if (!k) {
+      if (!["Control", "Alt", "Shift", "Meta", "AltGraph"].includes(e.key)) setNote("That key can't be a hotkey. Try another.");
+      return;
+    }
+    swallowUp.current = true;
+    setNote(null);
+    setRec(false);
+    onChange(k);
+  };
+  return (
+    <>
+      <button
+        type="button"
+        aria-label="Hotkey"
+        aria-pressed={rec}
+        onClick={() => {
+          setNote(null);
+          setRec((r) => !r);
+        }}
+        onKeyDown={onKeyDown}
+        onKeyUp={(e) => {
+          if (swallowUp.current) e.preventDefault();
+          swallowUp.current = false;
+        }}
+        onBlur={() => setRec(false)}
+        className={`box-border min-h-11 cursor-pointer rounded-[6px] border-2 bg-surface px-3 text-left font-mono text-sm ${rec ? "border-ink text-muted" : "border-off text-ink"}`}
+      >
+        {rec ? "Press the key or combo…" : keys.trim() ? keyLabel(keys) : "Click, then press a key"}
+      </button>
+      {note ? (
+        <p role="alert" className="m-0 text-[13px] leading-snug text-danger">
+          {note}
+        </p>
+      ) : (
+        <Hint>{rec ? "Esc stops recording. Your hotkeys start nothing until you've pressed one." : "Click it, then press the key or combo you want."}</Hint>
+      )}
+    </>
+  );
+}
+
 function Hint({ children }: { children: React.ReactNode }) {
   return <p className="m-0 hidden text-[13px] leading-snug text-muted group-focus-within/f:block">{children}</p>;
 }

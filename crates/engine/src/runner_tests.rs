@@ -201,6 +201,22 @@ fn toggle_starts_and_stops_and_ignores_key_repeat() {
 }
 
 #[test]
+fn paused_hotkeys_start_nothing_until_resumed() {
+    let r = rig("paused");
+    let m = macro_with(HotkeyMode::Toggle, Some(10));
+    let id = m.id.clone();
+    r.engine.upsert(m).unwrap();
+    r.engine.pause_hotkeys(10_000);
+    press_combo(&r.engine);
+    assert!(!r.engine.is_running(&id));
+    r.engine.key_event(C, false);
+    r.engine.pause_hotkeys(0);
+    r.engine.key_event(C, true);
+    assert!(r.engine.is_running(&id));
+    r.engine.stop_all();
+}
+
+#[test]
 fn hold_runs_while_key_is_down() {
     let r = rig("hold");
     let m = macro_with(HotkeyMode::Hold, Some(10));

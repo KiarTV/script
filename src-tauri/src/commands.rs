@@ -103,6 +103,12 @@ pub fn stop_all(state: State<AppState>) {
     state.engine.stop_all();
 }
 
+/// While the editor records a hotkey, presses start no macro (for `ms`; 0 ends it).
+#[tauri::command]
+pub fn pause_hotkeys(state: State<AppState>, ms: u64) {
+    state.engine.pause_hotkeys(ms);
+}
+
 #[tauri::command]
 pub fn preview_code(m: Macro) -> String {
     codegen::generate(&m)
