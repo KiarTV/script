@@ -197,6 +197,18 @@ body {
   animation: stopped 0.18s steps(1, end);
 }
 
+/* A toast rises into place once, sharpening as it lands. */
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+    filter: blur(3px);
+  }
+}
+.toast-in {
+  animation: toast-in 0.26s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

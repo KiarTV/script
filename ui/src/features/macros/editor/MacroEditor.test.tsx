@@ -302,3 +302,12 @@ test("recording a hotkey pauses hotkeys, takes the combo, and won't take Pause",
   expect(api.pauseHotkeys).toHaveBeenLastCalledWith(0);
   expect(document.body.textContent).toContain("Ctrl+Z is on");
 });
+
+test("a log says the same line in a row once, with how many times", async () => {
+  const { collapseLog } = await import("./MacroEditor");
+  expect(collapseLog(["a", "a", "b", "a"])).toEqual([
+    { text: "a", n: 2 },
+    { text: "b", n: 1 },
+    { text: "a", n: 1 },
+  ]);
+});

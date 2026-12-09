@@ -37,6 +37,7 @@ export function MacroEditor({ saved }: { saved: Macro }) {
   const [adding, setAdding] = useState(false);
   const [generated, setGenerated] = useState("");
   const [tested, setTested] = useState(false);
+  const [runs, setRuns] = useState(0);
   /** The step being dragged by its top bar; the cards reorder live under the pointer. */
   const [dragging, setDragging] = useState<number | null>(null);
   /** The exit whose strip is open, the wire being pulled from one, and the exit a new step connects to (ADR 0030). */
@@ -88,6 +89,7 @@ export function MacroEditor({ saved }: { saved: Macro }) {
   const doTestRun = async () => {
     if (await doSave()) {
       setTested(true);
+      setRuns((n) => n + 1);
       await testRun(draft.id);
       setStatus(null);
     }
@@ -101,7 +103,9 @@ export function MacroEditor({ saved }: { saved: Macro }) {
     setSel(i + 1);
   };
   const fail = (e: unknown) => setStatus({ ok: false, text: String(e) });
-  const showRun = tested && !!(traces?.length || lastError) && !isRunning;
+  const runDone = tested && !!(traces?.length || lastError) && !isRunning;
+  const log = collapseLog(traces ?? []);
+  const logBox = useRef<HTMLElement>(null);
   // "Changes saved." and the like go by themselves; problems stay until closed.
   useEffect(() => {
     if (!status?.ok) return;
@@ -630,35 +634,54 @@ export function MacroEditor({ saved }: { saved: Macro }) {
           </div>
         )}
 
-        {/* Pinned to the bottom of the view: on a long macro or a small window the end of the
-            page is out of sight, and these answer what you just did. */}
-        {(showRun || status || notice) && (
-          <div className="sticky bottom-4 z-10 mt-auto flex flex-col gap-2">
-            {showRun && (
-              <Note tone={lastError ? "bad" : "ok"} onClose={() => setTested(false)}>
-                <span className="font-semibold">{lastError ? "Test run stopped" : "Test run finished"}</span>
-                <span className="flex max-h-[30vh] flex-col gap-1 overflow-y-auto font-normal">
-                  {(traces ?? []).map((t, i) => (
-                    <span key={i}>{t}</span>
-                  ))}
-                </span>
-                {lastError && (
-                  <span className="font-semibold">
-                    {lastError.line ? `Line ${lastError.line}: ` : ""}
-                    {lastError.message}
-                  </span>
-                )}
-              </Note>
+        {tested && (log.length > 0 || lastError) && (
+          <section ref={logBox} aria-label="Test run log" className="flex scroll-mt-6 flex-col gap-3 border-t border-border pt-6">
+            <h2 className="m-0 font-heading text-xl font-semibold">Test run log</h2>
+            <ol className="m-0 flex max-h-[40vh] list-none flex-col overflow-y-auto p-0 font-mono text-[13px] leading-relaxed text-ink">
+              {log.map((l, i) => (
+                <li key={i} className="flex items-baseline gap-3 border-b border-border py-1 last:border-none">
+                  <span className="min-w-0 flex-1 break-words">{l.text}</span>
+                  {l.n > 1 && <span className="flex-none text-muted">×{l.n}</span>}
+                </li>
+              ))}
+              {lastError && (
+                <li className="py-1 font-semibold text-danger">
+                  {lastError.line ? `Line ${lastError.line}: ` : ""}
+                  {lastError.message}
+                </li>
+              )}
+            </ol>
+          </section>
+        )}
+
+        {/* Toasts: one or two lines about what just happened, pinned to the bottom of the
+            view so a long macro or a small window can't hide them. The log stays on the page. */}
+        {(runDone || status || notice) && (
+          <div className="pointer-events-none sticky bottom-5 z-10 mt-auto flex flex-col items-end gap-2">
+            {runDone && (
+              <Toast
+                key={`run-${runs}`}
+                tone={lastError ? "bad" : "ok"}
+                onClose={() => setTested(false)}
+                action={{
+                  label: traces?.length ? `Show log (${traces.length})` : "Show log",
+                  onClick: () => logBox.current?.scrollIntoView({ behavior: "smooth" }),
+                }}
+              >
+                {lastError
+                  ? `Test run stopped${lastError.line ? ` at line ${lastError.line}` : ""}: ${lastError.message}`
+                  : "Test run finished."}
+              </Toast>
             )}
             {status && (
-              <Note tone={status.ok ? "ok" : "bad"} onClose={() => setStatus(null)}>
+              <Toast key={status.text} tone={status.ok ? "ok" : "bad"} onClose={() => setStatus(null)}>
                 {status.text}
-              </Note>
+              </Toast>
             )}
             {notice && (
-              <Note tone="notice" onClose={() => useMacros.setState({ notice: null })}>
+              <Toast key={notice} tone="notice" onClose={() => useMacros.setState({ notice: null })}>
                 {notice}
-              </Note>
+              </Toast>
             )}
           </div>
         )}
@@ -859,20 +882,47 @@ function StepCard(props: {
   );
 }
 
-/** A message pinned under the editor: the test run's log, a save, a script's notify(). */
-function Note({ tone, onClose, children }: { tone: "ok" | "bad" | "notice"; onClose: () => void; children: ReactNode }) {
-  const look = { ok: "bg-lens-soft text-lens-ink", bad: "bg-danger-soft text-danger", notice: "stay-light bg-highlight text-ink" }[tone];
+/** A script's log with the same line in a row said once, with how many times. */
+export function collapseLog(lines: string[]): { text: string; n: number }[] {
+  const out: { text: string; n: number }[] = [];
+  for (const text of lines) {
+    const last = out.at(-1);
+    if (last?.text === text) last.n += 1;
+    else out.push({ text, n: 1 });
+  }
+  return out;
+}
+
+const TOAST_MARK = { ok: "bg-surface", bad: "bg-danger", notice: "bg-highlight" } as const;
+
+/** What just happened, on an ink plate (DESIGN.md: plate, not shadow): a mark, a line or two, maybe one action. */
+function Toast(props: {
+  tone: keyof typeof TOAST_MARK;
+  onClose: () => void;
+  action?: { label: string; onClick: () => void };
+  children: ReactNode;
+}) {
   return (
     <div
-      role={tone === "bad" ? "alert" : "status"}
-      className={`flex items-start gap-3 rounded-[6px] px-4 py-3 text-sm font-semibold shadow-[0_10px_28px_-10px_color-mix(in_srgb,var(--color-shade)_45%,transparent)] ${look}`}
+      role={props.tone === "bad" ? "alert" : "status"}
+      className="toast-in pointer-events-auto flex w-max max-w-[min(520px,100%)] items-start gap-3 rounded-[6px] bg-ink py-2.5 pr-2 pl-4 font-ui text-sm text-surface shadow-[0_10px_24px_-6px_color-mix(in_srgb,var(--color-shade)_45%,transparent)]"
     >
-      <div className="flex min-w-0 flex-1 flex-col gap-1">{children}</div>
+      <span aria-hidden="true" className={`mt-[5px] size-2.5 flex-none ${TOAST_MARK[props.tone]}`} />
+      <span className="line-clamp-2 min-w-0 flex-1 py-px leading-snug font-semibold break-words">{props.children}</span>
+      {props.action && (
+        <button
+          type="button"
+          onClick={props.action.onClick}
+          className="-my-1 min-h-8 flex-none cursor-pointer rounded border-none bg-transparent px-2 font-ui text-sm font-semibold whitespace-nowrap text-surface underline underline-offset-4 hover:no-underline"
+        >
+          {props.action.label}
+        </button>
+      )}
       <button
         type="button"
-        onClick={onClose}
+        onClick={props.onClose}
         aria-label="Close message"
-        className="-my-1 -mr-2 flex size-8 flex-none cursor-pointer items-center justify-center rounded border-none bg-transparent p-0 text-current opacity-70 hover:opacity-100"
+        className="-my-1 flex size-8 flex-none cursor-pointer items-center justify-center rounded border-none bg-transparent p-0 text-surface opacity-70 hover:opacity-100"
       >
         <PixelIcon rows={CROSS} />
       </button>
