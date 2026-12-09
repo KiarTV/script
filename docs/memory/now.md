@@ -2,7 +2,7 @@
 type: memory
 description: Current state of the build — phase, in progress, next up. Update after every milestone.
 inject: always
-updated: 2026-12-08
+updated: 2026-12-09
 ---
 # Now
 
@@ -27,6 +27,11 @@ instead of appending history (history goes in `sessions/`).
   the app's own right-click menu everywhere, no browser menu [[0033-right-click-menus-in-the-apps-own-look-everywhere]].
 
 ## In progress
+- QoL batch (2026-12-09), on phase-4, not yet tried in the real app: unsaved-edits guard +
+  Ctrl+S, undo/redo on steps, waits vary at random [[0037-waits-can-vary-at-random-set-once-per-macro]], hotkey recorded by pressing
+  it, single instance, toasts while hidden, tray left-click, Start with Windows, window
+  state, Open log folder. Kiar tests: second launch, toast on AtlasOS, autostart (release
+  build). Skipped for now: bigger keyboard map / cut-off callouts at 1280×800.
 - Phase 4b Plugins (PLAN §8, [[0034-plugins-are-signed-helper-programs-from-kiars-store]]):
   steps 1–3 done (host, signing, Settings → Plugins; Logitech plugin, installed on Kiar's
   PC from dist/plugins/logitech; the store: migration applied, Admin publish, silent
