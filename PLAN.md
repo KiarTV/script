@@ -50,7 +50,6 @@ macro-tool/
 ├─ CLAUDE.md
 ├─ PLAN.md
 ├─ docs/
-│  ├─ design/macros-studio-mockup.html   # UI reference (see §7)
 │  └─ decisions/                         # short ADRs, one per big decision
 ├─ crates/
 │  ├─ engine/      # macro model, scheduler, runner, triggers, panic stop
@@ -170,8 +169,8 @@ script can't hang the app. Every call checks the stop flag.
 
 ## 7. UI (from the approved mockup)
 
-Reference: `docs/design/macros-studio-mockup.html` (a design-canvas source file; read
-it for layout, copy and tokens rather than running it).
+Reference: DESIGN.md and ADR 0014 (the first mockup was deleted on 2026-12-09; it is
+in git history).
 
 **Frame (ADR 0014):** an ink rail on the left with the pages (Macros, Send/Admin, Account,
 Settings), what's running, and Stop all · Pause pinned at the bottom on every page.
@@ -224,7 +223,7 @@ for anything decided along the way.
 ### Phase 0 — Setup and spikes
 - Cargo workspace + Tauri v2 app + React/Vite/TS UI, pnpm, Tailwind with the tokens.
 - CI-style local scripts: `pnpm check` runs fmt, clippy, tests, lint and typecheck.
-- **Spikes (throwaway, in `spikes/`):**
+- **Spikes (throwaway, deleted since; results in ADR 0002):**
   1. Windows OCR reads text from a fixture PNG **on Kiar's PC (AtlasOS)**.
   2. `windows-capture` grabs a single window at ≥ 30 fps.
   3. `imageproc` finds `fixtures/bobber.png` in a 1920×1080 fixture in < 30 ms

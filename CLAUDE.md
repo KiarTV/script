@@ -14,7 +14,7 @@ decisions: **PLAN.md** (read it first, every session).
   and continue. Ask Kiar only for the "Open decisions" in PLAN.md §10 or anything
   irreversible.
 - UI work follows DESIGN.md and the tokens in PLAN.md §7 (2026-12 redesign, ADR 0014;
-  the old `docs/design/macros-studio-mockup.html` is history). Use the frontend-design
+  the old mockup is gone, in git history only). Use the frontend-design
   skill for new screens. Don't invent new colours or fonts. Look at UI changes in
   `ui/preview.html` (mocked backend) with a screenshot before handing them over.
 

@@ -1,4 +1,4 @@
-// Full-screen editor from docs/design/macros-studio-mockup.html (open view).
+// Full-screen macro editor.
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { api } from "../api";
 import { useMacros } from "../store";
