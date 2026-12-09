@@ -481,3 +481,16 @@ pub fn autostart_set(app: tauri::AppHandle, on: bool) -> CmdResult<()> {
     let auto = app.autolaunch();
     if on { auto.enable() } else { auto.disable() }.map_err(msg)
 }
+
+/// Opens the folder with `macro-tool.log` in Explorer. No path comes from the page.
+#[tauri::command]
+pub fn open_log_folder(app: tauri::AppHandle) -> CmdResult<()> {
+    use tauri::Manager;
+    let dir = app.path().app_log_dir().map_err(msg)?;
+    std::fs::create_dir_all(&dir).map_err(msg)?;
+    std::process::Command::new("explorer.exe")
+        .arg(dir)
+        .spawn()
+        .map(|_| ())
+        .map_err(msg)
+}

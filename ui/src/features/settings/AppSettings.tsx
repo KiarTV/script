@@ -1,4 +1,5 @@
 // Settings page (PLAN.md Phase 5): one-time setup lives here, not on everyday pages.
+import { invoke } from "@tauri-apps/api/core";
 import { Page, Pills, Section, Switch, outlineBtn } from "../macros/parts";
 import { LANGS, SIZES, type Lang, type Size } from "../macros/layouts";
 import { PHOTO_FILE, RUN_COLOR, useBoardPrefs } from "../macros/boardPrefs";
@@ -101,6 +102,11 @@ export function AppSettings() {
       >
         <button type="button" onClick={show} className={outlineBtn}>
           Show the first-start note
+        </button>
+      </Section>
+      <Section title="Logs" hint="The app's log, for when something went wrong. It stays on this PC.">
+        <button type="button" className={outlineBtn} onClick={() => void invoke("open_log_folder").catch(() => {})}>
+          Open log folder
         </button>
       </Section>
     </Page>

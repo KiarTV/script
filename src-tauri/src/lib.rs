@@ -123,6 +123,7 @@ pub fn run() -> tauri::Result<()> {
             commands::plugin_action,
             commands::autostart_get,
             commands::autostart_set,
+            commands::open_log_folder,
         ])
         .run(tauri::generate_context!())
 }

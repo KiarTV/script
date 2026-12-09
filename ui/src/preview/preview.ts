@@ -203,6 +203,8 @@ mockIPC(
       case "plugin_remove":
         plugins = plugins.filter((x) => x.id !== a.id);
         return null;
+      case "open_log_folder":
+        return null;
       case "autostart_get":
         return autostart;
       case "autostart_set":
