@@ -311,6 +311,53 @@ pub fn upload_template(
     store_template(&state, &id, &name, &img, window.unwrap_or((0, 0)))
 }
 
+/// Renames a picture of macro `id` everywhere in it: file, list, steps, code. `draft` is the
+/// open editor's unsaved copy, renamed the same way and handed back (not saved).
+#[tauri::command]
+pub fn rename_picture(
+    state: State<AppState>,
+    id: String,
+    from: String,
+    to: String,
+    draft: Option<Macro>,
+) -> CmdResult<(Macro, Option<Macro>)> {
+    let to = png_name(&to);
+    let mut m = macro_of(&state, &id)?;
+    if from == to {
+        return Ok((m, draft));
+    }
+    if m.assets.contains(&to) {
+        return Err(format!("this macro already has a picture called {to:?}"));
+    }
+    state
+        .storage
+        .rename_template(&id, &from, &to)
+        .map_err(msg)?;
+    m.rename_picture(&from, &to);
+    state.storage.save(&m).map_err(msg)?;
+    state.engine.upsert(m.clone()).map_err(msg)?;
+    let draft = draft.map(|mut d| {
+        d.rename_picture(&from, &to);
+        d
+    });
+    Ok((m, draft))
+}
+
+/// Deletes a picture no step or code of the saved macro uses.
+#[tauri::command]
+pub fn delete_picture(state: State<AppState>, id: String, name: String) -> CmdResult<Macro> {
+    let mut m = macro_of(&state, &id)?;
+    if m.uses_picture(&name) {
+        return Err(format!("{name} is still used by a step or the code"));
+    }
+    state.storage.delete_template(&id, &name).map_err(msg)?;
+    m.assets.retain(|a| a != &name);
+    m.asset_info.remove(&name);
+    state.storage.save(&m).map_err(msg)?;
+    state.engine.upsert(m.clone()).map_err(msg)?;
+    Ok(m)
+}
+
 #[tauri::command]
 pub fn template_url(state: State<AppState>, id: String, name: String) -> CmdResult<String> {
     let path = engine::storage::template_path(&state.storage.assets_dir(), &id, &png_name(&name))

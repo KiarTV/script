@@ -6,6 +6,7 @@ import { block, cellsOf, firstCell, gridName } from "../areaGrid";
 import { Seg } from "../parts";
 import type { Action, ActionName, Area, ClickAt, ClickStep, DoStep, HotkeyMode, Macro, Step, StepKind } from "../types";
 import { CaptureModal } from "./CaptureModal";
+import { PictureLibrary } from "./PictureLibrary";
 import { useBoardPrefs } from "../boardPrefs";
 import { hotkeyOf, keyLabel } from "../keyboard";
 import { LookTest } from "./LookTest";
@@ -256,6 +257,8 @@ interface StepProps {
   onDuplicate: () => void;
   /** The backend changed the macro (a picture was saved). */
   onMacro: (m: Macro) => void;
+  /** A picture was renamed: the saved macro and the draft, renamed the same way. */
+  onRenamed: (saved: Macro, draft: Macro) => void;
 }
 
 export function StepSettings(props: StepProps) {
@@ -354,6 +357,7 @@ export function StepSettings(props: StepProps) {
 function FindImageSettings(props: StepProps & { step: Extract<Step, { kind: "find_image" }> }) {
   const { step, draft } = props;
   const [capturing, setCapturing] = useState(false);
+  const [library, setLibrary] = useState(false);
   const [thumb, setThumb] = useState<{ name: string; url: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const hasPicture = step.template !== "" && draft.assets.includes(step.template);
@@ -405,6 +409,13 @@ function FindImageSettings(props: StepProps & { step: Extract<Step, { kind: "fin
         >
           Capture from screen
         </button>
+        <button
+          type="button"
+          onClick={() => setLibrary(true)}
+          className="min-h-11 cursor-pointer rounded-[6px] border border-off bg-surface px-3.5 font-ui text-sm text-ink"
+        >
+          Picture library
+        </button>
         <label className="flex min-h-11 cursor-pointer items-center rounded-[6px] border border-off bg-surface px-3.5 font-ui text-sm text-ink focus-within:outline-3 focus-within:outline-lens">
           Upload picture
           <input
@@ -452,6 +463,19 @@ function FindImageSettings(props: StepProps & { step: Extract<Step, { kind: "fin
         </Field>
       </Grid>
       <LookTest draft={props.draft} step={step} onSimilarity={(similarity) => props.onChange({ ...step, similarity })} />
+      {library && (
+        <PictureLibrary
+          draft={draft}
+          current={step.template}
+          onUse={(template) => {
+            props.onChange({ ...step, template });
+            setLibrary(false);
+          }}
+          onMacro={props.onMacro}
+          onRenamed={props.onRenamed}
+          onClose={() => setLibrary(false)}
+        />
+      )}
       {capturing && (
         <CaptureModal
           mode="picture"

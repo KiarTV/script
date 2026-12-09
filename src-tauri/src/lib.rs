@@ -109,6 +109,8 @@ pub fn run() -> tauri::Result<()> {
             commands::save_template,
             commands::upload_template,
             commands::template_url,
+            commands::rename_picture,
+            commands::delete_picture,
             commands::template_bytes,
             commands::ghub_backlight,
             commands::gkey_bank,

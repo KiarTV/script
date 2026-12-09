@@ -211,7 +211,7 @@ mockIPC(
         autostart = a.on === true;
         return null;
       case "template_url":
-        return "";
+        return frame;
       case "capture_window":
         return { data_url: frame, width: 1920, height: 1080 };
       case "test_look": {

@@ -594,6 +594,10 @@ export function MacroEditor({ saved }: { saved: Macro }) {
                   step={flow.cards[sel]}
                   draft={draft}
                   onMacro={onMacro}
+                  onRenamed={(m, d) => {
+                    replace(m);
+                    setDraft(d);
+                  }}
                   onChange={(s) => setFlow(setCard(flow, sel, s))}
                   onDuplicate={() => insertAfter(sel, flow.cards[sel])}
                   onRemove={() => {

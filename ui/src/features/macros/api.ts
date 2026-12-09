@@ -68,6 +68,11 @@ export const api = {
   uploadTemplate: (id: string, name: string, bytes: number[], window?: [number, number]) =>
     invoke<Macro>("upload_template", { id, name, bytes, window }),
   templateUrl: (id: string, name: string) => invoke<string>("template_url", { id, name }),
+  /** Renames a picture everywhere in macro `id`; `draft` (the open editor's copy) comes back renamed too. */
+  renamePicture: (id: string, from: string, to: string, draft?: Macro) =>
+    invoke<[Macro, Macro | null]>("rename_picture", { id, from, to, draft: draft ?? null }),
+  /** Deletes a picture nothing in the saved macro uses. */
+  deletePicture: (id: string, name: string) => invoke<Macro>("delete_picture", { id, name }),
   /** A picture file's bytes as stored (sync hashes these). */
   templateBytes: (id: string, name: string) => invoke<ArrayBuffer>("template_bytes", { id, name }),
   ghubBacklight: () => invoke<Backlight | null>("ghub_backlight"),

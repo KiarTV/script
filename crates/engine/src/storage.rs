@@ -70,6 +70,28 @@ impl Storage {
         Ok(path)
     }
 
+    /// Renames a macro's picture file; fails if `to` is taken.
+    pub fn rename_template(&self, id: &str, from: &str, to: &str) -> Result<()> {
+        let (a, b) = (
+            template_path(&self.assets_dir(), id, from)?,
+            template_path(&self.assets_dir(), id, to)?,
+        );
+        if b.exists() {
+            return Err(Error::Step(format!(
+                "this macro already has a picture called {to:?}"
+            )));
+        }
+        Ok(std::fs::rename(a, b)?)
+    }
+
+    /// Deletes a macro's picture file (gone already is fine).
+    pub fn delete_template(&self, id: &str, name: &str) -> Result<()> {
+        match std::fs::remove_file(template_path(&self.assets_dir(), id, name)?) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            other => Ok(other?),
+        }
+    }
+
     fn path(&self, id: &str) -> Result<PathBuf> {
         check_id(id)?;
         Ok(Path::new(&self.dir).join(format!("{id}.json")))
