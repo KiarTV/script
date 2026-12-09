@@ -12,6 +12,7 @@ import { ACTIONS, NEW_STEPS, STEP_LOOK, StepSettings, TriggerSettings } from "./
 import { CodeEditor, editCode, resetToSteps } from "./CodeEditor";
 import { addCard, fromFlow, insertCard, moveCard, removeCard, setCard, setGap, toFlow, type Flow } from "./flow";
 import { cardClip, cardFor, copyClip, fromBase64, readClip } from "../clip";
+import { useHistory } from "./history";
 
 /** The trigger card, or a step card by its place among the cards (waits are gaps, not cards). */
 type Selected = "trigger" | number;
@@ -42,6 +43,7 @@ export function MacroEditor({ saved }: { saved: Macro }) {
   const [pull, setPull] = useState<Pull | null>(null);
   const [pending, setPending] = useState<Exit | null>(null);
   const row = useRef<HTMLDivElement>(null);
+  const history = useHistory(draft, setDraft);
 
   useEffect(() => {
     if (tab !== "code" || draft.code_manual) return;
@@ -117,6 +119,19 @@ export function MacroEditor({ saved }: { saved: Macro }) {
       if (e.ctrlKey && !e.altKey && !e.shiftKey && k === "s") {
         e.preventDefault();
         if (!e.repeat && unsaved) void doSave();
+        return;
+      }
+      // Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z) on the steps; typing fields and code keep their own.
+      if (e.ctrlKey && !e.altKey && (k === "z" || k === "y") && tab === "steps") {
+        if ((e.target as HTMLElement).closest("input, textarea, select, [contenteditable='true']")) return;
+        e.preventDefault();
+        const redo = k === "y" || e.shiftKey;
+        const back = redo ? history.redo() : history.undo();
+        if (!back) return setStatus({ ok: true, text: redo ? "Nothing to redo." : "Nothing to undo." });
+        const cards = toFlow(back.steps).cards.length;
+        setSel((s) => (typeof s === "number" && s >= cards ? "trigger" : s));
+        setExit(null);
+        setStatus({ ok: true, text: redo ? "Redone." : "Undone. Ctrl+Y redoes it." });
         return;
       }
       if (!e.ctrlKey || e.altKey || e.shiftKey || e.repeat || !["c", "v", "d"].includes(k)) return;
@@ -573,6 +588,7 @@ export function MacroEditor({ saved }: { saved: Macro }) {
                     setFlow(removeCard(flow, sel));
                     setSel("trigger");
                     setExit(null);
+                    setStatus({ ok: true, text: `Step ${sel + 2} removed. Ctrl+Z brings it back.` });
                   }}
                 />
               ) : null}
@@ -803,7 +819,7 @@ function StepCard(props: {
         onClick={props.onPick}
         onKeyDown={props.onKeyDown}
         aria-pressed={props.selected}
-        aria-keyshortcuts={props.onKeyDown ? "Alt+ArrowLeft Alt+ArrowRight Control+C Control+V Control+D" : undefined}
+        aria-keyshortcuts={props.onKeyDown ? "Alt+ArrowLeft Alt+ArrowRight Control+C Control+V Control+D Control+Z Control+Y" : undefined}
         aria-label={`Step ${props.num}: ${props.title}${props.active ? " (running)" : ""}`}
         aria-current={props.active ? "step" : undefined}
         className="flex flex-1 cursor-pointer flex-col border-none bg-surface p-0 text-left font-ui text-ink"

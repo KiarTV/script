@@ -270,3 +270,18 @@ test("Ctrl+S saves", async () => {
   expect(await screen.findByText("Changes saved.")).toBeTruthy();
   expect(api.saveMacro).toHaveBeenCalledWith(expect.objectContaining({ name: "Renamed" }));
 });
+
+test("Ctrl+Z brings a removed step back, Ctrl+Y removes it again", async () => {
+  show();
+  const cards = () => screen.queryAllByRole("button", { name: /^Step \d/ }).length;
+  const before = cards();
+  fireEvent.click(screen.getAllByRole("button", { name: /^Step 2/ })[0]);
+  fireEvent.click(screen.getByRole("button", { name: /Remove/ }));
+  expect(cards()).toBe(before - 1);
+  expect(screen.getByText(/Ctrl\+Z brings it back/)).toBeTruthy();
+
+  fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
+  expect(cards()).toBe(before);
+  fireEvent.keyDown(document.body, { key: "y", ctrlKey: true });
+  expect(cards()).toBe(before - 1);
+});
