@@ -6,6 +6,7 @@ import { useFirstRun } from "./FirstRun";
 import { useTheme, type Theme } from "./theme";
 import { useNav } from "../shell/Rail";
 import { Plugins } from "../plugins/Plugins";
+import { StartWithWindows } from "./StartWithWindows";
 
 export function AppSettings() {
   const show = useFirstRun((s) => s.show);
@@ -82,6 +83,12 @@ export function AppSettings() {
             </div>
           )}
         </div>
+      </Section>
+      <Section
+        title="Start with Windows"
+        hint="Starts in the tray when you sign in to Windows, so your hotkeys work right away."
+      >
+        <StartWithWindows />
       </Section>
       <Section title="Stop key" hint="Stops every macro at once, in any window. It can't be changed, so it always works.">
         <kbd className="rounded-[6px] border-[1.5px] border-b-4 border-ink bg-surface px-2.5 py-2 font-pixel text-[16px] leading-none">

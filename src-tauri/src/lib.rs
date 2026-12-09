@@ -53,6 +53,11 @@ pub fn run() -> tauri::Result<()> {
             show_main(app)
         }))
         .plugin(tauri_plugin_notification::init())
+        // Windows starts the app with --hidden at sign-in: tray only, hotkeys armed.
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec!["--hidden"]),
+        ))
         .setup(|app| {
             init_log(app.handle());
             // Built here, not from the config ("create": false), only so the page may read the
@@ -60,6 +65,7 @@ pub fn run() -> tauri::Result<()> {
             if let Some(main) = app.config().app.windows.first() {
                 tauri::WebviewWindowBuilder::from_config(app.handle(), main)?
                     .enable_clipboard_access()
+                    .visible(!std::env::args().any(|a| a == "--hidden"))
                     .build()?;
             }
             setup(app.handle())?;
@@ -104,6 +110,8 @@ pub fn run() -> tauri::Result<()> {
             commands::plugin_remove,
             commands::plugin_setting,
             commands::plugin_action,
+            commands::autostart_get,
+            commands::autostart_set,
         ])
         .run(tauri::generate_context!())
 }

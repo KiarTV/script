@@ -156,6 +156,8 @@ let plugins: { id: string; manifest: object | null; status: { kind: string; why?
 const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080"><rect width="1920" height="1080" fill="#2d5b6e"/><rect y="700" width="1920" height="380" fill="#1d3f52"/><circle cx="960" cy="560" r="46" fill="#e8443a"/><circle cx="960" cy="560" r="18" fill="#fff"/><text x="1500" y="120" font-size="54" fill="#fff" font-family="sans-serif">Caught!</text></svg>`;
 const frame = `data:image/svg+xml,${encodeURIComponent(svg)}`;
 
+let autostart = false;
+
 mockIPC(
   (cmd, args) => {
     const a = (args ?? {}) as Record<string, unknown>;
@@ -200,6 +202,11 @@ mockIPC(
         return a.value == null ? true : null;
       case "plugin_remove":
         plugins = plugins.filter((x) => x.id !== a.id);
+        return null;
+      case "autostart_get":
+        return autostart;
+      case "autostart_set":
+        autostart = a.on === true;
         return null;
       case "template_url":
         return "";

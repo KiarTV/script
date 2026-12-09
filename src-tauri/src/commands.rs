@@ -467,3 +467,17 @@ pub async fn plugin_setting(
     }
     Ok((result.message, added))
 }
+
+/// Whether the app starts with Windows (a Run entry for the current user).
+#[tauri::command]
+pub fn autostart_get(app: tauri::AppHandle) -> CmdResult<bool> {
+    use tauri_plugin_autostart::ManagerExt;
+    app.autolaunch().is_enabled().map_err(msg)
+}
+
+#[tauri::command]
+pub fn autostart_set(app: tauri::AppHandle, on: bool) -> CmdResult<()> {
+    use tauri_plugin_autostart::ManagerExt;
+    let auto = app.autolaunch();
+    if on { auto.enable() } else { auto.disable() }.map_err(msg)
+}
