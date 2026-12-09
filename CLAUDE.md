@@ -13,9 +13,18 @@ decisions: **PLAN.md** (read it first, every session).
 - When a decision isn't in PLAN.md, write a short ADR in `docs/decisions/NNNN-title.md`
   and continue. Ask Kiar only for the "Open decisions" in PLAN.md §10 or anything
   irreversible.
-- UI work follows `docs/design/macros-studio-mockup.html` and the tokens in
-  PLAN.md §7. Use the frontend-design skill for new screens. Don't invent new colours
-  or fonts.
+- UI work follows DESIGN.md and the tokens in PLAN.md §7 (2026-12 redesign, ADR 0014;
+  the old mockup is gone, in git history only). Use the frontend-design
+  skill for new screens. Don't invent new colours or fonts. Look at UI changes in
+  `ui/preview.html` (mocked backend) with a screenshot before handing them over.
+
+## Memory (Obsidian vault in `docs/`, ADR 0020)
+- A SessionStart hook loads `docs/memory/` notes marked `inject: always`, the last session
+  notes and the ADR list. Trust it, and read other memory notes when relevant.
+- Keep it current without being asked (skill: `vault`): after every milestone run
+  `node scripts/vault.mjs log "..."` and update `docs/memory/now.md`. New traps go in
+  `docs/memory/gotchas.md`. New ADRs: `node scripts/vault.mjs adr "Title"`.
+- Vault changes go in the same commit as the work.
 
 ## Commands (PowerShell, from the repo root)
 - `pnpm install`: install UI deps
@@ -23,6 +32,8 @@ decisions: **PLAN.md** (read it first, every session).
 - `pnpm check`: fmt + clippy (-D warnings) + cargo test + eslint + tsc + vitest.
   **Must pass before every commit.**
 - `cargo test -p vision`: vision tests against `fixtures/`
+- `pnpm plugin dev [id…]`: next to `pnpm tauri dev`, rebuilds `plugins/<id>` on save and
+  the app restarts it, unsigned (ADR 0036). `pnpm plugin pack <id>` to ship.
 
 ## Architecture rules
 - `crates/engine` has no Tauri dependency. Windows code sits behind traits

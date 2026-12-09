@@ -1,131 +1,550 @@
-// List view from docs/design/macros-studio-mockup.html.
+// Macros page (ADR 0006, 0014): a live board of macros on the left (running first; a row
+// that just started or stopped stays flagged until you point at it), the keyboard with each
+// hotkey's macro on the right, like the assignments view of Logitech's keyboard software.
+//
+// Drag a macro onto a key to put it there; a macro on a key is on (ADR 0008). Drag it off
+// the board or use × to take it off.
+import { listen } from "@tauri-apps/api/event";
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { Menu, type MenuItem } from "../shell/ContextMenu";
+import { usePlugins } from "../plugins/store";
+import { KeyPage } from "../plugins/KeyPage";
 import { useMacros } from "./store";
-import { sentence, stepCount, triggerLabel, windowLabel } from "./sentence";
-import { Chip, Sentence, Switch } from "./parts";
+import { sentence } from "./sentence";
+import { Dialog, ErrorNote, InfoNote, Switch, field, outlineBtn, headerRow, pageHeader, pageTitle, primaryBtn } from "./parts";
+import { WindowControls } from "../shell/WindowControls";
+import { KeyboardMap } from "./KeyboardMap";
+import { hotkeyFor, keyLabel, parseHotkey } from "./keyboard";
+import { api, type Backlight } from "./api";
 import type { Macro } from "./types";
+import { ago, span } from "./time";
+import { copyClip, macroClip, readClip } from "./clip";
+
+interface Drag {
+  id: string;
+  from: "list" | "key";
+  x: number;
+  y: number;
+  mods: { ctrl: boolean; alt: boolean; shift: boolean };
+}
+
+/** A drop that would share a key: asks Replace / Keep both first. */
+interface Pending {
+  id: string;
+  keys: string;
+  others: Macro[];
+}
+
+const keyAt = (x: number, y: number) =>
+  (document.elementFromPoint(x, y)?.closest("[data-key]") as HTMLElement | null)?.dataset.key ?? null;
+
+const sameKeys = (m: Macro, keys: string) =>
+  m.trigger.kind === "hotkey" && m.trigger.keys.trim() !== "" && m.trigger.keys.toLowerCase() === keys.toLowerCase();
 
 export function MacroList() {
   const macros = useMacros((s) => s.macros);
   const running = useMacros((s) => s.running);
   const lastError = useMacros((s) => s.lastError);
-  const { create, stopAll } = useMacros.getState();
+  const { create, open, assignKey, unassign, paste, remove } = useMacros.getState();
+  /** The right-click menu: which macro, where. */
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number; keyboard: boolean } | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
+  /** The right-click menu of a key on the board: a page per plugin to set it up (ADR 0035). */
+  const [keyMenu, setKeyMenu] = useState<{ key: string; x: number; y: number; keyboard: boolean } | null>(null);
+  const closeKeyMenu = useCallback(() => setKeyMenu(null), []);
+  const [keyPage, setKeyPage] = useState<{ plugin: string; keys: string } | null>(null);
+  const allPlugins = usePlugins((s) => s.plugins);
+  const withActions = allPlugins.filter((p) => p.status.kind === "running" && p.manifest?.actions.length);
+  useEffect(() => void usePlugins.getState().load(), []);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const [hot, setHot] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  /** A key clicked on the board: the list shows only the macros on it, in every bank. */
+  const [picked, setPicked] = useState<string | null>(null);
+  const [backlight, setBacklight] = useState<Backlight | null>(null);
+  // The board shows the keyboard's real colours; read again on focus, after a change in G HUB.
+  useEffect(() => {
+    const load = () => {
+      api.ghubBacklight().then(setBacklight, () => setBacklight(null));
+    };
+    load();
+    window.addEventListener("focus", load);
+    // The Logitech plugin sends new colours when G HUB's change.
+    const off = listen<[string, string, Backlight | null]>("plugin-event", (e) => {
+      if (e.payload[1] === "backlight") setBacklight(e.payload[2]);
+    });
+    return () => {
+      window.removeEventListener("focus", load);
+      void off.then((f) => f()).catch(() => {});
+    };
+  }, []);
+  const bank = useMacros((s) => s.bank);
+  const setBank = useMacros((s) => s.setBank);
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const [over, setOver] = useState<string | null>(null);
+  const [pending, setPending] = useState<Pending | null>(null);
+  /** True for the click that ends a drag, so dropping doesn't also open the editor. */
+  const dragged = useRef(false);
 
-  const runningLabel =
-    running.length === 0
-      ? "Nothing is running."
-      : running.length === 1
-        ? "1 macro is running."
-        : `${running.length} macros are running.`;
+  const q = query.trim().toLowerCase();
+  const onKey = (m: Macro) => (m.trigger.kind === "hotkey" ? parseHotkey(m.trigger.keys)?.main : undefined);
+  // A plugin key (Discord: mute) is only its key: it shows on the board, not in the list.
+  const shown = macros.filter(
+    (m) =>
+      !m.plugin_key &&
+      (!picked || onKey(m) === picked) &&
+      (m.name.toLowerCase().includes(q) ||
+        (m.trigger.kind === "hotkey" && keyLabel(m.trigger.keys).toLowerCase().includes(q)) ||
+        (m.trigger.kind === "hotkey" && m.trigger.keys.toLowerCase().includes(q))),
+  );
+
+  // What matters now first: running, then on, then off (list order inside each; sort is stable).
+  const rank = (m: Macro) => (running.includes(m.id) ? 0 : m.enabled ? 1 : 2);
+  const sorted = [...shown].sort((a, b) => rank(a) - rank(b));
+
+  const fail = (id: string, e: unknown) =>
+    useMacros.setState({ lastError: { id, message: String(e), line: null } });
+
+  const place = (id: string, keys: string, replace: boolean) => {
+    setPending(null);
+    assignKey(id, keys, replace).catch((e) => fail(id, e));
+  };
+
+  const drop = (id: string, keys: string) => {
+    const m = macros.find((x) => x.id === id);
+    if (!m || sameKeys(m, keys)) return;
+    const others = macros.filter((x) => x.id !== id && sameKeys(x, keys));
+    if (others.length) setPending({ id, keys, others });
+    else place(id, keys, false);
+  };
+
+  const takeOff = (id: string) => void unassign(id).catch((e) => fail(id, e));
+
+  // Copy, paste and duplicate whole macros through the Windows clipboard (ADR 0032).
+  const oops = (e: unknown) => setNote({ ok: false, text: String(e) });
+  const copyMacro = (m: Macro) =>
+    void macroClip(m)
+      .then(copyClip)
+      .then(() => setNote({ ok: true, text: `“${m.name}” copied. Ctrl+V pastes it here, also on another PC.` }))
+      .catch(oops);
+  const duplicate = (m: Macro) => {
+    setNote(null);
+    void macroClip(m).then(paste).catch(oops);
+  };
+  /** Pastes a copied macro as a new one; with `keys`, onto that key. */
+  const pasteMacro = (keys?: string) => {
+    setNote(null);
+    void readClip()
+      .then((clip) => {
+        if (clip && "macro" in clip) return paste(clip, keys);
+        oops(clip ? "That's a step: open a macro and press Ctrl+V there." : "Nothing to paste: copy a macro first.");
+      })
+      .catch(oops);
+  };
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const k = e.key.toLowerCase();
+      if (!e.ctrlKey || e.altKey || e.shiftKey || e.repeat || !["c", "v", "d"].includes(k)) return;
+      if ((e.target as HTMLElement).closest("input, textarea, select, [contenteditable='true']")) return;
+      const m = macros.find((x) => x.id === hot);
+      if (k === "v") pasteMacro();
+      else if (m && k === "d") duplicate(m);
+      else if (m && k === "c" && !window.getSelection()?.toString()) copyMacro(m);
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  /** Pointer down on a row, bound key or label: past 5 px it becomes a drag. */
+  const grab = (from: Drag["from"]) => (e: ReactPointerEvent, id: string) => {
+    if (e.button !== 0) return;
+    const start = { x: e.clientX, y: e.clientY };
+    let active = false;
+    const mods = (ev: PointerEvent) => ({ ctrl: ev.ctrlKey, alt: ev.altKey, shift: ev.shiftKey });
+    const move = (ev: PointerEvent) => {
+      if (!active && Math.hypot(ev.clientX - start.x, ev.clientY - start.y) < 5) return;
+      active = true;
+      setDrag({ id, from, x: ev.clientX, y: ev.clientY, mods: mods(ev) });
+      setOver(keyAt(ev.clientX, ev.clientY));
+    };
+    // Alt-Tab, a system prompt or a lost pointer ends the drag without dropping: else the
+    // next click anywhere would land the macro on whatever key is under it.
+    const end = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", end);
+      window.removeEventListener("blur", end);
+      setDrag(null);
+      setOver(null);
+    };
+    const up = (ev: PointerEvent) => {
+      end();
+      if (!active) return;
+      dragged.current = true;
+      setTimeout(() => (dragged.current = false), 0);
+      const target = keyAt(ev.clientX, ev.clientY);
+      if (target) drop(id, hotkeyFor(target, bank, mods(ev)));
+      else if (from === "key") takeOff(id);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", end);
+    window.addEventListener("blur", end);
+  };
+
+  const openUnlessDragged = (id: string) => {
+    if (dragged.current) return;
+    const m = macros.find((x) => x.id === id);
+    // A plugin key opens its plugin's page, not the editor.
+    if (m?.plugin_key && m.trigger.kind === "hotkey") setKeyPage({ plugin: m.plugin_key.plugin, keys: m.trigger.keys });
+    else open(id);
+  };
+
+  /** A key's menu: what's on it first, then what could go there. */
+  const keyItems = (key: string): MenuItem[] => {
+    const keys = hotkeyFor(key, bank, { ctrl: false, alt: false, shift: false });
+    const here = macros.filter((m) => sameKeys(m, keys));
+    const edit = here.map(
+      (m): MenuItem => ({
+        label: m.plugin_key ? `Edit ${m.name}…` : `Edit ${m.name}`,
+        onPick: () =>
+          m.plugin_key ? setKeyPage({ plugin: m.plugin_key.plugin, keys }) : open(m.id),
+      }),
+    );
+    const clear: MenuItem[] = here.length
+      ? [
+          {
+            label: "Clear this key",
+            confirm: "Click again to clear it",
+            onPick: () => void Promise.all(here.map((m) => unassign(m.id))).catch(oops),
+          },
+        ]
+      : [];
+    const add: MenuItem[] = [
+      { label: "New macro on this key", onPick: () => void create(keys).catch(oops) },
+      { label: "Paste a macro here", onPick: () => pasteMacro(keys) },
+      ...withActions.map((p) => ({ label: `${p.manifest?.name ?? p.id}…`, onPick: () => setKeyPage({ plugin: p.id, keys }) })),
+    ];
+    if (here.length) add[0] = { ...add[0], gap: true };
+    return [...edit, ...clear, ...add];
+  };
+
+  if (keyPage) return <KeyPage {...keyPage} onBack={() => setKeyPage(null)} />;
+
+  const draggedMacro = drag && macros.find((m) => m.id === drag.id);
+  const menuMacro = menu && macros.find((m) => m.id === menu.id);
+  const smallBtn =
+    "min-h-11 cursor-pointer rounded-[6px] border-[1.5px] border-border bg-surface px-3 font-ui text-[13px] font-semibold text-ink hover:border-ink";
 
   return (
-    <main className="mx-auto box-border flex w-full max-w-[1440px] flex-1 flex-wrap items-start gap-8 px-10 pt-8 pb-9">
-      <section aria-label="Your macros" className="flex min-w-0 flex-[999_1_600px] flex-col gap-[18px]">
-        <header className="flex flex-wrap items-end justify-between gap-4">
-          <div className="flex flex-col gap-1.5">
-            <h1 className="m-0 font-heading text-[44px] leading-none font-extrabold tracking-[-0.02em]">Macros</h1>
-            <p className="m-0 text-base text-muted">Click a macro to open it in the editor.</p>
-          </div>
-          <button
-            type="button"
-            onClick={() => void create()}
-            className="min-h-11 cursor-pointer rounded-[10px] border-none bg-lens px-[18px] font-ui text-[15px] font-bold text-surface"
-          >
-            Write a new macro
+    <main
+      className={`flex min-w-0 flex-1 flex-col overflow-hidden ${drag ? "cursor-grabbing select-none" : ""}`}
+    >
+      <header
+        data-tauri-drag-region
+        className={`${pageHeader} bg-surface`}
+      >
+        <div data-tauri-drag-region className={headerRow}>
+        <h1 className={pageTitle}>Macros</h1>
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {macros.length > 0 && (
+            <label className={`${field} flex w-[240px] items-center gap-2.5 text-muted focus-within:border-ink`}>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
+                <circle cx="11" cy="11" r="7" />
+                <path d="M20 20l-4-4" strokeLinecap="round" />
+              </svg>
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                aria-label="Search macros"
+                placeholder="Search macros"
+                className="min-w-0 flex-1 border-none bg-transparent font-ui text-[15px] text-ink outline-none placeholder:text-muted"
+              />
+            </label>
+          )}
+          <button type="button" onClick={() => void create()} className={primaryBtn}>
+            New macro
           </button>
-        </header>
+        </div>
+        </div>
+        <WindowControls />
+      </header>
 
-        {macros.length === 0 ? (
-          <div className="rounded-2xl border-2 border-dashed border-off bg-surface px-[22px] py-10 text-center">
-            <p className="m-0 font-heading text-[23px] font-semibold">No macros yet.</p>
-            <p className="m-0 mt-2 text-[15px] text-muted">
-              Write one and it shows up here as a sentence you can read.
-            </p>
-          </div>
-        ) : (
-          macros.map((m) => <MacroCard key={m.id} m={m} isRunning={running.includes(m.id)} />)
-        )}
-      </section>
+      {lastError && (
+        <div className="flex-none px-8 pt-4">
+          <ErrorNote>
+            {macros.find((m) => m.id === lastError.id)?.name ?? "A macro"}: {lastError.message}
+          </ErrorNote>
+        </div>
+      )}
+      {note && (
+        <div className="flex-none px-8 pt-4">
+          {note.ok ? <InfoNote>{note.text}</InfoNote> : <ErrorNote>{note.text}</ErrorNote>}
+        </div>
+      )}
 
-      <aside aria-label="Controls" className="flex min-w-0 flex-[1_1_260px] flex-col gap-4">
-        <button
-          type="button"
-          onClick={() => void stopAll()}
-          className="flex min-h-[60px] cursor-pointer items-center justify-center gap-3 rounded-[14px] border-2 border-ink bg-ink font-heading text-[19px] font-bold text-surface"
+      <div className="flex min-h-0 flex-1 max-lg:flex-col max-lg:overflow-y-auto">
+        <section
+          aria-label="Your macros"
+          className="box-border flex w-[380px] flex-none flex-col border-r border-border bg-surface max-lg:w-full max-lg:border-r-0 max-lg:border-b lg:overflow-y-auto"
         >
-          Stop all macros
-          <kbd className="rounded-[5px] bg-surface px-[7px] py-0.5 font-mono text-xs text-ink">Pause</kbd>
-        </button>
-        <p className="m-0 text-sm text-muted" role="status">
-          {runningLabel}
-        </p>
-        {lastError && (
-          <p role="alert" className="m-0 rounded-xl bg-lens-soft px-4 py-3 text-sm font-bold text-lens-ink">
-            {macros.find((m) => m.id === lastError.id)?.name ?? "A macro"} stopped: {lastError.message}
+          {macros.length === 0 ? (
+            <div className="flex flex-col items-start gap-3 px-6 py-8">
+              <p className="m-0 font-heading text-[17px] font-semibold">No macros yet</p>
+              <p className="m-0 text-[15px] leading-snug text-muted">
+                A macro watches the screen and acts for you: find a picture, read some text, then click or press a
+                key. Start with New macro.
+              </p>
+            </div>
+          ) : (
+            <>
+              {picked && (
+                <p className="m-0 flex min-h-14 flex-none items-center gap-2 border-b border-ink bg-ground px-5 text-[13px] font-semibold">
+                  Macros on
+                  <kbd className="rounded-[3px] bg-ink px-1.5 py-1 font-pixel text-[16px] leading-none font-normal text-surface">
+                    {picked}
+                  </kbd>
+                  <button type="button" onClick={() => setPicked(null)} className={`ml-auto ${smallBtn}`}>
+                    Show all
+                  </button>
+                </p>
+              )}
+              {sorted.length === 0 ? (
+                <p className="m-0 px-6 py-8 text-[15px] text-muted">
+                  {q ? `No macro matches “${query.trim()}”.` : `Nothing is on ${picked} yet. Drag a macro onto it.`}
+                </p>
+              ) : (
+                <ul className="m-0 flex list-none flex-col p-0">
+                  {sorted.map((m) => (
+                    <MacroRow
+                      key={m.id}
+                      m={m}
+                      isRunning={running.includes(m.id)}
+                      isHot={hot === m.id || drag?.id === m.id}
+                      setHot={setHot}
+                      onOpen={openUnlessDragged}
+                      onGrab={grab("list")}
+                      onMenu={(x, y, keyboard) => setMenu({ id: m.id, x, y, keyboard })}
+                    />
+                  ))}
+                </ul>
+              )}
+            </>
+          )}
+        </section>
+
+        <section aria-label="Keyboard" className="flex min-w-0 flex-1 flex-col justify-center gap-6 px-6 py-8">
+          <KeyboardMap
+            macros={macros}
+            running={running}
+            hot={drag ? drag.id : hot}
+            setHot={setHot}
+            onOpen={openUnlessDragged}
+            bank={bank}
+            setBank={setBank}
+            dropTarget={over}
+            onGrab={grab("key")}
+            onRemove={takeOff}
+            backlight={backlight}
+            picked={picked}
+            onPickKey={(id) => {
+              if (!dragged.current) setPicked((p) => (p === id ? null : id));
+            }}
+            onKeyMenu={(key, x, y, keyboard) => setKeyMenu({ key, x, y, keyboard })}
+          />
+          <p className="m-0 max-w-[62ch] text-sm leading-snug text-muted">
+            Drag a macro onto a key to turn it on, and off the board to turn it off. Hold Ctrl, Alt or Shift while you
+            drop it for a combo. Right-click a key for a new macro on it
+            {withActions.length > 0 && `, or ${withActions.map((p) => p.manifest?.name ?? p.id).join(" or ")}`}.
           </p>
-        )}
-        <Legend />
-        <p className="m-0 text-[13px] text-muted">
-          Macros in online games can break the game's rules and get accounts banned.
-        </p>
-      </aside>
+        </section>
+      </div>
+
+      {drag && draggedMacro && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed z-50 flex flex-col gap-1 rounded-[6px] bg-ink px-3 py-2 font-ui text-sm text-surface shadow-[0_10px_24px_-6px_color-mix(in_srgb,var(--color-shade)_45%,transparent)]"
+          style={{ left: drag.x + 14, top: drag.y + 14 }}
+        >
+          <span className="font-semibold">{draggedMacro.name}</span>
+          <span className="text-xs text-off">
+            {over
+              ? `Put it on ${keyLabel(hotkeyFor(over, bank, drag.mods))}`
+              : drag.from === "key"
+                ? "Let go here to take it off its key"
+                : "Drop it on a key"}
+          </span>
+        </div>
+      )}
+
+      {menu && menuMacro && (
+        <Menu
+          {...menu}
+          label={`${menuMacro.name}: actions`}
+          close={closeMenu}
+          items={[
+            { label: "Copy", keys: "Ctrl+C", onPick: () => copyMacro(menuMacro) },
+            { label: "Paste", keys: "Ctrl+V", onPick: () => pasteMacro() },
+            { label: "Duplicate", keys: "Ctrl+D", onPick: () => duplicate(menuMacro) },
+            {
+              label: "Delete",
+              gap: true,
+              confirm: "Click again to delete",
+              onPick: () => void remove(menuMacro.id).catch(oops),
+            },
+          ]}
+        />
+      )}
+
+      {keyMenu && (
+        <Menu
+          {...keyMenu}
+          label={`${keyLabel(hotkeyFor(keyMenu.key, bank, { ctrl: false, alt: false, shift: false }))}: actions`}
+          close={closeKeyMenu}
+          items={keyItems(keyMenu.key)}
+        />
+      )}
+
+      {pending && (
+        <Dialog label="Key already in use" onClose={() => setPending(null)}>
+          <p className="m-0 text-[15px] text-ink">
+            <b className="font-pixel font-normal">{keyLabel(pending.keys)}</b> already runs{" "}
+            {pending.others.map((m) => `“${m.name}”`).join(" and ")}. Replace it, or keep both on the key so they start
+            together?
+          </p>
+          <div className="flex flex-wrap justify-end gap-2">
+            <button type="button" onClick={() => setPending(null)} className={outlineBtn}>
+              Cancel
+            </button>
+            <button type="button" onClick={() => place(pending.id, pending.keys, false)} className={outlineBtn}>
+              Keep both
+            </button>
+            <button
+              type="button"
+              autoFocus
+              onClick={() => place(pending.id, pending.keys, true)}
+              className={primaryBtn}
+            >
+              Replace
+            </button>
+          </div>
+        </Dialog>
+      )}
     </main>
   );
 }
 
-function MacroCard({ m, isRunning }: { m: Macro; isRunning: boolean }) {
-  const { open, setEnabled } = useMacros.getState();
-  return (
-    <article className="flex flex-col gap-3 rounded-2xl border-2 border-border bg-surface px-[22px] py-[18px]">
-      <div className="flex items-start gap-5">
-        <button
-          type="button"
-          onClick={() => open(m.id)}
-          aria-label={`Edit ${m.name}`}
-          className={`min-w-0 flex-1 cursor-pointer border-none bg-transparent p-0 text-left font-heading text-[23px] leading-[1.55] font-semibold ${m.enabled ? "text-ink" : "text-muted"}`}
-        >
-          <Sentence parts={sentence(m)} />
-        </button>
-        <Switch on={m.enabled} label={m.name} onToggle={() => void setEnabled(m.id, !m.enabled)} />
-      </div>
-      <div className="flex flex-wrap items-center gap-2.5 text-[13px] text-muted">
-        {isRunning && (
-          <span className="inline-flex items-center gap-2 font-bold text-lens-ink">
-            <span className="live-dot size-2 rounded-full bg-lens" />
-            Running
-          </span>
-        )}
-        <Chip>{windowLabel(m)}</Chip>
-        <Chip>{triggerLabel(m)}</Chip>
-        <Chip>{stepCount(m)}</Chip>
-      </div>
-    </article>
-  );
+/** "Stopped 2 min ago, ran for 1 min 20 s", kept current while the row is flagged. */
+function ChangeNote({ change }: { change: { running: boolean; at: number; ran?: number } }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  const when = `${change.running ? "Started" : "Stopped"} ${ago(now - change.at)}`;
+  return <>{change.ran === undefined ? when : `${when}, ran for ${span(change.ran)}`}</>;
 }
 
-function Legend() {
+function MacroRow({
+  m,
+  isRunning,
+  isHot,
+  setHot,
+  onOpen,
+  onGrab,
+  onMenu,
+}: {
+  m: Macro;
+  isRunning: boolean;
+  isHot: boolean;
+  setHot: (id: string | null) => void;
+  onOpen: (id: string) => void;
+  onGrab: (e: ReactPointerEvent, id: string) => void;
+  /** Right-click, or the menu key / Shift+F10 on the row: at the pointer or under the row. */
+  onMenu: (x: number, y: number, keyboard: boolean) => void;
+}) {
+  const { setEnabled, seen } = useMacros.getState();
+  const change = useMacros((s) => s.changed[m.id]);
+  const keys = m.trigger.kind === "hotkey" ? m.trigger.keys : null;
+  const summary = sentence(m)
+    .map((p) => p.t)
+    .join("");
+  // Running is the one reversed plate; a fresh change holds a pink flag until you look.
+  const tone = isRunning
+    ? `bg-ink text-surface ${isHot ? "bg-[color-mix(in_srgb,var(--color-ink)_88%,var(--color-muted))]" : ""}`
+    : change
+      ? "bg-hot-soft"
+      : isHot
+        ? "bg-ground"
+        : "";
   return (
-    <div className="flex flex-col gap-3 rounded-2xl border border-border bg-surface p-[18px] text-sm">
-      <h2 className="m-0 font-heading text-[17px] font-bold">How to read a macro</h2>
-      <div className="flex items-center gap-2.5">
-        <span className="rounded-full border-2 border-lens bg-lens-soft px-2.5 py-px font-mono text-[13px] text-lens-ink">
-          picture
+    <li
+      onMouseEnter={() => {
+        setHot(m.id);
+        seen(m.id);
+      }}
+      onMouseLeave={() => setHot(null)}
+      onPointerDown={(e) => onGrab(e, m.id)}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        // From the keyboard there's no pointer: open it under the row.
+        const r = e.currentTarget.getBoundingClientRect();
+        if (e.clientX === 0 && e.clientY === 0) onMenu(r.left + 20, r.bottom, true);
+        else onMenu(e.clientX, e.clientY, false);
+      }}
+      className={`grid min-h-12 cursor-grab touch-none grid-cols-[1fr_auto] items-center gap-x-4 border-b border-border px-5 select-none ${tone}`}
+    >
+      <button
+        type="button"
+        onClick={() => onOpen(m.id)}
+        onFocus={() => {
+          setHot(m.id);
+          seen(m.id);
+        }}
+        onBlur={() => setHot(null)}
+        aria-label={`Edit ${m.name}`}
+        title={summary}
+        className="flex min-h-11 min-w-0 cursor-pointer flex-col justify-center gap-0.5 border-none bg-transparent p-0 text-left text-inherit"
+      >
+        <span className={`truncate font-ui text-[15px] font-semibold ${!m.enabled && !isRunning ? "text-muted" : ""}`}>
+          {m.name}
         </span>
-        a picture it looks for
-      </div>
-      <div className="flex items-center gap-2.5">
-        <mark className="rounded bg-highlight px-1.5 font-bold text-ink">text</mark>
-        text it reads off the screen
-      </div>
-      <div className="flex items-center gap-2.5">
-        <span className="font-bold underline decoration-ink decoration-dotted decoration-2 underline-offset-[5px]">
-          place
-        </span>
-        where on screen it looks
-      </div>
-      <div className="flex items-center gap-2.5">
-        <kbd className="rounded-[5px] border-2 border-b-[3px] border-ink px-1.5 py-px font-mono text-[13px]">Key</kbd>a
-        key you press
-      </div>
-    </div>
+        {/* One line per macro so a long list stays scannable; what it does is in the tooltip.
+            A fresh start/stop adds a second line until you look. */}
+        {change && (
+          <span className={`text-[13px] leading-snug ${isRunning ? "text-surface" : "font-semibold text-ink"}`}>
+            <span aria-hidden="true" className="mr-1.5 inline-block size-2 bg-hot align-[1px]" />
+            <ChangeNote change={change} />
+          </span>
+        )}
+      </button>
+      <span className="flex items-center gap-2">
+        {isRunning && <span aria-hidden="true" className="live-dot size-2 flex-none bg-hot" />}
+        {keys === null ? (
+          // Not a hotkey macro: it has no key to sit on, so it keeps its switch.
+          <>
+            <span className={`text-[13px] ${isRunning ? "text-off" : "text-muted"}`}>
+              {m.trigger.kind === "always" ? "Always" : "Watches screen"}
+            </span>
+            <Switch small quiet on={m.enabled} label={m.name} onToggle={() => void setEnabled(m.id, !m.enabled)} />
+          </>
+        ) : (
+          // The key is the state: no key means off (ADR 0008).
+          keys.trim() && (
+            <span
+              className={`font-pixel text-[16px] leading-none ${
+                isRunning ? "text-hot-ink" : m.enabled ? "text-ink" : "text-muted"
+              }`}
+            >
+              {keyLabel(keys)}
+            </span>
+          )
+        )}
+      </span>
+    </li>
   );
 }

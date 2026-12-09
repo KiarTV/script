@@ -1,23 +1,79 @@
-// Turns a macro into the readable sentence the list and editor show (PLAN.md §7).
-import type { Action, Macro } from "./types";
+// Turns a macro into the readable sentence the list and editor show (PLAN.md §7):
+// pictures as lens-blue chips, read text highlighted, places underlined, keys as keycaps.
+import { keyLabel } from "./keyboard";
+import { gridName } from "./areaGrid";
+import type { Action, Area, ClickStep, Macro, Step } from "./types";
 
-export type Part = { kind: "text" | "key"; t: string };
+export type Part = { kind: "text" | "key" | "image" | "read" | "place"; t: string };
 
 const T = (t: string): Part => ({ kind: "text", t });
 const K = (t: string): Part => ({ kind: "key", t });
+const I = (t: string): Part => ({ kind: "image", t: t.replace(/\.png$/, "") });
+const R = (t: string): Part => ({ kind: "read", t });
+const P = (t: string): Part => ({ kind: "place", t });
+
+const PLACES: Record<string, string> = {
+  middle: "the middle of the window",
+  top_left: "the top left",
+  top_right: "the top right",
+  bottom_right: "the bottom right",
+  whole_screen: "the window",
+};
+
+export function placeName(a: Area | null | undefined): string {
+  if (!a) return "the window";
+  return typeof a === "string" ? (PLACES[a] ?? a) : (gridName(a) ?? "a marked area");
+}
+
+function clickWords(s: ClickStep): string {
+  const right = s.button === "right";
+  if (s.hold_ms > 0) {
+    const where = s.at === "picture" ? " on it" : s.at === "spot" ? " on a set spot" : "";
+    return `hold the ${right ? "right button" : "mouse"} ${s.hold_ms} ms${where}`;
+  }
+  const verb = right ? "right-click" : s.at === "mouse" ? "left-click" : "click";
+  return s.at === "picture" ? `${verb} it` : s.at === "spot" ? `${verb} a set spot` : verb;
+}
+
+/** "discord mute", "discord mute on". */
+export function pluginDo(a: Extract<Action, { action: "plugin" }>): string {
+  const to = a.value != null ? ` ${a.value}` : a.to === true ? " on" : a.to === false ? " off" : "";
+  return `${a.plugin} ${a.plugin_action}${to}`;
+}
 
 function actionParts(a: Action): Part[] {
   switch (a.action) {
-    case "left_click":
-      return [T("left-click")];
-    case "right_click":
-      return [T("right-click")];
     case "press_key":
       return [T("press "), K(a.key || "?")];
     case "type_text":
       return [T(`type “${a.text}”`)];
     case "run_macro":
       return [T(`run “${a.name}”`)];
+    case "plugin":
+      return [T(pluginDo(a))];
+  }
+}
+
+function stepParts(s: Step, watch: Area | null): Part[] {
+  switch (s.kind) {
+    case "find_image":
+      return [T(s.keep_looking ? "wait for " : "look for "), I(s.template), T(" in "), P(placeName(s.area ?? watch))];
+    case "read_text":
+      return [T(s.keep_looking ? "wait until " : "check that "), P(placeName(s.area ?? watch)), T(" reads "), R(s.look_for)];
+    case "wait":
+      return [T(`wait ${s.ms >= 1000 ? `${s.ms / 1000} s` : `${s.ms} ms`}`)];
+    case "click":
+      return [T(s.times > 1 ? `${clickWords(s)} ${s.times} times` : clickWords(s))];
+    case "do": {
+      const parts = actionParts(s);
+      return s.times > 1 ? [...parts, T(` ${s.times} times`)] : parts;
+    }
+    case "luau":
+      return [T("run some code")];
+    case "repeat":
+      return [T(`repeat from step ${s.go_to + 2}, ${s.times} times in all`)];
+    default:
+      return [];
   }
 }
 
@@ -26,28 +82,43 @@ export function sentence(m: Macro): Part[] {
   const lead: Part[] =
     t.kind !== "hotkey"
       ? [T("Always, ")]
-      : t.mode === "toggle"
-        ? [T("While "), K(t.keys), T(" is on, ")]
-        : t.mode === "hold"
-          ? [T("While you hold "), K(t.keys), T(", ")]
-          : [T("When you press "), K(t.keys), T(", ")];
+      : !t.keys.trim()
+        ? [T("Once it's on a key, ")]
+        : t.mode === "toggle"
+          ? [T("While "), K(keyLabel(t.keys)), T(" is on, ")]
+          : t.mode === "hold"
+            ? [T("While you hold "), K(keyLabel(t.keys)), T(", ")]
+            : [T("When you press "), K(keyLabel(t.keys)), T(", ")];
 
-  const actions = m.steps.flatMap((s) => (s.kind === "do" ? [s as Action] : []));
-  if (actions.length === 0) return [...lead, T("do nothing yet.")];
+  if (m.code_manual) return [...lead, T("run code edited by hand.")];
 
-  const body = actions.flatMap((a, i) => (i === 0 ? actionParts(a) : [T(", then "), ...actionParts(a)]));
-  const repeats = m.loop !== null && !(t.kind === "hotkey" && t.mode === "once");
-  const clicks = actions.some((a) => a.action === "left_click" || a.action === "right_click");
-  const tail = `${repeats ? ` every ${m.loop?.every_ms} ms` : ""}${clicks ? " wherever the mouse is" : ""}.`;
+  let watch: Area | null = null;
+  const phrases: Part[][] = [];
+  for (const s of m.steps) {
+    if (s.kind === "watch_area") {
+      watch = s.area;
+      continue;
+    }
+    const p = stepParts(s, watch);
+    if (p.length) phrases.push(p);
+  }
+  if (phrases.length === 0) return [...lead, T("do nothing yet.")];
+
+  const body = phrases.flatMap((p, i) => (i === 0 ? p : [T(", then "), ...p]));
+  // Everything but a "once" hotkey starts its steps again when they end (ADR 0021).
+  const repeats = !(t.kind === "hotkey" && t.mode === "once");
+  const tail = repeats ? ", and start again." : ".";
   return [...lead, ...body, T(tail)];
 }
 
 export function triggerLabel(m: Macro): string {
   const t = m.trigger;
   if (t.kind !== "hotkey") return "Always on";
-  if (t.mode === "toggle") return `${t.keys} starts and stops it`;
-  if (t.mode === "hold") return `Hold ${t.keys} to run it`;
-  return `${t.keys} runs it once`;
+  if (!t.keys.trim()) return "Not on a key";
+  const key = keyLabel(t.keys);
+  if (t.mode === "toggle") return `${key} starts and stops it`;
+  if (t.mode === "hold") return `Hold ${key} to run it`;
+  return `${key} runs it once`;
 }
 
 export const windowLabel = (m: Macro) => m.window?.value || "Any window";

@@ -1,5 +1,5 @@
 //! Hotkeys as text ("Ctrl+Alt+C") and as virtual-key codes. Windows VK numbers are plain
-//! data here; the platform hook lives in the `input` crate.
+//! data here; the key listener lives in the `input` crate.
 use crate::{Error, Result};
 
 /// The panic key. No macro may bind it (CLAUDE.md safety rules).
@@ -37,6 +37,14 @@ const NAMED: &[(&str, u16)] = &[
     ("Right", 0x27),
     ("Down", 0x28),
     ("Pause", VK_PAUSE),
+    // For key.down/up in scripts (imported G HUB macros hold modifiers). As hotkeys these
+    // words are modifiers, so `Hotkey::parse` never looks them up here.
+    ("Ctrl", 0x11),
+    ("Shift", 0x10),
+    ("Alt", 0x12),
+    // German layout keys G HUB macros use: the extra ISO key left of Y, and Ö.
+    ("<", 0xE2),
+    ("Ö", 0xC0),
 ];
 
 /// Key name → VK code, case-insensitive. Covers keys a macro can bind or press.
@@ -76,7 +84,7 @@ pub fn name_from_vk(vk: u16) -> Option<String> {
     }
 }
 
-/// Which modifier a VK code is, including the left/right variants the LL hook reports.
+/// Which modifier a VK code is, including the left/right variants the key listener reports.
 pub fn modifier_of(vk: u16) -> Option<fn(&mut Mods) -> &mut bool> {
     match vk {
         0x11 | 0xA2 | 0xA3 => Some(|m| &mut m.ctrl),
@@ -183,6 +191,14 @@ mod tests {
         let h = Hotkey::parse("alt + ctrl + c").unwrap();
         assert_eq!(h.to_string(), "Ctrl+Alt+C");
         assert_eq!(h.vk, 0x43);
+    }
+
+    #[test]
+    fn modifier_and_german_keys_can_be_pressed_but_stay_modifiers_in_hotkeys() {
+        assert_eq!(vk_from_name("ctrl"), Some(0x11));
+        assert_eq!(vk_from_name("Ö"), Some(0xC0));
+        assert_eq!(Hotkey::parse("Shift+<").unwrap().to_string(), "Shift+<");
+        assert!(Hotkey::parse("Ctrl+Alt").is_err(), "still needs a main key");
     }
 
     #[test]

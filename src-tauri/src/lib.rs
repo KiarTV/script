@@ -1,9 +1,12 @@
 //! Tauri shell: wiring, commands, events and tray. No business logic here (CLAUDE.md).
 mod commands;
 
-use engine::{Engine, EngineEvent, storage::Storage};
+use engine::{Backends, Engine, EngineEvent, storage::Storage};
 use serde::Serialize;
-use std::sync::Arc;
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicU8, Ordering},
+};
 use tauri::{
     AppHandle, Emitter, Manager, WindowEvent,
     menu::{Menu, MenuItem},
@@ -13,21 +16,46 @@ use tauri::{
 pub struct AppState {
     pub engine: Engine,
     pub storage: Storage,
+    /// The last "Capture from screen" frame, cropped from when a template is saved.
+    pub frozen: Mutex<Option<image::RgbaImage>>,
+    /// The G910's G-key bank (1–3) as G HUB reports it; 0 = not known (ADR 0010).
+    pub bank: Arc<AtomicU8>,
+    /// The keyboard's own backlight as a lighting plugin last reported it, for the board.
+    pub backlight: Mutex<Option<serde_json::Value>>,
+    pub plugins: plugins::Plugins,
 }
 
 #[derive(Clone, Serialize)]
 struct MacroEvent {
     id: String,
     message: Option<String>,
+    line: Option<u32>,
+}
+
+/// Stands in when Windows has no OCR language, so the app still starts; reading text then
+/// fails with a clear message instead.
+struct NoOcr(String);
+
+impl vision::OcrBackend for NoOcr {
+    fn read(&self, _: &image::RgbaImage) -> vision::Result<String> {
+        Err(vision::Error::Ocr(self.0.clone()))
+    }
 }
 
 const TRAY_ID: &str = "main";
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() -> tauri::Result<()> {
-    tracing_subscriber::fmt().init();
     tauri::Builder::default()
         .setup(|app| {
+            init_log(app.handle());
+            // Built here, not from the config ("create": false), only so the page may read the
+            // clipboard: pasting cards and macros (ADR 0032).
+            if let Some(main) = app.config().app.windows.first() {
+                tauri::WebviewWindowBuilder::from_config(app.handle(), main)?
+                    .enable_clipboard_access()
+                    .build()?;
+            }
             setup(app.handle())?;
             Ok(())
         })
@@ -43,22 +71,80 @@ pub fn run() -> tauri::Result<()> {
             commands::running_ids,
             commands::create_macro,
             commands::save_macro,
+            commands::put_macro,
             commands::delete_macro,
             commands::set_enabled,
             commands::run_macro,
             commands::stop_all,
             commands::preview_code,
+            commands::step_code,
+            commands::window_programs,
+            commands::capture_window,
+            commands::test_look,
+            commands::set_run_color,
+            commands::save_template,
+            commands::upload_template,
+            commands::template_url,
+            commands::template_bytes,
+            commands::ghub_backlight,
+            commands::gkey_bank,
+            commands::device_name,
+            commands::plugins_list,
+            commands::plugin_install_folder,
+            commands::plugin_install,
+            commands::plugin_check,
+            commands::plugin_set_on,
+            commands::plugin_remove,
+            commands::plugin_setting,
+            commands::plugin_action,
         ])
         .run(tauri::generate_context!())
+}
+
+/// Logs to the terminal and to `macro-tool.log` in the app's log folder, replaced at every
+/// start so it stays small. Local only: nothing leaves the PC.
+fn init_log(app: &AppHandle) {
+    use tracing_subscriber::fmt::writer::MakeWriterExt;
+    let file = app.path().app_log_dir().ok().and_then(|dir| {
+        std::fs::create_dir_all(&dir).ok()?;
+        std::fs::File::create(dir.join("macro-tool.log")).ok()
+    });
+    match file {
+        Some(f) => tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_writer(std::io::stdout.and(std::sync::Mutex::new(f)))
+            .init(),
+        None => tracing_subscriber::fmt().init(),
+    }
 }
 
 fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let storage = Storage::open(app.path().app_data_dir()?.join("macros"))?;
 
+    let ocr: Arc<dyn vision::OcrBackend> = match vision::WindowsOcr::new() {
+        Ok(o) => Arc::new(o),
+        Err(e) => {
+            tracing::warn!("OCR unavailable: {e}");
+            Arc::new(NoOcr(e.to_string()))
+        }
+    };
+    let events = app.clone();
+    let plugins = plugins::Plugins::new(
+        app.path().app_data_dir()?.join("plugins"),
+        plugins::KIAR_KEY,
+        move |id, event, value| on_plugin_event(&events, id, event, value),
+    );
     let handle = app.clone();
     let engine = Engine::new(
-        Arc::new(input::EnigoInput::new()?),
-        Arc::new(input::ForegroundWindow),
+        Backends {
+            input: Arc::new(input::EnigoInput::new()?),
+            foreground: Arc::new(input::ForegroundWindow),
+            capture: Arc::new(vision::WgcCapture::default()),
+            ocr,
+            lighting: Arc::new(plugins::PluginLighting(plugins.clone())),
+            plugins: Arc::new(plugins.clone()),
+            assets: storage.assets_dir(),
+        },
         move |event| on_engine_event(&handle, event),
     );
     for m in storage.load_all()? {
@@ -70,7 +156,7 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
 
     let keys = engine.clone();
     let panic = engine.clone();
-    input::start_keyboard_hook(
+    input::start_key_listener(
         move |vk, down| keys.key_event(vk, down),
         move || {
             panic.stop_all();
@@ -78,25 +164,69 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         },
     )?;
 
-    app.manage(AppState { engine, storage });
+    let bank = Arc::new(AtomicU8::new(0));
+    app.manage(AppState {
+        engine,
+        storage,
+        frozen: Mutex::default(),
+        bank,
+        backlight: Mutex::default(),
+        plugins: plugins.clone(),
+    });
+    // After AppState exists: their first events (the G-key bank) need it.
+    std::thread::spawn(move || {
+        plugins.start_all();
+        // `pnpm plugin dev <id>` builds land here and run unsigned: never in a release app.
+        #[cfg(debug_assertions)]
+        plugins.watch_dev(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/dev-plugins"),
+        );
+    });
     build_tray(app)?;
     Ok(())
 }
 
-fn on_engine_event(app: &AppHandle, event: EngineEvent) {
-    let (name, payload) = match event {
-        EngineEvent::Started { id } => ("macro-started", MacroEvent { id, message: None }),
-        EngineEvent::Stopped { id } => ("macro-stopped", MacroEvent { id, message: None }),
-        EngineEvent::Error { id, message } => {
-            tracing::warn!(%id, "macro error: {message}");
-            (
-                "macro-error",
-                MacroEvent {
-                    id,
-                    message: Some(message),
-                },
-            )
+/// A plugin's event: the G-key bank goes to the engine, the backlight is kept for the
+/// board; the Plugins page and the board hear all of them.
+fn on_plugin_event(app: &AppHandle, id: &str, event: &str, value: serde_json::Value) {
+    if let Some(state) = app.try_state::<AppState>() {
+        match event {
+            "bank" => {
+                if let Some(b) = value.as_u64().and_then(|b| u8::try_from(b).ok()) {
+                    state.bank.store(b, Ordering::Relaxed);
+                    state.engine.set_bank(b);
+                    let _ = app.emit("gkey-bank", b);
+                }
+            }
+            "backlight" => *lock(&state.backlight) = Some(value.clone()),
+            _ => {}
         }
+    }
+    let _ = app.emit("plugin-event", (id, event, value));
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn on_engine_event(app: &AppHandle, event: EngineEvent) {
+    // Often and only for the editor: no tray update. Payload: [macro id, card from 1].
+    if let EngineEvent::Step { id, n } = event {
+        let _ = app.emit("macro-step", (id, n));
+        return;
+    }
+    let ev =
+        |id: String, message: Option<String>, line: Option<u32>| MacroEvent { id, message, line };
+    let (name, payload) = match event {
+        EngineEvent::Started { id } => ("macro-started", ev(id, None, None)),
+        EngineEvent::Stopped { id } => ("macro-stopped", ev(id, None, None)),
+        EngineEvent::Error { id, message, line } => {
+            tracing::warn!(%id, ?line, "macro error: {message}");
+            ("macro-error", ev(id, Some(message), line))
+        }
+        EngineEvent::Trace { id, line } => ("macro-trace", ev(id, Some(line), None)),
+        EngineEvent::Notify { id, text } => ("macro-notify", ev(id, Some(text), None)),
+        EngineEvent::Step { .. } => return,
     };
     let _ = app.emit(name, payload);
     update_tray(app);
@@ -118,7 +248,14 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
                     let _ = w.set_focus();
                 }
             }
-            "quit" => app.exit(0),
+            "quit" => {
+                // A moment to clean up (give the keyboard its lights back); the job object
+                // ends any plugin that doesn't.
+                if let Some(state) = app.try_state::<AppState>() {
+                    state.plugins.stop_all();
+                }
+                app.exit(0);
+            }
             _ => {}
         });
     if let Some(icon) = app.default_window_icon() {

@@ -50,7 +50,6 @@ macro-tool/
 ├─ CLAUDE.md
 ├─ PLAN.md
 ├─ docs/
-│  ├─ design/macros-studio-mockup.html   # UI reference (see §7)
 │  └─ decisions/                         # short ADRs, one per big decision
 ├─ crates/
 │  ├─ engine/      # macro model, scheduler, runner, triggers, panic stop
@@ -82,23 +81,30 @@ A macro is data. Steps are the editable form, and Luau is what actually runs.
   "trigger": { "kind": "hotkey", "keys": "F8", "mode": "toggle" },
      // kinds: hotkey {keys, mode: toggle|hold|once} | screen_watch | always
   "window": { "match": "process", "value": "RobloxPlayerBeta.exe" }, // or null = any window
-  "loop": { "every_ms": 400 },          // null = run once per trigger
+     // toggle/hold/always start the steps again when they end; once runs them once (ADR 0021)
   "steps": [
     { "kind": "watch_area", "area": "middle" },
-    { "kind": "find_image", "template": "bobber.png", "similarity": 0.85, "on_found": "next" },
-    { "kind": "do", "action": "click_match" },
+    { "kind": "find_image", "template": "bobber.png", "similarity": 0.85, "keep_looking": true },
+    { "kind": "click", "at": "picture" },
     { "kind": "read_text", "area": "top_right", "look_for": "Caught!", "match": "contains" },
-    { "kind": "check", "if_yes": "cast_again", "if_no": "keep_watching" }
+    { "kind": "check", "if_yes": "cast_again", "if_no": "keep_watching" },
+    { "kind": "wait", "ms": 400 }       // a pause before it starts again
   ],
   "code": null,            // string when edited by hand, else generated from steps
   "code_manual": false,    // true = steps no longer overwrite code
   "assets": ["bobber.png"],
-  "permissions": ["input", "screen", "lighting"]  // derived, shown before install
+  "permissions": ["input", "screen", "lighting", "plugins"]  // derived, shown before install
 }
 ```
 
-Step kinds: `watch_area`, `find_image`, `read_text`, `check`, `do`
-(click_match | press_key | type_text | run_macro), `hotkey`, `luau` (raw code block).
+Step kinds: `watch_area`, `find_image`, `read_text`, `check`, `click` (mouse | found
+picture | spot, left/right, quick or held, ADR 0019), `do` (press_key | type_text |
+run_macro), `repeat` (back to card `go_to` until it ran `times` times, ADR 0027), `hotkey`,
+`luau` (raw code block).
+`find_image`/`read_text` either look once or wait until it shows (`keep_looking`), optionally
+giving up after `give_up_ms`; then "if it's not there": restart | stop | continue | go_to
+(card `go_to`, e.g. to redo a missed click). "If it's there" (`if_found`, default continue)
+has the same choices, so a look-once step is an "If … then" (ADR 0022, 0026).
 Areas are named presets (`middle`, `top_left`, `top_right`, `bottom_right`,
 `whole_screen`) or a custom rect in fractions of the window (0–1), so macros survive
 resolution changes.
@@ -121,14 +127,23 @@ read_text(area) -> Text            -- Text:contains(s), Text:equals(s), tostring
 pixel(x, y) -> {r, g, b}
 click(match_or_xy, button?)        -- default left
 mouse.move(x, y) / mouse.left_click() / mouse.right_click()
-key.press(k) / key.down(k) / key.up(k) / type_text(s)
+key.press(k) / key.down(k) / key.up(k)   -- k: a key ("E") or a combo ("Ctrl+A")
+type_text(s[, "keys"|"text"]) (default real key presses; "text" = Unicode text)
 wait(ms, { jitter = 0 })
 every(seconds, fn) / every_ms(ms, fn)
+forever(fn)                         -- fn again each time it ends (10 ms floor), until stopped
 toggle_with(keys, fn)
 run_macro(name)
 notify(text)
 light(key_or_zone, color)          -- no-op when no lighting backend
 running() -> bool                  -- false once stopped or panic key pressed
+step(n)                            -- "now on card n": lights the card in the editor (ADR 0025)
+now() -> ms                        -- since the script started (ADR 0028)
+read_number(area) -> number?       -- first number in the text read there
+remember(name, v) / recall(name, default) -- numbers/text/bools kept across runs until
+                                   -- the app closes; 100 names, 1000 chars each
+math.random(a, b)                  -- Luau's own, already allowed
+<plugin>.<action>(on? | n) -> bool? -- installed plugins' actions, e.g. discord.mute(), discord.mic_volume(80) (ADR 0034, 0035)
 ```
 
 Limits: a per-tick instruction budget and a memory cap (Luau interrupts) so a bad
@@ -154,33 +169,47 @@ script can't hang the app. Every call checks the stop flag.
 
 ## 7. UI (from the approved mockup)
 
-Reference: `docs/design/macros-studio-mockup.html` (a design-canvas source file; read
-it for layout, copy and tokens rather than running it).
+Reference: DESIGN.md and ADR 0014 (the first mockup was deleted on 2026-12-09; it is
+in git history).
+
+**Frame (ADR 0014):** an ink rail on the left with the pages (Macros, Send/Admin, Account,
+Settings), what's running, and Stop all · Pause pinned at the bottom on every page.
 
 **Screens:**
-- **Macros list:** each macro is shown as a readable sentence with tokens, an on/off
-  switch, chips for window, trigger and step count, plus "Stop all macros [Pause]"
-  and a "How to read a macro" legend on the right.
-- **Editor (full screen)**, opened by clicking a macro: a left rail with "All macros"
-  plus a switcher, a header with name, trigger chip, on/off, Test run and Save
-  changes, the sentence summary, and **Steps | Code** tabs.
+- **Macros:** a live board of macros (key, name, its sentence, state in words), running
+  first; a macro that started or stopped while you were away stays flagged until you point
+  at it. Beside it the keyboard: drag a macro onto a key to turn it on (ADR 0006, 0008).
+  Kiar's local G910 photo on his PC; a drawn generic board for everyone else, G-keys only
+  with G HUB.
+- **Editor (full screen)**, opened by clicking a macro: a switcher with "All macros", a
+  header with name, trigger chip, Test run, Save changes and Delete, the sentence summary,
+  and **Steps | Code** tabs.
   - **Steps:** a horizontal row of step cards with arrows that animate while the
     macro runs, a loop indicator underneath, an "Add step" button, and a settings
     panel for the selected step (choice pills, text inputs, similarity slider,
     "Capture from screen" / "Upload picture").
-  - **Code:** a Luau editor (CodeMirror 6 in the real app) with line numbers and the
-    manual-edit banner plus "Reset to steps".
-- Later: Inbox (shared macros, consent flow), Devices, Settings.
+  - **Code:** a Luau editor (CodeMirror 6) with line numbers and the manual-edit banner
+    plus "Reset to steps".
+- **Account, Send/Admin, Settings:** settings-style pages, one hairline section per topic.
+- Later: Inbox (shared macros, consent flow).
 
-**Design tokens:**
-- Colors: ground `#F4F6F9`, surface `#FFFFFF`, ink `#0F1520`, muted `#3F4859`,
-  border `#DDE2EA`, lens blue (picture / primary) `#2B59FF` on `#EEF2FF`,
-  highlighter (OCR text) `#FFE14D`, off-switch `#C9D0DB`
-- Step colors: watch area `#E9EDF3`, find picture `#2B59FF`, read text `#FFE14D`,
-  do `#0F1520`, check = white with border
-- Type: Schibsted Grotesk (headings, sentences), Atkinson Hyperlegible (UI text),
-  Fragment Mono (values, code)
-- Touch targets ≥ 44px, visible focus ring (3px `#2B59FF`), respect
+**Design tokens (2026-12 redesign, ADR 0014; DESIGN.md has the details):**
+- Colors: ground `#F1F1F4`, surface `#FFFFFF`, ink `#0B0B0F`, muted `#55555F`,
+  border `#E3E3E8`, hot pink (live/running, focus) `#FF2E7E` on `#FFE8F1`,
+  lens blue (pictures, selection) `#3355FF` on `#EEF1FF`, highlighter (read text)
+  `#FFE14D`, off `#C6C6CF`, errors only `#C4122F` on `#FFF0F2` (ADR 0013)
+- Step colors: watch area `#E3E3E8`, find picture `#3355FF`, read text `#FFE14D`,
+  do `#0B0B0F`, check = white with border
+- Dark theme (ADR 0018, Settings → Look, default like Windows): the same world as a
+  negative. Surface `#0B0B0F`, ground `#141419`, ink `#F5F5F7`, muted `#8E8E9A`,
+  border `#25252C`, off `#45454F`, chip `#1C1C22`, lens `#7088FF` on `#141A36`
+  (ink `#B3C0FF`), hot-soft `#2A0D1A`, hot-ink `#D6005A` (pink key on the white running
+  plate), danger `#FF6B80` on `#2E0E14`. Pink and yellow don't change. The ink rail
+  stays; the drawn keyboard turns dark, white caps holding macros. `shade`
+  `#0B0B0F` (shadows, scrims) is dark in both
+- Type: Silkscreen (bitmap: page titles, keys, text the macro reads; whole pixels only),
+  Geist (everything you write and all UI text), Geist Mono (code, values)
+- Touch targets ≥ 44px, visible focus ring (3px hot pink), respect
   `prefers-reduced-motion`
 
 ---
@@ -194,7 +223,7 @@ for anything decided along the way.
 ### Phase 0 — Setup and spikes
 - Cargo workspace + Tauri v2 app + React/Vite/TS UI, pnpm, Tailwind with the tokens.
 - CI-style local scripts: `pnpm check` runs fmt, clippy, tests, lint and typecheck.
-- **Spikes (throwaway, in `spikes/`):**
+- **Spikes (throwaway, deleted since; results in ADR 0002):**
   1. Windows OCR reads text from a fixture PNG **on Kiar's PC (AtlasOS)**.
   2. `windows-capture` grabs a single window at ≥ 30 fps.
   3. `imageproc` finds `fixtures/bobber.png` in a 1920×1080 fixture in < 30 ms
@@ -244,9 +273,34 @@ for anything decided along the way.
   the friend sees it in the Inbox, nothing runs before Install, and after Install it
   works and Undo goes back to v2.
 
+### Phase 4b — Plugins (ADR 0034)
+- Plugins are signed helper programs from Kiar's store, managed in Settings → Plugins:
+  1. Plugin host + Plugins page, install from a packed folder (`crates/plugins`,
+     `crates/plugin-sdk`, `scripts/plugin.mjs`). **Done.**
+  2. Logitech plugin: G-keys, M-bank, G HUB import/set and lighting move out of the app.
+     **Done.**
+  3. The store: Supabase table + private bucket (admin writes), publish from the Admin
+     page, install and silent updates. **Done.**
+  4. Discord plugin: right-click a key → "Discord…" → a page for that key (mute, push to
+     talk, deafen, volumes, mic clean-up, leave the call; press or hold; lit while on), as
+     a step and in scripts. **Built** (ADR 0035); waits for a test on Kiar's PC.
+  5. Wooting lighting plugin (untested without a Wooting). Plan: `plugins/wooting`,
+     `lighting: true` only. Wooting's `wooting-rgb-sdk.dll` (MPL-2.0, prebuilt release) is
+     embedded in the signed exe and written next to it at start, so the signature covers it.
+     The SDK only knows a 6 × 21 row/column matrix: the plugin maps our key names to it
+     (table + unit test). No pulse in the SDK: the plugin fades the key itself (~30 fps
+     thread); clear = `wooting_rgb_direct_reset_key`, stop = `wooting_rgb_close`. Unknown:
+     whether it fights with Wootility. Ships as 0.x until a friend with a Wooting tests it.
+- **Done when:** a friend installs Discord from the store, mutes with a G-key, and a
+  tampered plugin file is refused.
+
 ### Phase 5 — Ship
+- **First, right after Phase 4:** a Settings screen holding "Import from G HUB" and its
+  one-time G-key setup "Set them in G HUB" (`ui/src/features/macros/GhubImport.tsx`,
+  ADR 0011). **Done** with the redesign (ADR 0014), together with the first-run note
+  (panic key, ban warning).
 - Tauri updater, NSIS installer, code signing (look at options/costs first), crash
-  logs stored locally only, first-run onboarding (panic key, ban warning).
+  logs stored locally only.
 
 ---
 

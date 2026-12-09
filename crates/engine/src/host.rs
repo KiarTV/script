@@ -1,0 +1,388 @@
+//! What a running macro's script can do (`script::Host`), built on the engine's backends.
+use crate::{
+    hotkey::{Hotkey, vk_from_name},
+    light::{is_light_key, parse_color},
+    model::Macro,
+    runner::{EngineEvent, Inner, StopFlag, code_of, lock},
+};
+use image::RgbaImage;
+use script::{Button, Hit, Press};
+use std::{
+    collections::{BTreeSet, HashMap},
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+use vision::{Area, Captured, Target, Template, matcher::best_match};
+
+/// `run_macro` may call other macros this deep (stops endless self-calls).
+const MAX_DEPTH: u32 = 8;
+
+/// A macro's picture, scaled to the window it was cut from.
+pub(crate) fn load_template(
+    assets: &std::path::Path,
+    m: &Macro,
+    name: &str,
+) -> Result<Template, String> {
+    let path = crate::storage::template_path(assets, &m.id, name).map_err(|e| e.to_string())?;
+    let img: RgbaImage = image::open(&path)
+        .map_err(|e| format!("picture {name:?} is missing ({e}); capture it again"))?
+        .to_rgba8();
+    let width = m.asset_info.get(name).map_or(0, |i| i.window_w);
+    Ok(Template::from_rgba(&img, width))
+}
+
+pub(crate) fn target_of(m: &Macro) -> Target {
+    match &m.window {
+        Some(w) => Target::Process(w.value.clone()),
+        None => Target::Foreground,
+    }
+}
+
+pub(crate) struct MacroHost {
+    inner: Arc<Inner>,
+    m: Macro,
+    flag: Arc<StopFlag>,
+    /// Test run: report what each find/read saw.
+    tracing: bool,
+    depth: u32,
+    templates: Mutex<HashMap<String, Arc<Template>>>,
+    /// Size and screen origin of the last captured client area, for clicks.
+    geometry: Mutex<Option<(u32, u32, i32, i32)>>,
+    /// Keys this run lit; given back when it ends.
+    lit: Mutex<BTreeSet<String>>,
+    /// The card the script is on, the one the editor was last told, and when (ADR 0025).
+    at: Mutex<At>,
+}
+
+#[derive(Default)]
+struct At {
+    now: u32,
+    shown: u32,
+    when: Option<Instant>,
+}
+
+/// A fast loop changes card every few ms; the editor hears at most this often, and again
+/// whenever the script waits, so a card it stays on is always shown.
+const STEP_EVERY: Duration = Duration::from_millis(50);
+
+impl MacroHost {
+    pub(crate) fn new(
+        inner: Arc<Inner>,
+        m: Macro,
+        flag: Arc<StopFlag>,
+        tracing: bool,
+        depth: u32,
+    ) -> Self {
+        Self {
+            inner,
+            m,
+            flag,
+            tracing,
+            depth,
+            templates: Mutex::default(),
+            geometry: Mutex::default(),
+            lit: Mutex::default(),
+            at: Mutex::default(),
+        }
+    }
+
+    /// Tells the editor which card runs, if that changed and `force` or it's been a while.
+    fn show_step(&self, force: bool) {
+        let mut at = lock(&self.at);
+        if at.now == at.shown || !(force || at.when.is_none_or(|t| t.elapsed() >= STEP_EVERY)) {
+            return;
+        }
+        at.shown = at.now;
+        at.when = Some(Instant::now());
+        (self.inner.sink)(EngineEvent::Step {
+            id: self.m.id.clone(),
+            n: at.now,
+        });
+    }
+
+    // shortcut: keys lit by `light()` in Code steps aren't shared: two macros lighting the
+    // same key, whichever stops first clears it. Refcount per key if that ever matters.
+    /// Gives back the keys this run's script lit.
+    pub(crate) fn clear_lights(&self) {
+        let keys = std::mem::take(&mut *lock(&self.lit));
+        for key in keys {
+            self.inner.backends.lighting.clear(&key);
+        }
+    }
+
+    fn trace(&self, line: String) {
+        if self.tracing {
+            (self.inner.sink)(EngineEvent::Trace {
+                id: self.m.id.clone(),
+                line,
+            });
+        }
+    }
+
+    fn grab(&self) -> Result<Captured, String> {
+        let c = self
+            .inner
+            .backends
+            .capture
+            .grab(&target_of(&self.m))
+            .map_err(|e| e.to_string())?;
+        *lock(&self.geometry) = Some((c.image.width(), c.image.height(), c.origin.0, c.origin.1));
+        Ok(c)
+    }
+
+    /// Window fractions → screen pixels, using the last capture (or a fresh one).
+    fn to_screen(&self, x: f32, y: f32) -> Result<(i32, i32), String> {
+        let geo = *lock(&self.geometry);
+        let (w, h, ox, oy) = match geo {
+            Some(g) => g,
+            None => {
+                let c = self.grab()?;
+                (c.image.width(), c.image.height(), c.origin.0, c.origin.1)
+            }
+        };
+        let px = |f: f32, size: u32| (f.clamp(0.0, 1.0) * size as f32).round() as i32;
+        Ok((ox + px(x, w), oy + px(y, h)))
+    }
+
+    fn template(&self, name: &str) -> Result<Arc<Template>, String> {
+        if let Some(t) = lock(&self.templates).get(name) {
+            return Ok(t.clone());
+        }
+        let t = Arc::new(load_template(&self.inner.backends.assets, &self.m, name)?);
+        lock(&self.templates).insert(name.to_owned(), t.clone());
+        Ok(t)
+    }
+}
+
+impl script::Host for MacroHost {
+    fn find_image(&self, name: &str, area: Area, similarity: f32) -> Result<Option<Hit>, String> {
+        let tpl = self.template(name)?;
+        let c = self.grab()?;
+        let (fw, fh) = (c.image.width() as f32, c.image.height() as f32);
+        let best = best_match(
+            &c.image,
+            &tpl,
+            area.to_px(c.image.width(), c.image.height()),
+        );
+        match best {
+            Some(b) if b.score >= similarity => {
+                self.trace(format!("found {name} ({:.0}% similar)", b.score * 100.0));
+                Ok(Some(Hit {
+                    x: b.x as f32 / fw,
+                    y: b.y as f32 / fh,
+                    w: b.w as f32 / fw,
+                    h: b.h as f32 / fh,
+                    score: b.score,
+                }))
+            }
+            Some(b) => {
+                self.trace(format!(
+                    "{name} not found (best {:.0}% similar)",
+                    b.score * 100.0
+                ));
+                Ok(None)
+            }
+            None => {
+                self.trace(format!(
+                    "{name} not found (the area is smaller than the picture)"
+                ));
+                Ok(None)
+            }
+        }
+    }
+
+    fn read_text(&self, area: Area) -> Result<String, String> {
+        let c = self.grab()?;
+        let px = area.to_px(c.image.width(), c.image.height());
+        let text = vision::ocr::read_area(self.inner.backends.ocr.as_ref(), &c.image, px)
+            .map_err(|e| e.to_string())?;
+        self.trace(format!("read “{text}”"));
+        Ok(text)
+    }
+
+    fn pixel(&self, x: f32, y: f32) -> Result<(u8, u8, u8), String> {
+        let c = self.grab()?;
+        let px = |f: f32, size: u32| {
+            ((f.clamp(0.0, 1.0) * size as f32) as u32).min(size.saturating_sub(1))
+        };
+        let p = c
+            .image
+            .get_pixel(px(x, c.image.width()), px(y, c.image.height()))
+            .0;
+        Ok((p[0], p[1], p[2]))
+    }
+
+    fn mouse_move(&self, x: f32, y: f32) -> Result<(), String> {
+        let (sx, sy) = self.to_screen(x, y)?;
+        self.inner
+            .backends
+            .input
+            .move_to(sx, sy)
+            .map_err(|e| e.to_string())
+    }
+
+    fn mouse_button(&self, button: Button, press: Press) -> Result<(), String> {
+        self.inner
+            .backends
+            .input
+            .button(button, press)
+            .map_err(|e| e.to_string())
+    }
+
+    /// One key ("E", "Ctrl"), or a combo ("Ctrl+A"): its modifiers are held around the key.
+    fn key(&self, name: &str, press: Press) -> Result<(), String> {
+        let (mods, vk) = match vk_from_name(name) {
+            Some(vk) => (Vec::new(), vk),
+            None => {
+                let h = Hotkey::parse(name).map_err(|e| e.to_string())?;
+                let m = h.mods;
+                let mods = [
+                    (m.ctrl, 0x11),
+                    (m.alt, 0x12),
+                    (m.shift, 0x10),
+                    (m.win, 0x5B),
+                ]
+                .into_iter()
+                .filter_map(|(on, vk)| on.then_some(vk))
+                .collect();
+                (mods, h.vk)
+            }
+        };
+        let input = &self.inner.backends.input;
+        let mut result = Ok(());
+        if press != Press::Up {
+            for &m in &mods {
+                result = result.and(input.key(m, Press::Down));
+            }
+        }
+        result = result.and(input.key(vk, press));
+        // Let go of the modifiers even after a failed press, or Ctrl stays stuck down.
+        if press != Press::Down {
+            for &m in mods.iter().rev() {
+                result = result.and(input.key(m, Press::Up));
+            }
+        }
+        result.map_err(|e| e.to_string())
+    }
+
+    fn type_text(&self, text: &str, as_text: bool) -> Result<(), String> {
+        self.inner
+            .backends
+            .input
+            .type_text(text, as_text)
+            .map_err(|e| e.to_string())
+    }
+
+    fn wait(&self, ms: u64) -> bool {
+        self.show_step(true);
+        self.flag.wait(Duration::from_millis(ms))
+    }
+
+    // shortcut: kept in memory until the app closes; save it with the macro if friends
+    // want counts that survive a restart.
+    fn remember(&self, name: &str, value: Option<script::Memo>) -> Result<(), String> {
+        let mut memory = lock(&self.inner.memory);
+        let mine = memory.entry(self.m.id.clone()).or_default();
+        match value {
+            Some(_) if !mine.contains_key(name) && mine.len() >= script::MEMO_NAMES => {
+                return Err(format!(
+                    "a macro can remember up to {} names",
+                    script::MEMO_NAMES
+                ));
+            }
+            Some(v) => mine.insert(name.to_owned(), v),
+            None => mine.remove(name),
+        };
+        Ok(())
+    }
+
+    fn recall(&self, name: &str) -> Option<script::Memo> {
+        lock(&self.inner.memory).get(&self.m.id)?.get(name).cloned()
+    }
+
+    fn at_step(&self, n: u32) {
+        lock(&self.at).now = n;
+        self.show_step(false);
+    }
+
+    fn running(&self) -> bool {
+        !self.flag.is_stopped()
+    }
+
+    fn in_window(&self) -> bool {
+        self.m.window.as_ref().is_none_or(|w| {
+            self.inner
+                .backends
+                .foreground
+                .process_name()
+                .is_some_and(|p| p.eq_ignore_ascii_case(&w.value))
+        })
+    }
+
+    fn run_macro(&self, name: &str) -> Result<(), String> {
+        if self.depth >= MAX_DEPTH {
+            return Err(format!("run_macro went more than {MAX_DEPTH} macros deep"));
+        }
+        let other = self
+            .inner
+            .find_by_name(name)
+            .ok_or_else(|| format!("no macro named {name:?}"))?;
+        let host = Arc::new(MacroHost::new(
+            self.inner.clone(),
+            other.clone(),
+            self.flag.clone(),
+            self.tracing,
+            self.depth + 1,
+        ));
+        // The called macro runs once, inside this one's thread and stop flag.
+        let result = script::run(
+            &code_of(&other),
+            host.clone(),
+            script::Options { one_pass: true },
+        );
+        host.clear_lights();
+        result.map_err(|e| format!("in {name:?}: {e}"))
+    }
+
+    fn light(&self, key: &str, color: &str) -> Result<(), String> {
+        if !is_light_key(key) {
+            return Err(format!("{key:?} is not a key that can light up"));
+        }
+        let key = key.trim().to_ascii_uppercase();
+        let lighting = &self.inner.backends.lighting;
+        if color.trim().eq_ignore_ascii_case("off") {
+            lock(&self.lit).remove(&key);
+            lighting.clear(&key);
+            return Ok(());
+        }
+        let rgb = parse_color(color)
+            .ok_or_else(|| format!("{color:?} is not a colour like \"#2B59FF\" or \"off\""))?;
+        lighting.set(&key, rgb);
+        lock(&self.lit).insert(key);
+        Ok(())
+    }
+
+    fn notify(&self, text: &str) {
+        (self.inner.sink)(EngineEvent::Notify {
+            id: self.m.id.clone(),
+            text: text.to_owned(),
+        });
+    }
+
+    fn plugin_actions(&self) -> Vec<(String, String)> {
+        self.inner.backends.plugins.actions()
+    }
+
+    fn plugin_action(
+        &self,
+        plugin: &str,
+        action: &str,
+        to: Option<bool>,
+        value: Option<f64>,
+    ) -> Result<Option<bool>, String> {
+        self.inner
+            .backends
+            .plugins
+            .action(plugin, action, to, value)
+    }
+}

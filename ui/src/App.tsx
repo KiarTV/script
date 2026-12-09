@@ -2,32 +2,61 @@ import { useEffect } from "react";
 import { MacroList } from "./features/macros/MacroList";
 import { MacroEditor } from "./features/macros/editor/MacroEditor";
 import { useMacros } from "./features/macros/store";
+import { Account } from "./features/account/Account";
+import { useAccount } from "./features/account/store";
+import { startSync } from "./features/cloud/sync";
+import { startPluginUpdates } from "./features/plugins/store";
+import { Admin } from "./features/admin/Admin";
+import { AppSettings } from "./features/settings/AppSettings";
+import { FirstRun } from "./features/settings/FirstRun";
+import { Rail, useNav, type PageId } from "./features/shell/Rail";
+import { AppContextMenu } from "./features/shell/ContextMenu";
 
 export function App() {
   const open = useMacros((s) => s.macros.find((m) => m.id === s.openId));
+  const page = useNav((s) => s.page);
+  const role = useAccount((s) => s.role);
+  const canShare = useAccount((s) => s.canShare);
+  // Admins get the Admin page; others only when the admin lets everyone send.
+  const pages: { id: PageId; label: string }[] = [
+    { id: "macros", label: "Macros" },
+    ...(canShare ? [{ id: "send" as const, label: role === "admin" ? "Admin" : "Send" }] : []),
+    { id: "account", label: "Account" },
+    { id: "settings", label: "Settings" },
+  ];
+  const shown = pages.some((p) => p.id === page) ? page : "macros";
 
   useEffect(() => {
     const { load, listen } = useMacros.getState();
     void load();
     const off = listen();
-    return () => void off.then((f) => f());
+    const offSync = startSync();
+    const offPlugins = startPluginUpdates();
+    const offAccount = useAccount.getState().init();
+    return () => {
+      offPlugins();
+      void off.then((f) => f());
+      offAccount();
+      offSync();
+    };
   }, []);
 
   return (
-    <div className="flex min-h-screen flex-col">
-      <nav
-        aria-label="Main"
-        className="flex min-h-[60px] flex-wrap items-center gap-6 border-b border-border bg-surface px-10"
-      >
-        <span className="font-heading text-lg font-extrabold">Macro tool</span>
-        <span
-          aria-current="page"
-          className="flex min-h-11 items-center rounded-lg bg-lens-soft px-3 text-[15px] font-bold text-lens-ink"
-        >
-          Macros
-        </span>
-      </nav>
-      {open ? <MacroEditor key={open.id} saved={open} /> : <MacroList />}
+    <div className="flex h-screen min-h-[520px] min-w-[720px] overflow-hidden">
+      <Rail pages={pages} />
+      {shown === "account" ? (
+        <Account />
+      ) : shown === "send" ? (
+        <Admin />
+      ) : shown === "settings" ? (
+        <AppSettings />
+      ) : open ? (
+        <MacroEditor key={open.id} saved={open} />
+      ) : (
+        <MacroList />
+      )}
+      <FirstRun />
+      <AppContextMenu />
     </div>
   );
 }

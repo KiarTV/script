@@ -1,9 +1,9 @@
-//! Windows implementations of the engine's platform traits, plus the keyboard hook.
+//! Windows implementations of the engine's platform traits, plus the global key listener.
 
 mod foreground;
-mod hook;
+mod keys;
 mod send;
 
 pub use foreground::ForegroundWindow;
-pub use hook::start_keyboard_hook;
+pub use keys::start_key_listener;
 pub use send::EnigoInput;

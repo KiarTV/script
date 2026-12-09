@@ -1,0 +1,21 @@
+{
+  "id": "a1f15000-0000-4000-8000-000000005e12",
+  "name": "Open shop and sell all",
+  "version": 1,
+  "enabled": false,
+  "trigger": { "kind": "hotkey", "keys": "Ctrl+Alt+F7", "mode": "once" },
+  "window": { "match": "process", "value": "RobloxPlayerBeta.exe" },
+  "loop": null,
+  "steps": [
+    { "kind": "do", "action": "click_at", "x": 0.056, "y": 0.425, "times": 1, "gap_ms": 0 },
+    { "kind": "wait", "ms": 1000 },
+    { "kind": "do", "action": "click_at", "x": 0.5, "y": 0.7, "times": 1, "gap_ms": 0 },
+    { "kind": "wait", "ms": 500 },
+    { "kind": "do", "action": "press_key", "key": "Esc", "times": 1, "gap_ms": 0 }
+  ],
+  "code": null,
+  "code_manual": false,
+  "assets": [],
+  "asset_info": {},
+  "permissions": ["input"]
+}

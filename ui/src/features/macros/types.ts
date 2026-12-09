@@ -1,4 +1,4 @@
-// Mirrors crates/engine/src/model.rs (PLAN.md §4). Keep the two in sync.
+// Mirrors crates/engine/src/model.rs (PLAN.md §4 + ADR 0004). Keep the two in sync.
 
 export type HotkeyMode = "toggle" | "hold" | "once";
 
@@ -7,16 +7,82 @@ export type Trigger =
   | { kind: "screen_watch" }
   | { kind: "always" };
 
+export type Preset = "middle" | "top_left" | "top_right" | "bottom_right" | "whole_screen";
+/** Fractions 0..1 of the window's client area. */
+export type Rect = { x: number; y: number; w: number; h: number };
+export type Area = Preset | Rect;
+
+/** Also what a find/read step does when it *is* there (`if_found`). "go_to": card `go_to`, from 0 (ADR 0026). */
+export type IfMissing = "restart" | "stop" | "continue" | "go_to";
+
+/** A find/read step's jumps (ADR 0026). Old "go back N" files load as go_to. */
+type Jumps = {
+  /** When looking once, or after giving up. */
+  if_missing: IfMissing;
+  go_to?: number;
+  /** When it is there; missing = "continue". */
+  if_found?: IfMissing;
+  found_go_to?: number;
+};
+
 export type Action =
-  | { action: "left_click" }
-  | { action: "right_click" }
   | { action: "press_key"; key: string }
-  | { action: "type_text"; text: string }
-  | { action: "run_macro"; name: string };
+  /** as_text: Unicode text instead of real key presses (games like ARK need key presses). */
+  | { action: "type_text"; text: string; as_text?: boolean }
+  | { action: "run_macro"; name: string }
+  /** An installed plugin's action (ADR 0035); `to` null flips a switch like Discord's mute,
+   * `value` is for actions that take a number (mic volume 80). */
+  | { action: "plugin"; plugin: string; plugin_action: string; to?: boolean | null; value?: number | null };
 
 export type ActionName = Action["action"];
 
-export type Step = ({ kind: "do" } & Action) | { kind: "unsupported" };
+export type DoStep = { kind: "do"; times: number; gap_ms: number } & Action;
+
+/** Where a click lands (ADR 0019): the mouse, the last found picture, or the step's x/y spot. */
+export type ClickAt = "mouse" | "picture" | "spot";
+
+export type ClickStep = {
+  kind: "click";
+  at: ClickAt;
+  /** The spot when at = "spot", in window fractions. */
+  x: number;
+  y: number;
+  button: "left" | "right";
+  /** 0 = a quick click. */
+  hold_ms: number;
+  times: number;
+  gap_ms: number;
+};
+
+export type Step =
+  | { kind: "watch_area"; area: Area }
+  | ({
+      kind: "find_image";
+      template: string;
+      similarity: number;
+      area: Area | null;
+      /** Stay on this step until it shows (ADR 0021); false = look once. */
+      keep_looking: boolean;
+      /** With keep_looking: give up after this long; 0 or missing = never (ADR 0022). */
+      give_up_ms?: number;
+    } & Jumps)
+  | ({
+      kind: "read_text";
+      area: Area | null;
+      look_for: string;
+      match: "contains" | "exactly";
+      keep_looking: boolean;
+      give_up_ms?: number;
+    } & Jumps)
+  | { kind: "wait"; ms: number }
+  | ClickStep
+  | DoStep
+  | { kind: "luau"; code: string }
+  /** Back to card `go_to` (from 0) until the cards from there to here ran `times` times in all (ADR 0027). */
+  | { kind: "repeat"; go_to: number; times: number }
+  | { kind: "unsupported" };
+
+export type StepKind = Step["kind"];
 
 export interface Macro {
   id: string;
@@ -25,10 +91,16 @@ export interface Macro {
   enabled: boolean;
   trigger: Trigger;
   window: { match: "process"; value: string } | null;
-  loop: { every_ms: number } | null;
   steps: Step[];
   code: string | null;
   code_manual: boolean;
   assets: string[];
+  asset_info: Record<string, { window_w: number; window_h: number }>;
   permissions: string[];
+  /** The colour its own key pulses in while it runs, `#RRGGBB`; null = lens blue (ADR 0024). */
+  light: { color: string } | null;
+  /** A key that only calls a plugin's action, made from the board's right-click menu (ADR 0035). */
+  plugin_key?: PluginKey | null;
 }
+
+export type PluginKey = { plugin: string; action: string; value?: number | null };

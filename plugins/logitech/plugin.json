@@ -1,0 +1,13 @@
+{
+  "id": "logitech",
+  "name": "Logitech",
+  "version": "1.0.0",
+  "description": "G-keys and key lights on Logitech keyboards, through G HUB.",
+  "lighting": true,
+  "bank": true,
+  "actions": [],
+  "settings": [
+    { "id": "import", "label": "Import from G HUB" },
+    { "id": "set_gkeys", "label": "Set them in G HUB" }
+  ]
+}

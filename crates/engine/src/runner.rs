@@ -1,33 +1,33 @@
-//! Runs macros: matches hotkeys against raw key events, runs each active macro on its own
-//! worker thread, and stops them through a flag that wakes a waiting loop at once.
+//! Runs macros: matches hotkeys against raw key events, runs each active macro's Luau on
+//! its own worker thread, and stops them through a flag that wakes a waiting script at once.
 use crate::{
-    Error, Result,
+    Error, Result, codegen,
+    host::MacroHost,
     hotkey::{Hotkey, HotkeyState},
-    model::{Action, HotkeyMode, Macro, Step, Trigger},
+    model::{HotkeyMode, Macro, PluginKey, Trigger},
 };
 use std::{
-    collections::HashMap,
-    sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
+    collections::{HashMap, HashSet},
+    path::PathBuf,
+    sync::{
+        Arc, Condvar, Mutex, MutexGuard, PoisonError, Weak,
+        atomic::{AtomicU8, Ordering},
+        mpsc,
+    },
     thread,
     time::Duration,
 };
 
-/// Loops never tick faster than this, even with `every_ms: 0`.
-const MIN_INTERVAL_MS: u64 = 10;
-/// `run_macro` may call other macros this deep (stops endless self-calls).
-const MAX_DEPTH: u32 = 8;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MouseButton {
-    Left,
-    Right,
-}
+pub use script::{Button, Press};
 
 /// Sends input to the OS. Windows implementation: `input::EnigoInput`.
 pub trait InputBackend: Send + Sync + 'static {
-    fn click(&self, button: MouseButton) -> Result<()>;
-    fn key_tap(&self, vk: u16) -> Result<()>;
-    fn type_text(&self, text: &str) -> Result<()>;
+    /// Moves the cursor to absolute screen pixels.
+    fn move_to(&self, x: i32, y: i32) -> Result<()>;
+    fn button(&self, button: Button, press: Press) -> Result<()>;
+    fn key(&self, vk: u16, press: Press) -> Result<()>;
+    /// Real key presses, or Unicode text when `as_text` (see `Action::TypeText`).
+    fn type_text(&self, text: &str, as_text: bool) -> Result<()>;
 }
 
 /// Tells which program is in front. Windows implementation: `input::ForegroundWindow`.
@@ -35,29 +35,109 @@ pub trait Foreground: Send + Sync + 'static {
     fn process_name(&self) -> Option<String>;
 }
 
+/// Lights keyboard keys. Logitech implementation: `lighting::Logitech`. Without a
+/// device or SDK every call does nothing.
+pub trait LightingBackend: Send + Sync + 'static {
+    /// `key` already passed [`crate::light::is_light_key`].
+    fn set(&self, key: &str, rgb: (u8, u8, u8));
+    /// Pulses the key until `clear`. Backends that can't pulse light it steady.
+    fn pulse(&self, key: &str, rgb: (u8, u8, u8)) {
+        self.set(key, rgb);
+    }
+    /// Gives the key back to its normal lighting.
+    fn clear(&self, key: &str);
+}
+
+/// Actions of installed plugins (ADR 0034). Implementation: `plugins::Plugins`.
+pub trait PluginBackend: Send + Sync + 'static {
+    /// (plugin id, action id) of every running plugin: scripts get `<plugin>.<action>(on?)`.
+    fn actions(&self) -> Vec<(String, String)>;
+    /// `to` none flips a switch action; `value` for actions that take a number. The new
+    /// state for switch actions, else `None`.
+    fn action(
+        &self,
+        plugin: &str,
+        action: &str,
+        to: Option<bool>,
+        value: Option<f64>,
+    ) -> std::result::Result<Option<bool>, String>;
+}
+
+/// No plugins installed (tests, and before the plugin host is up).
+pub struct NoPlugins;
+
+impl PluginBackend for NoPlugins {
+    fn actions(&self) -> Vec<(String, String)> {
+        Vec::new()
+    }
+    fn action(
+        &self,
+        plugin: &str,
+        _: &str,
+        _: Option<bool>,
+        _: Option<f64>,
+    ) -> std::result::Result<Option<bool>, String> {
+        Err(format!("the {plugin} plugin isn't installed"))
+    }
+}
+
+/// Everything platform-specific the engine needs.
+pub struct Backends {
+    pub input: Arc<dyn InputBackend>,
+    pub foreground: Arc<dyn Foreground>,
+    pub capture: Arc<dyn vision::CaptureBackend>,
+    pub ocr: Arc<dyn vision::OcrBackend>,
+    pub lighting: Arc<dyn LightingBackend>,
+    pub plugins: Arc<dyn PluginBackend>,
+    /// Where templates live: `<assets>/<macro id>/<name>.png`.
+    pub assets: PathBuf,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EngineEvent {
-    Started { id: String },
-    Stopped { id: String },
-    Error { id: String, message: String },
+    Started {
+        id: String,
+    },
+    Stopped {
+        id: String,
+    },
+    Error {
+        id: String,
+        message: String,
+        line: Option<u32>,
+    },
+    /// Test-run results: "found hold_to_cast.png (94% similar)".
+    Trace {
+        id: String,
+        line: String,
+    },
+    Notify {
+        id: String,
+        text: String,
+    },
+    /// The running macro is on card `n` (from 1) of its steps (ADR 0025).
+    Step {
+        id: String,
+        n: u32,
+    },
 }
 
 #[derive(Default)]
-struct StopFlag {
+pub(crate) struct StopFlag {
     stopped: Mutex<bool>,
     wake: Condvar,
 }
 
 impl StopFlag {
-    fn stop(&self) {
+    pub(crate) fn stop(&self) {
         *lock(&self.stopped) = true;
         self.wake.notify_all();
     }
-    fn is_stopped(&self) -> bool {
+    pub(crate) fn is_stopped(&self) -> bool {
         *lock(&self.stopped)
     }
     /// Sleeps up to `d`; returns true as soon as the flag is set.
-    fn wait(&self, d: Duration) -> bool {
+    pub(crate) fn wait(&self, d: Duration) -> bool {
         let guard = lock(&self.stopped);
         let (guard, _) = self
             .wake
@@ -72,13 +152,33 @@ struct Armed {
     hotkey: Option<Hotkey>,
 }
 
-struct Inner {
+pub(crate) struct Inner {
     macros: Mutex<HashMap<String, Armed>>,
     running: Mutex<HashMap<String, Arc<StopFlag>>>,
     keys: Mutex<HotkeyState>,
-    input: Arc<dyn InputBackend>,
-    foreground: Arc<dyn Foreground>,
-    sink: Box<dyn Fn(EngineEvent) + Send + Sync>,
+    /// G HUB's current G-key bank, 0 = unknown.
+    bank: AtomicU8,
+    /// The pulse colour for macros without their own (Settings).
+    run_color: Mutex<(u8, u8, u8)>,
+    /// Keys lit for running macros and plugin keys: colour, pulsing (`refresh_lights`).
+    run_lit: Mutex<HashMap<String, Lit>>,
+    /// Plugin-key macros whose switch the plugin last said is on (ADR 0035).
+    plugin_on: Mutex<HashSet<String>>,
+    /// Plugin-key presses, done one after another off the key hook's thread.
+    plugin_jobs: mpsc::Sender<PluginJob>,
+    /// What each macro's scripts `remember`, by macro id, until the app closes (ADR 0028).
+    pub(crate) memory: Mutex<HashMap<String, HashMap<String, script::Memo>>>,
+    pub(crate) backends: Backends,
+    pub(crate) sink: Box<dyn Fn(EngineEvent) + Send + Sync>,
+}
+
+impl Inner {
+    pub(crate) fn find_by_name(&self, name: &str) -> Option<Macro> {
+        lock(&self.macros)
+            .values()
+            .find(|a| a.m.name == name)
+            .map(|a| a.m.clone())
+    }
 }
 
 #[derive(Clone)]
@@ -87,29 +187,43 @@ pub struct Engine {
 }
 
 impl Engine {
-    pub fn new(
-        input: Arc<dyn InputBackend>,
-        foreground: Arc<dyn Foreground>,
-        sink: impl Fn(EngineEvent) + Send + Sync + 'static,
-    ) -> Self {
-        Self {
-            inner: Arc::new(Inner {
-                macros: Mutex::default(),
-                running: Mutex::default(),
-                keys: Mutex::default(),
-                input,
-                foreground,
-                sink: Box::new(sink),
-            }),
-        }
+    pub fn new(backends: Backends, sink: impl Fn(EngineEvent) + Send + Sync + 'static) -> Self {
+        let (plugin_jobs, jobs) = mpsc::channel();
+        let inner = Arc::new(Inner {
+            macros: Mutex::default(),
+            running: Mutex::default(),
+            keys: Mutex::default(),
+            bank: AtomicU8::new(0),
+            run_color: Mutex::new(crate::light::RUN_COLOR),
+            run_lit: Mutex::default(),
+            plugin_on: Mutex::default(),
+            plugin_jobs,
+            memory: Mutex::default(),
+            backends,
+            sink: Box::new(sink),
+        });
+        let weak = Arc::downgrade(&inner);
+        // Ends when the engine is dropped (the sender goes with it).
+        thread::spawn(move || plugin_worker(&weak, &jobs));
+        Self { inner }
     }
 
     /// Adds or replaces a macro. A running copy is stopped, since its definition changed.
     pub fn upsert(&self, m: Macro) -> Result<()> {
         let hotkey = match &m.trigger {
+            // No key yet: allowed, it just never fires (ADR 0008: on a key = on).
+            Trigger::Hotkey { keys, .. } if keys.trim().is_empty() => None,
             Trigger::Hotkey { keys, .. } => Some(Hotkey::parse(keys)?),
             _ => None,
         };
+        if let Some(l) = &m.light
+            && crate::light::parse_color(&l.color).is_none()
+        {
+            return Err(Error::Step(format!(
+                "the key colour must look like #2B59FF, not {:?}",
+                l.color
+            )));
+        }
         self.stop(&m.id);
         lock(&self.inner.macros).insert(m.id.clone(), Armed { m, hotkey });
         Ok(())
@@ -118,6 +232,9 @@ impl Engine {
     pub fn remove(&self, id: &str) {
         self.stop(id);
         lock(&self.inner.macros).remove(id);
+        if lock(&self.inner.plugin_on).remove(id) {
+            refresh_lights(&self.inner);
+        }
     }
 
     pub fn get(&self, id: &str) -> Option<Macro> {
@@ -149,12 +266,13 @@ impl Engine {
         Ok(m)
     }
 
-    /// Feeds one physical key event (from the keyboard hook) into the hotkey matcher.
+    /// Feeds one physical key event (from the key listener) into the hotkey matcher.
     pub fn key_event(&self, vk: u16, down: bool) {
         let Some(mods) = lock(&self.inner.keys).update(vk, down) else {
             return; // key repeat or a modifier: nothing to match
         };
         let mut todo = Vec::new();
+        let (mut bound, mut hits) = (false, Vec::new());
         for armed in lock(&self.inner.macros).values() {
             let (Some(hk), Trigger::Hotkey { mode, .. }) = (armed.hotkey, &armed.m.trigger) else {
                 continue;
@@ -162,14 +280,40 @@ impl Engine {
             if !armed.m.enabled || hk.vk != vk {
                 continue;
             }
-            match (down, mode) {
-                (true, _) if hk.mods != mods => {}
-                (true, HotkeyMode::Toggle) => todo.push((armed.m.id.clone(), Op::Toggle)),
-                (true, HotkeyMode::Hold) => todo.push((armed.m.id.clone(), Op::Start(false))),
-                (true, HotkeyMode::Once) => todo.push((armed.m.id.clone(), Op::Start(true))),
-                (false, HotkeyMode::Hold) => todo.push((armed.m.id.clone(), Op::Stop)),
-                (false, _) => {}
+            bound = true;
+            let op = match (down, mode) {
+                (true, _) if hk.mods != mods => None,
+                (true, HotkeyMode::Toggle) => Some(Op::Toggle),
+                (true, HotkeyMode::Hold) => Some(Op::Start(false)),
+                (true, HotkeyMode::Once) => Some(Op::Start(true)),
+                (false, HotkeyMode::Hold) => Some(Op::Stop),
+                (false, _) => None,
+            };
+            if let Some(op) = op {
+                hits.push(armed.m.name.clone());
+                if let Some(key) = &armed.m.plugin_key {
+                    // Hold: on while the key is down. Toggle/Once: the plugin flips it.
+                    let to = match op {
+                        Op::Start(false) => Some(true),
+                        Op::Stop => Some(false),
+                        _ => None,
+                    };
+                    let job = (
+                        armed.m.id.clone(),
+                        key.clone(),
+                        to,
+                        std::time::Instant::now(),
+                    );
+                    let _ = self.inner.plugin_jobs.send(job);
+                } else {
+                    todo.push((armed.m.id.clone(), op));
+                }
             }
+        }
+        // Only keys a macro sits on are logged, never ordinary typing.
+        if bound && down {
+            let key = crate::hotkey::name_from_vk(vk).unwrap_or_else(|| format!("vk {vk}"));
+            tracing::info!(%key, ?mods, ?hits, "hotkey pressed");
         }
         for (id, op) in todo {
             let result = match op {
@@ -188,13 +332,15 @@ impl Engine {
                 (self.inner.sink)(EngineEvent::Error {
                     id,
                     message: e.to_string(),
+                    line: None,
                 });
             }
         }
     }
 
-    /// Starts a macro on its own thread. `one_pass` runs the steps once and ignores the
-    /// loop (Test run, and hotkeys in "once" mode). Starting a running macro does nothing.
+    /// Starts a macro on its own thread. `one_pass` runs the loop body once (Test run,
+    /// "once" hotkeys) and reports what it saw as trace events. Starting a running macro
+    /// does nothing.
     pub fn start(&self, id: &str, one_pass: bool) -> Result<()> {
         let m = self.get(id).ok_or_else(|| Error::NotFound(id.to_owned()))?;
         let flag = {
@@ -219,11 +365,23 @@ impl Engine {
         }
     }
 
-    /// The panic path: stops every running macro. Called straight from the keyboard hook.
+    /// The panic path: stops every running macro. Called straight from the key listener thread.
     pub fn stop_all(&self) {
         for (_, flag) in lock(&self.inner.running).drain() {
             flag.stop();
         }
+    }
+
+    /// G HUB switched G-key bank (M1–M3): running G-key macros change colour (ADR 0024).
+    pub fn set_bank(&self, bank: u8) {
+        self.inner.bank.store(bank, Ordering::Relaxed);
+        refresh_lights(&self.inner);
+    }
+
+    /// The pulse colour for macros without their own (Settings, ADR 0024).
+    pub fn set_run_color(&self, rgb: (u8, u8, u8)) {
+        *lock(&self.inner.run_color) = rgb;
+        refresh_lights(&self.inner);
     }
 
     pub fn is_running(&self, id: &str) -> bool {
@@ -233,6 +391,21 @@ impl Engine {
     pub fn running_ids(&self) -> Vec<String> {
         lock(&self.inner.running).keys().cloned().collect()
     }
+
+    /// Step `index` of `m` takes one look at its window now: the editor's "Test" (ADR 0023).
+    pub fn look(&self, m: &Macro, index: usize) -> Result<crate::look::Look> {
+        let shot = self.capture_for(m)?;
+        crate::look::look(&self.inner.backends, m, index, shot.image)
+    }
+
+    /// Grabs one frame of the window a macro targets (for "Capture from screen").
+    pub fn capture_for(&self, m: &Macro) -> Result<vision::Captured> {
+        Ok(self
+            .inner
+            .backends
+            .capture
+            .grab(&crate::host::target_of(m))?)
+    }
 }
 
 enum Op {
@@ -241,35 +414,148 @@ enum Op {
     Stop,
 }
 
-fn work(inner: &Inner, m: &Macro, flag: &Arc<StopFlag>, one_pass: bool) {
-    (inner.sink)(EngineEvent::Started { id: m.id.clone() });
-    let result = (|| -> Result<()> {
-        loop {
-            let in_window = m.window.as_ref().is_none_or(|w| {
-                inner
-                    .foreground
-                    .process_name()
-                    .is_some_and(|p| p.eq_ignore_ascii_case(&w.value))
-            });
-            if in_window {
-                run_steps(inner, &m.steps, flag, 0)?;
+/// A plugin-key macro's id, what it calls, `to` (none = flip), and when the key went.
+type PluginJob = (String, PluginKey, Option<bool>, std::time::Instant);
+/// A lit key's colour and whether it pulses.
+type Lit = ((u8, u8, u8), bool);
+
+fn plugin_worker(inner: &Weak<Inner>, jobs: &mpsc::Receiver<PluginJob>) {
+    for (id, key, to, pressed) in jobs {
+        let Some(inner) = inner.upgrade() else {
+            return;
+        };
+        let plugins = &inner.backends.plugins;
+        let start = std::time::Instant::now();
+        let result = plugins.action(&key.plugin, &key.action, to, key.value);
+        // How long a press takes, for slow-key reports: waiting behind earlier presses, then the call.
+        tracing::info!(
+            plugin = %key.plugin,
+            action = %key.action,
+            queued_ms = start.duration_since(pressed).as_millis() as u64,
+            call_ms = start.elapsed().as_millis() as u64,
+            ok = result.is_ok(),
+            "plugin key"
+        );
+        match result {
+            Ok(Some(on)) => {
+                let mut set = lock(&inner.plugin_on);
+                if on {
+                    set.insert(id)
+                } else {
+                    set.remove(&id)
+                };
+                drop(set);
+                refresh_lights(&inner);
             }
-            match m.repeat {
-                Some(r) if !one_pass => {
-                    if flag.wait(Duration::from_millis(r.every_ms.max(MIN_INTERVAL_MS))) {
-                        return Ok(());
-                    }
-                }
-                _ => return Ok(()),
+            Ok(None) => {}
+            Err(message) => (inner.sink)(EngineEvent::Error {
+                id,
+                message,
+                line: None,
+            }),
+        }
+    }
+}
+
+/// The code a macro runs: hand-edited code, or code generated from its steps.
+pub fn code_of(m: &Macro) -> String {
+    match (&m.code, m.code_manual) {
+        (Some(code), true) => code.clone(),
+        _ => codegen::generate(m),
+    }
+}
+
+/// The key that pulses while `m` runs: the key it's on (a G-key's own LED for G HUB
+/// keystrokes), in its colour or `default`. A G-key on another bank than `bank` pulses
+/// yellow; the bool says it's on the current bank. None if that key can't light.
+fn run_light(m: &Macro, bank: u8, default: (u8, u8, u8)) -> Option<(String, (u8, u8, u8), bool)> {
+    let Trigger::Hotkey { keys, .. } = &m.trigger else {
+        return None;
+    };
+    let (key, here) = match crate::gkeys::gkey_of(keys.trim()) {
+        Some((g, b)) => (format!("G{g}"), bank == 0 || b == bank),
+        None => (keys.rsplit('+').next()?.trim().to_ascii_uppercase(), true),
+    };
+    if !crate::light::is_light_key(&key) {
+        return None;
+    }
+    let rgb = if here {
+        m.light
+            .as_ref()
+            .and_then(|l| crate::light::parse_color(&l.color))
+            .unwrap_or(default)
+    } else {
+        crate::light::OTHER_BANK_COLOR
+    };
+    Some((key, rgb, here))
+}
+
+/// Pulses the key of every running macro and gives back keys no macro runs on any more.
+/// Where macros of two banks share a G-key, the current bank's colour wins. A plugin key
+/// that's on (Discord muted) is steady in its colour (red by default), on its own bank only.
+fn refresh_lights(inner: &Inner) {
+    let mut lit = lock(&inner.run_lit);
+    let ids: Vec<String> = lock(&inner.running).keys().cloned().collect();
+    let bank = inner.bank.load(Ordering::Relaxed);
+    let default = *lock(&inner.run_color);
+    let mut want: HashMap<String, Lit> = HashMap::new();
+    let mut current = HashSet::new();
+    {
+        let macros = lock(&inner.macros);
+        for a in ids.iter().filter_map(|id| macros.get(id)) {
+            let Some((key, rgb, here)) = run_light(&a.m, bank, default) else {
+                continue;
+            };
+            if here {
+                current.insert(key.clone());
+                want.insert(key, (rgb, true));
+            } else if !current.contains(&key) {
+                want.insert(key, (rgb, true));
             }
         }
-    })();
-    if let Err(e) = result {
+        for a in lock(&inner.plugin_on)
+            .iter()
+            .filter_map(|id| macros.get(id))
+        {
+            if let Some((key, rgb, true)) = run_light(&a.m, bank, crate::light::ON_COLOR) {
+                want.entry(key).or_insert((rgb, false));
+            }
+        }
+    }
+    let light = &inner.backends.lighting;
+    for (key, &(rgb, pulse)) in &want {
+        if lit.get(key) != Some(&(rgb, pulse)) {
+            if pulse {
+                light.pulse(key, rgb);
+            } else {
+                light.set(key, rgb);
+            }
+        }
+    }
+    for key in lit.keys().filter(|k| !want.contains_key(*k)) {
+        light.clear(key);
+    }
+    *lit = want;
+}
+
+fn work(inner: &Arc<Inner>, m: &Macro, flag: &Arc<StopFlag>, one_pass: bool) {
+    (inner.sink)(EngineEvent::Started { id: m.id.clone() });
+    let host = Arc::new(MacroHost::new(
+        inner.clone(),
+        m.clone(),
+        flag.clone(),
+        one_pass,
+        0,
+    ));
+    refresh_lights(inner);
+    if let Err(e) = script::run(&code_of(m), host.clone(), script::Options { one_pass }) {
         (inner.sink)(EngineEvent::Error {
             id: m.id.clone(),
-            message: e.to_string(),
+            message: e.message,
+            line: e.line,
         });
     }
+    host.clear_lights();
     {
         // Only remove our own entry: a newer run of the same macro may already be there.
         let mut running = lock(&inner.running);
@@ -277,298 +563,15 @@ fn work(inner: &Inner, m: &Macro, flag: &Arc<StopFlag>, one_pass: bool) {
             running.remove(&m.id);
         }
     }
+    refresh_lights(inner);
     (inner.sink)(EngineEvent::Stopped { id: m.id.clone() });
 }
 
-fn run_steps(inner: &Inner, steps: &[Step], flag: &StopFlag, depth: u32) -> Result<()> {
-    for step in steps {
-        if flag.is_stopped() {
-            return Ok(());
-        }
-        let Step::Do { action } = step else {
-            return Err(Error::Step(
-                "this step needs a newer version of Macro tool".to_owned(),
-            ));
-        };
-        match action {
-            Action::LeftClick => inner.input.click(MouseButton::Left)?,
-            Action::RightClick => inner.input.click(MouseButton::Right)?,
-            Action::PressKey { key } => {
-                let vk = crate::hotkey::vk_from_name(key)
-                    .ok_or_else(|| Error::Step(format!("{key:?} is not a key")))?;
-                inner.input.key_tap(vk)?;
-            }
-            Action::TypeText { text } => inner.input.type_text(text)?,
-            Action::RunMacro { name } => {
-                if depth >= MAX_DEPTH {
-                    return Err(Error::Step(format!(
-                        "run_macro went more than {MAX_DEPTH} macros deep"
-                    )));
-                }
-                let steps = lock(&inner.macros)
-                    .values()
-                    .find(|a| a.m.name == *name)
-                    .map(|a| a.m.steps.clone())
-                    .ok_or_else(|| Error::Step(format!("no macro named {name:?}")))?;
-                run_steps(inner, &steps, flag, depth + 1)?;
-            }
-        }
-    }
-    Ok(())
-}
-
 /// A poisoned lock only means another thread panicked mid-update; the data is still usable.
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::model::{Repeat, WindowFilter, WindowMatch};
-    use std::{
-        sync::atomic::{AtomicUsize, Ordering},
-        time::Instant,
-    };
-
-    const CTRL: u16 = 0xA2;
-    const ALT: u16 = 0xA4;
-    const SHIFT: u16 = 0xA0;
-    const C: u16 = 0x43;
-
-    #[derive(Default)]
-    struct FakeInput {
-        clicks: AtomicUsize,
-        keys: Mutex<Vec<u16>>,
-    }
-    impl InputBackend for FakeInput {
-        fn click(&self, _: MouseButton) -> Result<()> {
-            self.clicks.fetch_add(1, Ordering::SeqCst);
-            Ok(())
-        }
-        fn key_tap(&self, vk: u16) -> Result<()> {
-            lock(&self.keys).push(vk);
-            Ok(())
-        }
-        fn type_text(&self, _: &str) -> Result<()> {
-            Ok(())
-        }
-    }
-
-    #[derive(Default)]
-    struct FakeForeground(Mutex<Option<String>>);
-    impl Foreground for FakeForeground {
-        fn process_name(&self) -> Option<String> {
-            lock(&self.0).clone()
-        }
-    }
-
-    struct Rig {
-        engine: Engine,
-        input: Arc<FakeInput>,
-        fg: Arc<FakeForeground>,
-        events: Arc<Mutex<Vec<EngineEvent>>>,
-    }
-
-    fn rig() -> Rig {
-        let input = Arc::new(FakeInput::default());
-        let fg = Arc::new(FakeForeground::default());
-        let events = Arc::new(Mutex::new(Vec::new()));
-        let ev = events.clone();
-        let engine = Engine::new(input.clone(), fg.clone(), move |e| lock(&ev).push(e));
-        Rig {
-            engine,
-            input,
-            fg,
-            events,
-        }
-    }
-
-    fn macro_with(mode: HotkeyMode, every_ms: Option<u64>) -> Macro {
-        let mut m = Macro::new("Test");
-        m.enabled = true;
-        m.trigger = Trigger::Hotkey {
-            keys: "Ctrl+Alt+C".into(),
-            mode,
-        };
-        m.repeat = every_ms.map(|every_ms| Repeat { every_ms });
-        m
-    }
-
-    fn wait_until(what: &str, f: impl Fn() -> bool) {
-        let start = Instant::now();
-        while !f() {
-            assert!(
-                start.elapsed() < Duration::from_secs(2),
-                "timed out waiting for {what}"
-            );
-            thread::sleep(Duration::from_millis(1));
-        }
-    }
-
-    fn press_combo(e: &Engine) {
-        e.key_event(CTRL, true);
-        e.key_event(ALT, true);
-        e.key_event(C, true);
-    }
-
-    #[test]
-    fn toggle_starts_and_stops_and_ignores_key_repeat() {
-        let r = rig();
-        let m = macro_with(HotkeyMode::Toggle, Some(5));
-        let id = m.id.clone();
-        r.engine.upsert(m).unwrap();
-        press_combo(&r.engine);
-        assert!(r.engine.is_running(&id));
-        r.engine.key_event(C, true); // auto-repeat while held
-        assert!(r.engine.is_running(&id));
-        r.engine.key_event(C, false);
-        r.engine.key_event(C, true);
-        assert!(!r.engine.is_running(&id));
-        wait_until("stopped event", || {
-            lock(&r.events).contains(&EngineEvent::Stopped { id: id.clone() })
-        });
-    }
-
-    #[test]
-    fn hold_runs_while_key_is_down() {
-        let r = rig();
-        let m = macro_with(HotkeyMode::Hold, Some(5));
-        let id = m.id.clone();
-        r.engine.upsert(m).unwrap();
-        press_combo(&r.engine);
-        assert!(r.engine.is_running(&id));
-        wait_until("a click", || r.input.clicks.load(Ordering::SeqCst) > 0);
-        r.engine.key_event(C, false);
-        assert!(!r.engine.is_running(&id));
-    }
-
-    #[test]
-    fn once_runs_one_pass_even_with_a_loop() {
-        let r = rig();
-        let m = macro_with(HotkeyMode::Once, Some(5));
-        let id = m.id.clone();
-        r.engine.upsert(m).unwrap();
-        press_combo(&r.engine);
-        wait_until("finish", || !r.engine.is_running(&id));
-        thread::sleep(Duration::from_millis(30));
-        assert_eq!(r.input.clicks.load(Ordering::SeqCst), 1);
-    }
-
-    #[test]
-    fn disabled_macro_and_extra_modifiers_do_not_fire() {
-        let r = rig();
-        let mut m = macro_with(HotkeyMode::Toggle, Some(5));
-        let id = m.id.clone();
-        m.enabled = false;
-        r.engine.upsert(m).unwrap();
-        press_combo(&r.engine);
-        assert!(!r.engine.is_running(&id));
-
-        r.engine.set_enabled(&id, true).unwrap();
-        r.engine.key_event(C, false);
-        r.engine.key_event(SHIFT, true);
-        r.engine.key_event(C, true); // Ctrl+Alt+Shift+C is a different hotkey
-        assert!(!r.engine.is_running(&id));
-    }
-
-    #[test]
-    fn loop_ticks_at_the_set_interval() {
-        let r = rig();
-        let m = macro_with(HotkeyMode::Toggle, Some(10));
-        let id = m.id.clone();
-        r.engine.upsert(m).unwrap();
-        r.engine.start(&id, false).unwrap();
-        thread::sleep(Duration::from_millis(200));
-        r.engine.stop(&id);
-        let clicks = r.input.clicks.load(Ordering::SeqCst);
-        assert!(
-            (8..=25).contains(&clicks),
-            "{clicks} clicks in 200 ms at 10 ms"
-        );
-    }
-
-    #[test]
-    fn stop_all_wakes_a_long_wait_at_once() {
-        let r = rig();
-        let m = macro_with(HotkeyMode::Toggle, Some(60_000));
-        let id = m.id.clone();
-        r.engine.upsert(m).unwrap();
-        r.engine.start(&id, false).unwrap();
-        wait_until("first click", || r.input.clicks.load(Ordering::SeqCst) == 1);
-        let t = Instant::now();
-        r.engine.stop_all();
-        wait_until("stopped event", || {
-            lock(&r.events).contains(&EngineEvent::Stopped { id: id.clone() })
-        });
-        assert!(
-            t.elapsed() < Duration::from_millis(50),
-            "stop took {:?}",
-            t.elapsed()
-        );
-        assert!(r.engine.running_ids().is_empty());
-    }
-
-    #[test]
-    fn window_filter_skips_ticks_for_other_programs() {
-        let r = rig();
-        let mut m = macro_with(HotkeyMode::Toggle, Some(5));
-        m.window = Some(WindowFilter {
-            by: WindowMatch::Process,
-            value: "RobloxPlayerBeta.exe".into(),
-        });
-        let id = m.id.clone();
-        r.engine.upsert(m).unwrap();
-        *lock(&r.fg.0) = Some("notepad.exe".into());
-        r.engine.start(&id, false).unwrap();
-        thread::sleep(Duration::from_millis(40));
-        assert_eq!(r.input.clicks.load(Ordering::SeqCst), 0);
-        *lock(&r.fg.0) = Some("robloxplayerbeta.exe".into());
-        wait_until("click in the right window", || {
-            r.input.clicks.load(Ordering::SeqCst) > 0
-        });
-        r.engine.stop(&id);
-    }
-
-    #[test]
-    fn run_macro_calls_another_and_reports_missing_ones() {
-        let r = rig();
-        let mut helper = Macro::new("Press F");
-        helper.steps = vec![Step::Do {
-            action: Action::PressKey { key: "F".into() },
-        }];
-        let mut caller = Macro::new("Caller");
-        caller.steps = vec![Step::Do {
-            action: Action::RunMacro {
-                name: "Press F".into(),
-            },
-        }];
-        let mut broken = Macro::new("Broken");
-        broken.steps = vec![Step::Do {
-            action: Action::RunMacro {
-                name: "Nope".into(),
-            },
-        }];
-        let (caller_id, broken_id) = (caller.id.clone(), broken.id.clone());
-        for m in [helper, caller, broken] {
-            r.engine.upsert(m).unwrap();
-        }
-        r.engine.start(&caller_id, true).unwrap();
-        wait_until("F pressed", || lock(&r.input.keys).as_slice() == [0x46]);
-        r.engine.start(&broken_id, true).unwrap();
-        wait_until("error event", || {
-            lock(&r.events).iter().any(|e| matches!(e, EngineEvent::Error { id, message } if *id == broken_id && message.contains("Nope")))
-        });
-    }
-
-    #[test]
-    fn upsert_stops_the_running_copy() {
-        let r = rig();
-        let m = macro_with(HotkeyMode::Toggle, Some(5));
-        let id = m.id.clone();
-        r.engine.upsert(m.clone()).unwrap();
-        r.engine.start(&id, false).unwrap();
-        r.engine.upsert(m).unwrap();
-        assert!(!r.engine.is_running(&id));
-    }
-}
+#[path = "runner_tests.rs"]
+mod tests;
