@@ -57,7 +57,12 @@ const KEY_ICONS: Record<string, string[]> = {
   Pause: ["........", ".##..##.", ".##..##.", ".##..##.", ".##..##.", ".##..##.", ".##..##.", "........"],
   Num: [".#.#.#..", "........", ".#.#.#..", "........", ".#.#.#..", "........", ".###.#..", "........"],
 };
-/** Shorter pixel legends for wide names that have no icon. */
+/** Word keys, printed small on the G910 (Ctrl, the nav block, Num): 8px at any size. */
+const WORD_KEYS = new Set([
+  ...["Ctrl", "Alt", "AltGr", "Win", "Menu", "Prt", "Scr", "Pause", "Ins", "Home", "PgUp", "Del", "End", "PgDn", "Num"],
+  ...["Strg", "Druck", "Rollen", "Einfg", "Pos1", "Entf", "Ende"], // German print (layouts.ts)
+]);
+/** Short forms on a small board, where the start of the word wouldn't do. */
 const SHORT: Record<string, string> = { AltGr: "AGR" };
 const GLOW ="color-mix(in srgb, var(--color-hot) 60%, transparent)";
 
@@ -452,9 +457,17 @@ export function KeyboardMap(props: Props) {
           >
             {!PHOTO && (
               <span
-                className={`absolute flex items-start justify-start overflow-hidden font-pixel ${
-                  // Every key speaks pixel, at whole-pixel sizes only (16px for short legends once a cap is ~28px wide).
-                  key.legend.length <= 2 ? "text-[8px] @min-[720px]:text-[16px]" : "text-[8px]"
+                className={`absolute flex items-center justify-center overflow-hidden font-pixel ${
+                  // Every key speaks pixel, at whole-pixel sizes only, sized like the G910's print:
+                  // word keys small; characters and icons 16px once a cap is ~28px wide; G-keys
+                  // once "G1" fits (board ~800px, measured); the F-row and Esc together once "F10" does.
+                  WORD_KEYS.has(key.legend)
+                    ? "text-[8px]"
+                    : key.legend.length === 1 || KEY_ICONS[key.legend]
+                      ? "text-[8px] @min-[720px]:text-[16px]"
+                      : isGkey(key.id)
+                        ? "text-[8px] @min-[800px]:text-[16px]"
+                        : "text-[8px] @min-[1000px]:text-[16px]"
                 }`}
                 style={{
                   // The dished top face sits inside the skirt, lower lip thicker than the sides.
@@ -466,7 +479,17 @@ export function KeyboardMap(props: Props) {
                   padding: `${u(0.07)} ${u(0.01)}`,
                 }}
               >
-                {KEY_ICONS[key.legend] ? <PixelIcon rows={KEY_ICONS[key.legend]} size="1em" /> : (SHORT[key.legend] ?? key.legend)}
+                {KEY_ICONS[key.legend] ? (
+                  <PixelIcon rows={KEY_ICONS[key.legend]} size="1em" />
+                ) : key.legend.length > (key.w < 1.25 ? 3 : 4) ? (
+                  // A long word (Einfg, AltGr) fits its cap at 8px only on a wide board; else a short form.
+                  <>
+                    <span className="@min-[1000px]:hidden">{SHORT[key.legend] ?? key.legend.slice(0, 3)}</span>
+                    <span className="hidden @min-[1000px]:inline">{key.legend}</span>
+                  </>
+                ) : (
+                  key.legend
+                )}
               </span>
             )}
             {PHOTO && own && lightLayer(own, capBox)}
@@ -484,7 +507,7 @@ export function KeyboardMap(props: Props) {
           title={`G-keys: bank M${b.bank}`}
           // The real keys are tiny: the hit area reaches a little past the cap. The shown
           // bank gets a thin outline; the M-keys aren't lit (the keyboard's own LEDs are).
-          className={`absolute box-border flex cursor-pointer items-start justify-start rounded-[4px] border-none font-pixel text-[8px] leading-none before:absolute before:-inset-[4px] before:content-[''] ${
+          className={`absolute box-border flex cursor-pointer items-center justify-center rounded-[4px] border-none font-pixel text-[8px] leading-none before:absolute before:-inset-[4px] before:content-[''] ${
             liveBanks.has(b.bank) ? "live-dot" : ""
           } ${bank === b.bank ? (PHOTO ? "ring-2 ring-surface/80" : "ring-2 ring-ink") : PHOTO ? "hover:ring-2 hover:ring-surface/40" : "hover:ring-2 hover:ring-off"} ${PHOTO ? "bg-transparent" : ""}`}
           style={{
@@ -496,7 +519,7 @@ export function KeyboardMap(props: Props) {
                   color: kb(bank === b.bank ? "legend-bound" : "legend-empty"),
                   boxShadow: drop,
                 }),
-            padding: `${u(0.1)} ${u(0.06)} 0`,
+            padding: 0,
           }}
         >
           {!PHOTO && `M${b.bank}`}
