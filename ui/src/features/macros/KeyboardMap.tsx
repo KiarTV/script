@@ -459,13 +459,15 @@ export function KeyboardMap(props: Props) {
               <span
                 className={`absolute flex items-center justify-center overflow-hidden font-pixel ${
                   // Every key speaks pixel, at whole-pixel sizes only, sized like the G910's print:
-                  // word keys small; characters and icons 16px once a cap is ~28px wide; F-, G-keys
-                  // and Esc 16px once it's ~40px wide (F10 fits).
+                  // word keys small; characters and icons 16px once a cap is ~28px wide; G-keys
+                  // once "G1" fits (board ~800px, measured); the F-row and Esc together once "F10" does.
                   WORD_KEYS.has(key.legend)
                     ? "text-[8px]"
                     : key.legend.length === 1 || KEY_ICONS[key.legend]
                       ? "text-[8px] @min-[720px]:text-[16px]"
-                      : "text-[8px] @min-[1000px]:text-[16px]"
+                      : isGkey(key.id)
+                        ? "text-[8px] @min-[800px]:text-[16px]"
+                        : "text-[8px] @min-[1000px]:text-[16px]"
                 }`}
                 style={{
                   // The dished top face sits inside the skirt, lower lip thicker than the sides.
