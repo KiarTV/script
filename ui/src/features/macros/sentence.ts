@@ -72,6 +72,8 @@ function stepParts(s: Step, watch: Area | null, extra = 0): Part[] {
       return [T("run some code")];
     case "repeat":
       return [T(`repeat from step ${s.go_to + 2}, ${s.times} times in all`)];
+    case "timing_click":
+      return [T(`${s.button === "right" ? "right-click" : "click"} when the marker is on the zone`)];
     default:
       return [];
   }

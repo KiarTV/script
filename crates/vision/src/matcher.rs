@@ -209,23 +209,27 @@ fn resize(img: &GrayImage, w: u32, h: u32) -> GrayImage {
 }
 
 /// The first pixel in `area` (rows top to bottom, each left to right) whose red, green and
-/// blue each differ from `rgb` by at most `tolerance`.
+/// blue each differ from `rgb` by at most `tolerance`, and how many pixels in a row from
+/// there (inside the area) match too: `(x, y, width)`.
 pub fn find_color(
     frame: &RgbaImage,
     area: PxRect,
     rgb: [u8; 3],
     tolerance: u8,
-) -> Option<(u32, u32)> {
+) -> Option<(u32, u32, u32)> {
     let (x1, y1) = (
         (area.x + area.w).min(frame.width()),
         (area.y + area.h).min(frame.height()),
     );
-    (area.y..y1)
+    let close = |x, y| {
+        let p = frame.get_pixel(x, y).0;
+        (0..3).all(|i| p[i].abs_diff(rgb[i]) <= tolerance)
+    };
+    let (x, y) = (area.y..y1)
         .flat_map(|y| (area.x..x1).map(move |x| (x, y)))
-        .find(|&(x, y)| {
-            let p = frame.get_pixel(x, y).0;
-            (0..3).all(|i| p[i].abs_diff(rgb[i]) <= tolerance)
-        })
+        .find(|&(x, y)| close(x, y))?;
+    let w = (x..x1).take_while(|&x| close(x, y)).count() as u32;
+    Some((x, y, w))
 }
 
 #[cfg(test)]
@@ -245,8 +249,13 @@ mod tests {
             w: 15,
             h: 3,
         };
-        assert_eq!(find_color(&img, area, [213, 175, 83], 5), Some((12, 5)));
-        assert_eq!(find_color(&img, area, [213, 175, 83], 0), Some((15, 5)));
+        img.put_pixel(16, 5, image::Rgba([213, 175, 83, 255]));
+        img.put_pixel(17, 5, image::Rgba([213, 175, 83, 255]));
+        img.put_pixel(19, 5, image::Rgba([213, 175, 83, 255])); // after a gap: not counted
+        assert_eq!(find_color(&img, area, [213, 175, 83], 5), Some((12, 5, 1)));
+        assert_eq!(find_color(&img, area, [213, 175, 83], 0), Some((15, 5, 3)));
+        let short = PxRect { w: 11, ..area }; // ends at x 16
+        assert_eq!(find_color(&img, short, [213, 175, 83], 0), Some((15, 5, 1)));
         assert_eq!(find_color(&img, area, [255, 255, 255], 30), None);
     }
     use std::path::{Path, PathBuf};

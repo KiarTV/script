@@ -317,6 +317,18 @@ pub enum Step {
         #[serde(default = "two")]
         times: u32,
     },
+    /// Clicks when a moving marker will stop on the centre of a zone: skill checks
+    /// (ADR 0040). Colours are `#RRGGBB`; the areas are thin strips through each.
+    TimingClick {
+        marker: String,
+        marker_area: Area,
+        zone: String,
+        zone_area: Area,
+        #[serde(default = "sixteen")]
+        tolerance: u8,
+        #[serde(default)]
+        button: MouseButton,
+    },
     /// Step kinds from a newer version. Not runnable.
     #[serde(other)]
     Unsupported,
@@ -324,6 +336,10 @@ pub enum Step {
 
 fn default_similarity() -> f32 {
     0.85
+}
+
+fn sixteen() -> u8 {
+    16
 }
 
 fn two() -> u32 {
@@ -528,7 +544,15 @@ impl Macro {
         let mut p = Vec::new();
         let any = |f: fn(&Step) -> bool| self.steps.iter().any(f);
         if self.code_manual
-            || any(|s| matches!(s, Step::Click { .. } | Step::Do { .. } | Step::Luau { .. }))
+            || any(|s| {
+                matches!(
+                    s,
+                    Step::Click { .. }
+                        | Step::Do { .. }
+                        | Step::Luau { .. }
+                        | Step::TimingClick { .. }
+                )
+            })
         {
             p.push("input");
         }
@@ -536,7 +560,10 @@ impl Macro {
             || any(|s| {
                 matches!(
                     s,
-                    Step::FindImage { .. } | Step::ReadText { .. } | Step::Luau { .. }
+                    Step::FindImage { .. }
+                        | Step::ReadText { .. }
+                        | Step::Luau { .. }
+                        | Step::TimingClick { .. }
                 )
             })
         {

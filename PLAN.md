@@ -125,7 +125,8 @@ area(name_or_rect) -> Area
 find_image(template, { area = Area, similarity = 0.85 }) -> Match? -- {x, y, w, h, score}
 read_text(area) -> Text            -- Text:contains(s), Text:equals(s), tostring(text)
 pixel(x, y) -> {r, g, b}
-find_color({r, g, b}, { area = Area, tolerance = 16 }) -> {x, y}?  -- one capture
+find_color({r, g, b}, { area = Area, tolerance = 16 }) -> {x, y, w}?  -- one capture; w = run width
+timing_click({ marker, marker_area, zone, zone_area, tolerance, button }) -> bool  -- skill checks (ADR 0040)
 click(match_or_xy, button?)        -- default left
 mouse.move(x, y) / mouse.left_click() / mouse.right_click()
 key.press(k) / key.down(k) / key.up(k)   -- k: a key ("E") or a combo ("Ctrl+A")

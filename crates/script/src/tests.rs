@@ -14,7 +14,11 @@ struct Fake {
     hit: Option<Hit>,
     text: String,
     not_in_window: bool,
+    /// Answers `find_color` instead of the fixed knob spot, e.g. a moving marker.
+    colors: Option<Colors>,
 }
+
+type Colors = Box<dyn Fn([u8; 3], &Fake) -> Option<(f32, f32, f32)> + Send + Sync>;
 
 impl Fake {
     fn log(&self) -> Vec<String> {
@@ -36,9 +40,17 @@ impl Host for Fake {
     fn pixel(&self, _: f32, _: f32) -> Result<(u8, u8, u8), String> {
         Ok((1, 2, 3))
     }
-    fn find_color(&self, rgb: [u8; 3], tol: u8, area: Area) -> Result<Option<(f32, f32)>, String> {
+    fn find_color(
+        &self,
+        rgb: [u8; 3],
+        tol: u8,
+        area: Area,
+    ) -> Result<Option<(f32, f32, f32)>, String> {
+        if let Some(f) = &self.colors {
+            return Ok(f(rgb, self));
+        }
         self.push(format!("color {rgb:?} {tol} {:?}", area.fractions()));
-        Ok((rgb == [213, 175, 83]).then_some((0.5, 0.25)))
+        Ok((rgb == [213, 175, 83]).then_some((0.5, 0.25, 0.01)))
     }
     fn mouse_move(&self, x: f32, y: f32) -> Result<(), String> {
         self.push(format!("move {x:.2} {y:.2}"));
@@ -330,7 +342,7 @@ fn find_color_gives_a_spot_or_nil() {
     let (r, log) = go(
         r#"
         local at = find_color({ r = 213, g = 175, b = 83 }, { area = { x = 0.1, y = 0.5, w = 0.5, h = 0.25 }, tolerance = 20 })
-        assert(at and at.x == 0.5 and at.y == 0.25)
+        assert(at and at.x == 0.5 and at.y == 0.25 and math.abs(at.w - 0.01) < 1e-6)
         assert(find_color({ r = 1, g = 2, b = 3 }) == nil)
         "#,
         Fake::default(),
@@ -338,6 +350,57 @@ fn find_color_gives_a_spot_or_nil() {
     r.unwrap();
     assert_eq!(log[0], "color [213, 175, 83] 20 (0.1, 0.5, 0.5, 0.25)");
     assert!(log[1].starts_with("color [1, 2, 3] 16 "), "{}", log[1]);
+}
+
+#[test]
+fn timing_click_without_a_bar_gives_up_at_once() {
+    let (r, log) = go(
+        "assert(timing_click({ marker = { r = 9, g = 9, b = 9 }, zone = { r = 8, g = 8, b = 8 }, \
+         marker_area = 'whole_screen', zone_area = 'whole_screen' }) == false)",
+        Fake::default(),
+    );
+    r.unwrap();
+    assert!(!log.iter().any(|l| l.starts_with("mouse")), "{log:?}");
+}
+
+#[test]
+fn timing_click_clicks_before_the_marker_reaches_the_zone() {
+    // A marker crossing at 1 px/ms on a 1000 px window, in 16 ms game frames; the zone
+    // (0.50..0.52) changes once clicked.
+    let start = Instant::now();
+    let clicked_at = Arc::new(Mutex::new(None));
+    let seen = clicked_at.clone();
+    let fake = Fake {
+        colors: Some(Box::new(move |rgb, f: &Fake| {
+            let frame = (start.elapsed().as_millis() / 16) as f32;
+            let x = 0.1 + 0.016 * frame;
+            let clicked = f.log().iter().any(|l| l.starts_with("mouse"));
+            if clicked {
+                seen.lock().unwrap().get_or_insert(x + 0.005);
+            }
+            match rgb {
+                [1, 1, 1] => Some((x, 0.82, 0.01)),
+                [2, 2, 2] if !clicked => Some((0.5, 0.85, 0.02)),
+                _ => None,
+            }
+        })),
+        ..Fake::default()
+    };
+    let host = Arc::new(Memory(fake, Mutex::default()));
+    run(
+        "assert(timing_click({ marker = { r = 1, g = 1, b = 1 }, zone = { r = 2, g = 2, b = 2 }, \
+         marker_area = { x = 0, y = 0.8, w = 1, h = 0.05 }, zone_area = { x = 0, y = 0.85, w = 1, h = 0.01 }, id = 3 }) == true)",
+        host.clone(),
+        Options::default(),
+    )
+    .unwrap();
+    assert!(host.0.log().contains(&"mouse Left Tap".to_owned()));
+    // Clicked ~45 ms (the starting lead) ahead of the zone's centre, 0.51.
+    let at = clicked_at.lock().unwrap().unwrap();
+    assert!(
+        (0.43..=0.51).contains(&at),
+        "clicked with the marker at {at}"
+    );
 }
 
 #[test]
@@ -450,7 +513,7 @@ impl Host for Memory {
     fn pixel(&self, x: f32, y: f32) -> Result<(u8, u8, u8), String> {
         self.0.pixel(x, y)
     }
-    fn find_color(&self, c: [u8; 3], t: u8, a: Area) -> Result<Option<(f32, f32)>, String> {
+    fn find_color(&self, c: [u8; 3], t: u8, a: Area) -> Result<Option<(f32, f32, f32)>, String> {
         self.0.find_color(c, t, a)
     }
     fn mouse_move(&self, x: f32, y: f32) -> Result<(), String> {

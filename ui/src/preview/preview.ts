@@ -64,6 +64,25 @@ const macros: Macro[] = [
   },
   {
     ...base,
+    id: "skill",
+    name: "Skill check",
+    enabled: true,
+    trigger: { kind: "hotkey", keys: "F18", mode: "toggle" },
+    steps: [
+      {
+        kind: "timing_click",
+        marker: "#d5af53",
+        marker_area: { x: 0.356, y: 0.825, w: 0.288, h: 0.003 },
+        zone: "#fff7c7",
+        zone_area: { x: 0.356, y: 0.851, w: 0.288, h: 0.003 },
+        tolerance: 16,
+        button: "left",
+      },
+      { kind: "wait", ms: 40 },
+    ],
+  },
+  {
+    ...base,
     id: "walk",
     name: "Hold W to walk",
     enabled: true,
@@ -324,7 +343,7 @@ if (menuParam)
     if (r) row?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: r.left + 60, clientY: r.top + 30 }));
   }, 1500);
 // ?capture opens "Capture from screen" on the picked card (for screenshots).
-if (params.has("capture")) setTimeout(() => [...document.querySelectorAll("button")].find((b) => b.textContent === "Capture from screen")?.click(), 1900);
+if (params.has("capture")) setTimeout(() => [...document.querySelectorAll("button")].find((b) => ["Capture from screen", "Set up again"].includes(b.textContent ?? ""))?.click(), 1900);
 // …and drags a box on it, so the handles and the cut-out show.
 if (params.has("capture"))
   setTimeout(() => {

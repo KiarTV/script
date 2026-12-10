@@ -68,13 +68,14 @@ pub trait Host: Send + Sync {
     ) -> Result<Option<Hit>, String>;
     fn read_text(&self, area: Area) -> Result<String, String>;
     fn pixel(&self, x: f32, y: f32) -> Result<(u8, u8, u8), String>;
-    /// The first spot in `area` within `tolerance` of `rgb`, from one capture.
+    /// The first spot in `area` within `tolerance` of `rgb`, from one capture, and the width
+    /// of the run of that colour from there: `(x, y, w)`.
     fn find_color(
         &self,
         rgb: [u8; 3],
         tolerance: u8,
         area: Area,
-    ) -> Result<Option<(f32, f32)>, String>;
+    ) -> Result<Option<(f32, f32, f32)>, String>;
     fn mouse_move(&self, x: f32, y: f32) -> Result<(), String>;
     fn mouse_button(&self, button: Button, press: Press) -> Result<(), String>;
     fn key(&self, name: &str, press: Press) -> Result<(), String>;
@@ -497,10 +498,11 @@ fn register_api(lua: &Lua, g: &Table, host: Arc<dyn Host>, opts: Options) -> mlu
                 None => (Area::default(), 16),
             };
             match h.find_color(rgb, tol, area).map_err(host_err)? {
-                Some((x, y)) => {
+                Some((x, y, w)) => {
                     let t = lua.create_table()?;
                     t.set("x", x)?;
                     t.set("y", y)?;
+                    t.set("w", w)?;
                     Ok(Some(t))
                 }
                 None => Ok(None),
@@ -681,6 +683,12 @@ fn register_api(lua: &Lua, g: &Table, host: Arc<dyn Host>, opts: Options) -> mlu
         "running",
         lua.create_function(move |_, ()| Ok(h.running()))?,
     )?;
+    // Written in Luau on top of the API above (ADR 0040).
+    let timing: Function = lua
+        .load(include_str!("timing_click.luau"))
+        .set_name("=timing_click")
+        .eval()?;
+    g.set("timing_click", timing)?;
     plugin_api(lua, g, host)
 }
 

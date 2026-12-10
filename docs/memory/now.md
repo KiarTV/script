@@ -2,7 +2,7 @@
 type: memory
 description: Current state of the build — phase, in progress, next up. Update after every milestone.
 inject: always
-updated: 2026-12-09
+updated: 2026-12-10
 ---
 # Now
 
@@ -27,6 +27,9 @@ instead of appending history (history goes in `sessions/`).
   the app's own right-click menu everywhere, no browser menu [[0033-right-click-menus-in-the-apps-own-look-everywhere]].
 
 ## In progress
+- Timing click block (2026-12-10) for skill checks [[0040-a-timing-click-block-for-skill-checks]]:
+  built and tested with a simulated bar, not yet tried in the game. Kiar's own
+  "Pyramids skill check" macro is still the Code-card version.
 - QoL batch (2026-12-09), on phase-4, not yet tried in the real app: unsaved-edits guard +
   Ctrl+S, undo/redo on steps, waits vary at random [[0037-waits-can-vary-at-random-set-once-per-macro]], hotkey recorded by pressing
   it, single instance, toasts while hidden, tray left-click, Start with Windows, window

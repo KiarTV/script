@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MacroEditor } from "./MacroEditor";
-import { boxBetween, resizeBox, toFractions } from "./CaptureModal";
+import { boxBetween, resizeBox, stripAt, toFractions } from "./CaptureModal";
 import { editCode, resetToSteps } from "./CodeEditor";
 import { useMacros } from "../store";
 import { autoClick } from "../testMacro";
@@ -79,6 +79,13 @@ test("a drag makes a box in frame pixels; its edges and the box move, inside the
   expect(resizeBox(box, "se", 50, -100, frame)).toEqual({ x: 200, y: 0, w: 850, h: 500 });
   expect(resizeBox(box, "w", 900, 0, frame)).toEqual({ x: 999, y: 0, w: 1, h: 600 }); // never past the other edge
   expect(resizeBox(box, "move", 5000, -50, frame)).toEqual({ x: 1120, y: 0, w: 800, h: 600 }); // stays inside
+});
+
+test("a timing click's strip runs the bar's width, 3 px high through the clicked row", () => {
+  const frame = { w: 1920, h: 1080 };
+  const bar = { x: 683, y: 880, w: 553, h: 60 };
+  expect(stripAt(bar, 892.6, frame)).toEqual({ x: 0.356, y: 0.825, w: 0.288, h: 0.003 });
+  expect(stripAt(bar, 1080, frame).y).toBe(0.997); // stays inside the frame
 });
 
 test("the add-step list closes with Escape", () => {

@@ -1,10 +1,12 @@
 // "Capture from screen": freeze one frame of the macro's window, then drag a box on it.
-// Mode "picture" saves the box as a template; mode "area" returns it as window fractions.
+// Mode "picture" saves the box as a template; mode "area" returns it as window fractions;
+// mode "timing" takes a box along a skill-check bar, then a click on the marker and one on
+// the zone, and returns their colours and a strip through each (ADR 0040).
 // Zoom (Ctrl+wheel, + / −), pan (middle drag), and a box you move and resize by its
 // handles or with the arrow keys (ADR 0031). The box is kept in frame pixels.
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { api, type Frozen, type PxBox } from "../api";
-import type { Macro, Rect } from "../types";
+import type { Macro, Rect, TimingStep } from "../types";
 import { ErrorNote, outlineBtn, primaryBtn } from "../parts";
 
 type Pt = { x: number; y: number };
@@ -45,7 +47,28 @@ export function toFractions(box: PxBox, frame: Size): Rect {
 
 type Props =
   | { mode: "picture"; macroId: string; hasWindow: boolean; onSaved: (name: string, m: Macro) => void; onClose: () => void }
-  | { mode: "area"; macroId: string; hasWindow: boolean; onArea: (r: Rect) => void; onClose: () => void };
+  | { mode: "area"; macroId: string; hasWindow: boolean; onArea: (r: Rect) => void; onClose: () => void }
+  | { mode: "timing"; macroId: string; hasWindow: boolean; onTiming: (t: Timing) => void; onClose: () => void };
+
+export type Timing = Pick<TimingStep, "marker" | "zone"> & { marker_area: Rect; zone_area: Rect };
+
+/** `#rrggbb` of one frame pixel, read through a canvas; null if it can't be read. */
+function colourAt(img: HTMLImageElement, p: Pt): string | null {
+  const c = document.createElement("canvas");
+  c.width = 1;
+  c.height = 1;
+  const ctx = c.getContext("2d");
+  if (!ctx) return null;
+  ctx.drawImage(img, Math.floor(p.x), Math.floor(p.y), 1, 1, 0, 0, 1, 1);
+  const [r = 0, g = 0, b = 0] = ctx.getImageData(0, 0, 1, 1).data;
+  return `#${[r, g, b].map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+}
+
+/** A strip 3 px high through frame row `y`, as wide as the box. */
+export function stripAt(box: PxBox, y: number, frame: Size): Rect {
+  const top = clamp(Math.floor(y) - 1, 0, frame.h - 3);
+  return toFractions({ x: box.x, y: top, w: box.w, h: 3 }, frame);
+}
 
 const DELAY_S = 3;
 const ZOOM_MAX = 16;
@@ -71,6 +94,8 @@ export function CaptureModal(props: Props) {
   const [fit, setFit] = useState<Size | null>(null);
   const [name, setName] = useState("picture.png");
   const [round, setRound] = useState(false);
+  /** Timing mode: the box is set, now the marker and then the zone get a click each. */
+  const [picks, setPicks] = useState<{ x: number; y: number; hex: string }[] | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const img = useRef<HTMLImageElement>(null);
   const zoomNow = useRef(1);
@@ -172,6 +197,7 @@ export function CaptureModal(props: Props) {
     const box0 = box;
     const pan = e.button === 1;
     if (!pan && e.button !== 0) return;
+    if (picks && !pan) return pick(p0);
     const move = (ev: PointerEvent) => {
       if (pan) {
         el.scrollLeft = start.left - (ev.clientX - start.x);
@@ -193,8 +219,25 @@ export function CaptureModal(props: Props) {
 
   const usable = box && box.w >= 4 && box.h >= 4 ? box : null;
 
+  const pick = (p: Pt) => {
+    if (!picks || !usable || !frame || props.mode !== "timing" || !img.current) return;
+    const hex = colourAt(img.current, p);
+    if (!hex) return setError("Couldn't read the colour there. Try again.");
+    const next = [...picks, { ...p, hex }];
+    const [marker, zone] = next;
+    if (!marker || !zone) return setPicks(next);
+    props.onTiming({
+      marker: marker.hex,
+      marker_area: stripAt(usable, marker.y, frame),
+      zone: zone.hex,
+      zone_area: stripAt(usable, zone.y, frame),
+    });
+    props.onClose();
+  };
+
   const confirm = async () => {
     if (!usable || !frame) return;
+    if (props.mode === "timing") return setPicks([]);
     if (props.mode === "area") {
       props.onArea(toFractions(usable, frame));
       props.onClose();
@@ -219,7 +262,7 @@ export function CaptureModal(props: Props) {
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={props.mode === "picture" ? "Capture a picture" : "Mark an area"}
+      aria-label={props.mode === "picture" ? "Capture a picture" : props.mode === "timing" ? "Set up a timing click" : "Mark an area"}
       className="fixed inset-0 z-50 flex flex-col gap-3 bg-shade/80 p-6"
     >
       <div className="flex flex-wrap items-center gap-3 rounded-[6px] bg-surface px-4 py-3">
@@ -231,9 +274,18 @@ export function CaptureModal(props: Props) {
                 : "Capturing…"
               : props.mode === "picture"
                 ? "Drag a box around the picture to look for."
-                : "Drag a box around the area to watch."}
+                : props.mode === "area"
+                  ? "Drag a box around the area to watch."
+                  : !picks
+                    ? "Drag a box along the whole bar, from one end to the other."
+                    : picks.length === 0
+                      ? "Now click the moving marker, on its solid colour."
+                      : "Last, click the middle of the zone it has to stop in."}
           </p>
-          {frozen && (
+          {frozen && picks && (
+            <p className="m-0 text-xs text-muted">Pick a frame where the marker isn't over the zone · Ctrl+wheel zooms</p>
+          )}
+          {frozen && !picks && (
             <p className="m-0 text-xs text-muted">
               Drag its edges to resize · arrows move it, Alt+arrows resize · Ctrl+wheel zooms, middle drag pans
             </p>
@@ -288,9 +340,17 @@ export function CaptureModal(props: Props) {
             </label>
           </>
         )}
-        <button type="button" disabled={!usable} onClick={() => void confirm()} className={primaryBtn}>
-          {props.mode === "picture" ? "Save picture" : "Use this area"}
-        </button>
+        {picks?.map((p, i) => (
+          <span key={i} className="flex items-center gap-1.5 font-mono text-xs text-muted">
+            <span aria-hidden="true" className="size-4 border border-ink" style={{ background: p.hex }} />
+            {i === 0 ? "marker" : "zone"} {p.hex}
+          </span>
+        ))}
+        {!picks && (
+          <button type="button" disabled={!usable} onClick={() => void confirm()} className={primaryBtn}>
+            {props.mode === "picture" ? "Save picture" : props.mode === "timing" ? "Next" : "Use this area"}
+          </button>
+        )}
         <button type="button" onClick={props.onClose} className={outlineBtn}>
           Cancel
         </button>
@@ -328,6 +388,15 @@ export function CaptureModal(props: Props) {
                 ))}
               </div>
             )}
+            {frame &&
+              picks?.map((p, i) => (
+                <span
+                  key={i}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute size-2.5 -translate-1/2 rounded-full border-2 border-ink bg-highlight"
+                  style={{ left: pct(p.x, frame.w), top: pct(p.y, frame.h) }}
+                />
+              ))}
           </div>
         </div>
       )}

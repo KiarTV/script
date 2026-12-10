@@ -748,6 +748,8 @@ function cardTitle(s: Step): string {
       return "Code";
     case "repeat":
       return "Repeat";
+    case "timing_click":
+      return "Timing click";
     default:
       return "Not supported yet";
   }
@@ -794,6 +796,8 @@ function cardDetail(s: Step): string {
       return `${s.code.split("\n").length} lines`;
     case "repeat":
       return `${s.times}× in all`;
+    case "timing_click":
+      return s.marker && s.zone ? `${s.marker} → ${s.zone}` : "not set up yet";
     default:
       return "";
   }

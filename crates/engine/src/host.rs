@@ -236,12 +236,19 @@ impl script::Host for MacroHost {
         rgb: [u8; 3],
         tolerance: u8,
         area: Area,
-    ) -> Result<Option<(f32, f32)>, String> {
+    ) -> Result<Option<(f32, f32, f32)>, String> {
         let c = self.grab()?;
         let (w, h) = (c.image.width(), c.image.height());
         // The pixel's centre, so pixel()/click() on the result land on that same pixel.
-        Ok(find_color(&c.image, area.to_px(w, h), rgb, tolerance)
-            .map(|(x, y)| ((x as f32 + 0.5) / w as f32, (y as f32 + 0.5) / h as f32)))
+        Ok(
+            find_color(&c.image, area.to_px(w, h), rgb, tolerance).map(|(x, y, run)| {
+                (
+                    (x as f32 + 0.5) / w as f32,
+                    (y as f32 + 0.5) / h as f32,
+                    run as f32 / w as f32,
+                )
+            }),
+        )
     }
 
     fn mouse_move(&self, x: f32, y: f32) -> Result<(), String> {
