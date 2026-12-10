@@ -58,8 +58,11 @@ const KEY_ICONS: Record<string, string[]> = {
   Num: [".#.#.#..", "........", ".#.#.#..", "........", ".#.#.#..", "........", ".###.#..", "........"],
 };
 /** Word keys, printed small on the G910 (Ctrl, the nav block, Num): 8px at any size. */
-const WORD_KEYS = new Set(["Ctrl", "Alt", "AltGr", "Win", "Menu", "Prt", "Scr", "Pause", "Ins", "Home", "PgUp", "Del", "End", "PgDn", "Num"]);
-/** Shorter pixel legends for wide names that have no icon. */
+const WORD_KEYS = new Set([
+  ...["Ctrl", "Alt", "AltGr", "Win", "Menu", "Prt", "Scr", "Pause", "Ins", "Home", "PgUp", "Del", "End", "PgDn", "Num"],
+  ...["Strg", "Druck", "Rollen", "Einfg", "Pos1", "Entf", "Ende"], // German print (layouts.ts)
+]);
+/** Short forms on a small board, where the start of the word wouldn't do. */
 const SHORT: Record<string, string> = { AltGr: "AGR" };
 const GLOW ="color-mix(in srgb, var(--color-hot) 60%, transparent)";
 
@@ -474,7 +477,17 @@ export function KeyboardMap(props: Props) {
                   padding: `${u(0.07)} ${u(0.01)}`,
                 }}
               >
-                {KEY_ICONS[key.legend] ? <PixelIcon rows={KEY_ICONS[key.legend]} size="1em" /> : (SHORT[key.legend] ?? key.legend)}
+                {KEY_ICONS[key.legend] ? (
+                  <PixelIcon rows={KEY_ICONS[key.legend]} size="1em" />
+                ) : key.legend.length > (key.w < 1.25 ? 3 : 4) ? (
+                  // A long word (Einfg, AltGr) fits its cap at 8px only on a wide board; else a short form.
+                  <>
+                    <span className="@min-[1000px]:hidden">{SHORT[key.legend] ?? key.legend.slice(0, 3)}</span>
+                    <span className="hidden @min-[1000px]:inline">{key.legend}</span>
+                  </>
+                ) : (
+                  key.legend
+                )}
               </span>
             )}
             {PHOTO && own && lightLayer(own, capBox)}

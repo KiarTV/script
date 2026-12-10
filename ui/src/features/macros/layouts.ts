@@ -25,6 +25,9 @@ export interface Board {
 }
 
 const k = (id: string | null, legend: string, x: number, y: number, w = 1, h = 1): Key => ({ id, legend, x, y, w, h });
+/** What a German keyboard prints on its word keys (Strg, Entf…). */
+const DE_WORDS: Record<string, string> = { Ctrl: "Strg", Ins: "Einfg", Del: "Entf", End: "Ende", Home: "Pos1", Prt: "Druck", Scr: "Rollen" };
+const word = (lang: Lang, en: string) => (lang === "de" ? (DE_WORDS[en] ?? en) : en);
 /** Letters and digits bind; punctuation is only drawn (its name differs per layout). */
 const keys = (legends: string[], x: number, y: number): Key[] =>
   legends.map((l, i) => k(/^[A-Z0-9]$/.test(l) ? l : null, l, x + i, y));
@@ -63,7 +66,7 @@ function alpha(lang: Lang, y: number, size: Size): Key[] {
   const top = keys(r.top, 1.5, y + 1);
   if (!iso) top[top.length - 1].w = 1.5;
   const mods = [
-    k("Ctrl", "Ctrl", 0, y + 4, 1.25),
+    k("Ctrl", word(lang, "Ctrl"), 0, y + 4, 1.25),
     k("Win", "Win", 1.25, y + 4, 1.25),
     k("Alt", "Alt", 2.5, y + 4, 1.25),
     k("Space", "", 3.75, y + 4, 6.25),
@@ -73,7 +76,7 @@ function alpha(lang: Lang, y: number, size: Size): Key[] {
     ? [
         k(null, altGr, 10, y + 4),
         k(null, "Fn", 11, y + 4),
-        k("Ctrl", "Ctrl", 12, y + 4),
+        k("Ctrl", word(lang, "Ctrl"), 12, y + 4),
         k("Left", "←", 13, y + 4),
         k("Down", "↓", 14, y + 4),
         k("Right", "→", 15, y + 4),
@@ -83,7 +86,7 @@ function alpha(lang: Lang, y: number, size: Size): Key[] {
         k(null, altGr, 10, y + 4, 1.25),
         k("Win", "Win", 11.25, y + 4, 1.25),
         k(null, "Menu", 12.5, y + 4, 1.25),
-        k("Ctrl", "Ctrl", 13.75, y + 4, 1.25),
+        k("Ctrl", word(lang, "Ctrl"), 13.75, y + 4, 1.25),
       ];
   const shiftL = iso ? 1.25 : 2.25;
   return [
@@ -120,11 +123,11 @@ function standard(lang: Lang, size: Size): { keys: Key[]; w: number; h: number }
       ...["F5", "F6", "F7", "F8"].map((f, i) => k(f, f, 5.5 + i, 0)),
       ...["F9", "F10", "F11", "F12"].map((f, i) => k(f, f, 9.75 + i, 0)),
       k("Pause", "Pause", 14, 0),
-      k("Delete", "Del", 15, 0),
+      k("Delete", word(lang, "Del"), 15, 0),
     ];
     const col = ["Home:Home", "PageUp:PgUp", "PageDown:PgDn", "End:End"].map((s, i) => {
       const [id, legend] = s.split(":");
-      return k(id, legend, 15, y + i);
+      return k(id, word(lang, legend), 15, y + i);
     });
     return { keys: [...frow, ...alpha(lang, y, size), ...col], w: 16, h: y + 5 };
   }
@@ -136,15 +139,15 @@ function standard(lang: Lang, size: Size): { keys: Key[]; w: number; h: number }
     ...["F1", "F2", "F3", "F4"].map((f, i) => k(f, f, 2 + i, 0)),
     ...["F5", "F6", "F7", "F8"].map((f, i) => k(f, f, 6.5 + i, 0)),
     ...["F9", "F10", "F11", "F12"].map((f, i) => k(f, f, 11 + i, 0)),
-    k(null, "Prt", NAV, 0),
-    k(null, "Scr", NAV + 1, 0),
+    k(null, word(lang, "Prt"), NAV, 0),
+    k(null, word(lang, "Scr"), NAV + 1, 0),
     k("Pause", "Pause", NAV + 2, 0),
     ...alpha(lang, y, size),
-    k("Insert", "Ins", NAV, y),
-    k("Home", "Home", NAV + 1, y),
+    k("Insert", word(lang, "Ins"), NAV, y),
+    k("Home", word(lang, "Home"), NAV + 1, y),
     k("PageUp", "PgUp", NAV + 2, y),
-    k("Delete", "Del", NAV, y + 1),
-    k("End", "End", NAV + 1, y + 1),
+    k("Delete", word(lang, "Del"), NAV, y + 1),
+    k("End", word(lang, "End"), NAV + 1, y + 1),
     k("PageDown", "PgDn", NAV + 2, y + 1),
     k("Up", "↑", NAV + 1, y + 3),
     k("Left", "←", NAV, y + 4),
