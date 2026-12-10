@@ -10,6 +10,7 @@ export const LUA_API: Completion[] = [
   fn("read_text", "(area) → text", "Reads the text there. text:contains(s), text:equals(s), tostring(text)."),
   fn("read_number", "(area) → number or nil", 'The first number in the text there: "HP 1,234" → 1234.'),
   fn("pixel", "(x, y) → {r, g, b}", "The colour at a spot (fractions of the window)."),
+  fn("find_color", "({r, g, b}, {area, tolerance}) → {x, y} or nil", "The first spot in the area with that colour (each of r, g, b within tolerance, default 16). One look at the window, so it's fast enough to follow something moving."),
   fn("click", '(hit or {x, y}, "right"?)', "Moves to the middle of a found picture or spot and clicks."),
   fn("mouse.move", "(x, y)", "Moves the mouse (fractions of the window)."),
   fn("mouse.left_click", "()", "A left click where the mouse is."),

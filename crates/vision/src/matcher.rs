@@ -208,10 +208,47 @@ fn resize(img: &GrayImage, w: u32, h: u32) -> GrayImage {
     imageops::resize(img, w, h, imageops::FilterType::Triangle)
 }
 
+/// The first pixel in `area` (rows top to bottom, each left to right) whose red, green and
+/// blue each differ from `rgb` by at most `tolerance`.
+pub fn find_color(
+    frame: &RgbaImage,
+    area: PxRect,
+    rgb: [u8; 3],
+    tolerance: u8,
+) -> Option<(u32, u32)> {
+    let (x1, y1) = (
+        (area.x + area.w).min(frame.width()),
+        (area.y + area.h).min(frame.height()),
+    );
+    (area.y..y1)
+        .flat_map(|y| (area.x..x1).map(move |x| (x, y)))
+        .find(|&(x, y)| {
+            let p = frame.get_pixel(x, y).0;
+            (0..3).all(|i| p[i].abs_diff(rgb[i]) <= tolerance)
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::Area;
+
+    #[test]
+    fn find_color_takes_the_first_close_pixel_inside_the_area() {
+        let mut img = RgbaImage::from_pixel(20, 10, image::Rgba([63, 48, 34, 255]));
+        img.put_pixel(2, 5, image::Rgba([213, 175, 83, 255])); // left of the area
+        img.put_pixel(12, 5, image::Rgba([210, 178, 80, 255])); // close enough
+        img.put_pixel(15, 5, image::Rgba([213, 175, 83, 255]));
+        let area = PxRect {
+            x: 5,
+            y: 4,
+            w: 15,
+            h: 3,
+        };
+        assert_eq!(find_color(&img, area, [213, 175, 83], 5), Some((12, 5)));
+        assert_eq!(find_color(&img, area, [213, 175, 83], 0), Some((15, 5)));
+        assert_eq!(find_color(&img, area, [255, 255, 255], 30), None);
+    }
     use std::path::{Path, PathBuf};
 
     fn fixture(name: &str) -> RgbaImage {

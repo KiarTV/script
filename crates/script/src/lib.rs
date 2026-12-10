@@ -68,6 +68,13 @@ pub trait Host: Send + Sync {
     ) -> Result<Option<Hit>, String>;
     fn read_text(&self, area: Area) -> Result<String, String>;
     fn pixel(&self, x: f32, y: f32) -> Result<(u8, u8, u8), String>;
+    /// The first spot in `area` within `tolerance` of `rgb`, from one capture.
+    fn find_color(
+        &self,
+        rgb: [u8; 3],
+        tolerance: u8,
+        area: Area,
+    ) -> Result<Option<(f32, f32)>, String>;
     fn mouse_move(&self, x: f32, y: f32) -> Result<(), String>;
     fn mouse_button(&self, button: Button, press: Press) -> Result<(), String>;
     fn key(&self, name: &str, press: Press) -> Result<(), String>;
@@ -474,6 +481,30 @@ fn register_api(lua: &Lua, g: &Table, host: Arc<dyn Host>, opts: Options) -> mlu
             t.set("g", gr)?;
             t.set("b", b)?;
             Ok(t)
+        })?,
+    )?;
+
+    let h = host.clone();
+    g.set(
+        "find_color",
+        lua.create_function(move |lua, (c, o): (Table, Option<Table>)| {
+            let rgb = [c.get("r")?, c.get("g")?, c.get("b")?];
+            let (area, tol) = match &o {
+                Some(t) => (
+                    area_from(t.get("area")?)?,
+                    t.get::<Option<u8>>("tolerance")?.unwrap_or(16),
+                ),
+                None => (Area::default(), 16),
+            };
+            match h.find_color(rgb, tol, area).map_err(host_err)? {
+                Some((x, y)) => {
+                    let t = lua.create_table()?;
+                    t.set("x", x)?;
+                    t.set("y", y)?;
+                    Ok(Some(t))
+                }
+                None => Ok(None),
+            }
         })?,
     )?;
 

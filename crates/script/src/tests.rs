@@ -36,6 +36,10 @@ impl Host for Fake {
     fn pixel(&self, _: f32, _: f32) -> Result<(u8, u8, u8), String> {
         Ok((1, 2, 3))
     }
+    fn find_color(&self, rgb: [u8; 3], tol: u8, area: Area) -> Result<Option<(f32, f32)>, String> {
+        self.push(format!("color {rgb:?} {tol} {:?}", area.fractions()));
+        Ok((rgb == [213, 175, 83]).then_some((0.5, 0.25)))
+    }
     fn mouse_move(&self, x: f32, y: f32) -> Result<(), String> {
         self.push(format!("move {x:.2} {y:.2}"));
         Ok(())
@@ -322,6 +326,21 @@ fn find_image_click_and_text() {
 }
 
 #[test]
+fn find_color_gives_a_spot_or_nil() {
+    let (r, log) = go(
+        r#"
+        local at = find_color({ r = 213, g = 175, b = 83 }, { area = { x = 0.1, y = 0.5, w = 0.5, h = 0.25 }, tolerance = 20 })
+        assert(at and at.x == 0.5 and at.y == 0.25)
+        assert(find_color({ r = 1, g = 2, b = 3 }) == nil)
+        "#,
+        Fake::default(),
+    );
+    r.unwrap();
+    assert_eq!(log[0], "color [213, 175, 83] 20 (0.1, 0.5, 0.5, 0.25)");
+    assert!(log[1].starts_with("color [1, 2, 3] 16 "), "{}", log[1]);
+}
+
+#[test]
 fn errors_carry_line_numbers() {
     let (r, _) = go("local a = 1\n\nundefined_fn()", Fake::default());
     let e = r.unwrap_err();
@@ -430,6 +449,9 @@ impl Host for Memory {
     }
     fn pixel(&self, x: f32, y: f32) -> Result<(u8, u8, u8), String> {
         self.0.pixel(x, y)
+    }
+    fn find_color(&self, c: [u8; 3], t: u8, a: Area) -> Result<Option<(f32, f32)>, String> {
+        self.0.find_color(c, t, a)
     }
     fn mouse_move(&self, x: f32, y: f32) -> Result<(), String> {
         self.0.mouse_move(x, y)
