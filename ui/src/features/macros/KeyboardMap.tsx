@@ -452,9 +452,10 @@ export function KeyboardMap(props: Props) {
           >
             {!PHOTO && (
               <span
-                className={`absolute flex items-start justify-start overflow-hidden font-pixel ${
-                  // Every key speaks pixel, at whole-pixel sizes only (16px for short legends once a cap is ~28px wide).
-                  key.legend.length <= 2 ? "text-[8px] @min-[720px]:text-[16px]" : "text-[8px]"
+                className={`absolute flex items-center justify-center overflow-hidden font-pixel ${
+                  // Every key speaks pixel, at whole-pixel sizes only: a single character or icon
+                  // at 16px once a cap is ~28px wide, names (F10, Ctrl) too once ~40px wide.
+                  key.legend.length === 1 || KEY_ICONS[key.legend] ? "text-[8px] @min-[720px]:text-[16px]" : "text-[8px] @min-[1000px]:text-[16px]"
                 }`}
                 style={{
                   // The dished top face sits inside the skirt, lower lip thicker than the sides.
@@ -484,7 +485,7 @@ export function KeyboardMap(props: Props) {
           title={`G-keys: bank M${b.bank}`}
           // The real keys are tiny: the hit area reaches a little past the cap. The shown
           // bank gets a thin outline; the M-keys aren't lit (the keyboard's own LEDs are).
-          className={`absolute box-border flex cursor-pointer items-start justify-start rounded-[4px] border-none font-pixel text-[8px] leading-none before:absolute before:-inset-[4px] before:content-[''] ${
+          className={`absolute box-border flex cursor-pointer items-center justify-center rounded-[4px] border-none font-pixel text-[8px] leading-none before:absolute before:-inset-[4px] before:content-[''] ${
             liveBanks.has(b.bank) ? "live-dot" : ""
           } ${bank === b.bank ? (PHOTO ? "ring-2 ring-surface/80" : "ring-2 ring-ink") : PHOTO ? "hover:ring-2 hover:ring-surface/40" : "hover:ring-2 hover:ring-off"} ${PHOTO ? "bg-transparent" : ""}`}
           style={{
@@ -496,7 +497,7 @@ export function KeyboardMap(props: Props) {
                   color: kb(bank === b.bank ? "legend-bound" : "legend-empty"),
                   boxShadow: drop,
                 }),
-            padding: `${u(0.1)} ${u(0.06)} 0`,
+            padding: 0,
           }}
         >
           {!PHOTO && `M${b.bank}`}
