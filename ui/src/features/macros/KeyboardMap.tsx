@@ -57,6 +57,8 @@ const KEY_ICONS: Record<string, string[]> = {
   Pause: ["........", ".##..##.", ".##..##.", ".##..##.", ".##..##.", ".##..##.", ".##..##.", "........"],
   Num: [".#.#.#..", "........", ".#.#.#..", "........", ".#.#.#..", "........", ".###.#..", "........"],
 };
+/** Word keys, printed small on the G910 (Ctrl, the nav block, Num): 8px at any size. */
+const WORD_KEYS = new Set(["Ctrl", "Alt", "AltGr", "Win", "Menu", "Prt", "Scr", "Pause", "Ins", "Home", "PgUp", "Del", "End", "PgDn", "Num"]);
 /** Shorter pixel legends for wide names that have no icon. */
 const SHORT: Record<string, string> = { AltGr: "AGR" };
 const GLOW ="color-mix(in srgb, var(--color-hot) 60%, transparent)";
@@ -453,9 +455,14 @@ export function KeyboardMap(props: Props) {
             {!PHOTO && (
               <span
                 className={`absolute flex items-center justify-center overflow-hidden font-pixel ${
-                  // Every key speaks pixel, at whole-pixel sizes only: a single character or icon
-                  // at 16px once a cap is ~28px wide, names (F10, Ctrl) too once ~40px wide.
-                  key.legend.length === 1 || KEY_ICONS[key.legend] ? "text-[8px] @min-[720px]:text-[16px]" : "text-[8px] @min-[1000px]:text-[16px]"
+                  // Every key speaks pixel, at whole-pixel sizes only, sized like the G910's print:
+                  // word keys small; characters and icons 16px once a cap is ~28px wide; F-, G-keys
+                  // and Esc 16px once it's ~40px wide (F10 fits).
+                  WORD_KEYS.has(key.legend)
+                    ? "text-[8px]"
+                    : key.legend.length === 1 || KEY_ICONS[key.legend]
+                      ? "text-[8px] @min-[720px]:text-[16px]"
+                      : "text-[8px] @min-[1000px]:text-[16px]"
                 }`}
                 style={{
                   // The dished top face sits inside the skirt, lower lip thicker than the sides.
