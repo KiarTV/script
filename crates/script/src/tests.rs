@@ -364,6 +364,18 @@ fn timing_click_without_a_bar_gives_up_at_once() {
 }
 
 #[test]
+fn timing_click_keeps_close_colours_apart() {
+    // 20 apart in blue: a tolerance of 32 would let each pass for the other; 9 can't.
+    let (r, log) = go(
+        "timing_click({ marker = { r = 255, g = 245, b = 219 }, zone = { r = 255, g = 247, b = 199 }, \
+         marker_area = 'whole_screen', zone_area = 'whole_screen', tolerance = 32 })",
+        Fake::default(),
+    );
+    r.unwrap();
+    assert!(log[0].starts_with("color [255, 247, 199] 9 "), "{log:?}");
+}
+
+#[test]
 fn timing_click_clicks_before_the_marker_reaches_the_zone() {
     // A marker crossing at 1 px/ms on a 1000 px window, in 16 ms game frames; the zone
     // (0.50..0.52) changes once clicked.

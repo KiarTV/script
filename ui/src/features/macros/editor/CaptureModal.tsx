@@ -279,7 +279,7 @@ export function CaptureModal(props: Props) {
                   : !picks
                     ? "Drag a box along the whole bar, from one end to the other."
                     : picks.length === 0
-                      ? "Now click the moving marker, on its solid colour."
+                      ? "Now click the moving marker on a solid part whose colour is unlike the zone's (on a needle, its knob)."
                       : "Last, click the middle of the zone it has to stop in."}
           </p>
           {frozen && picks && (

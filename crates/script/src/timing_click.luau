@@ -6,9 +6,11 @@ local remember, recall, running = remember, recall, running
 local abs, max, min = math.abs, math.max, math.min
 
 return function(o)
-  local tol = o.tolerance or 16
   local ma, za = area(o.marker_area), area(o.zone_area)
   local mark, zc, button = o.marker, o.zone, o.button
+  -- Never so loose that the marker's colour passes for the zone's, or the other way round.
+  local apart = max(abs(mark.r - zc.r), abs(mark.g - zc.g), abs(mark.b - zc.b))
+  local tol = min(o.tolerance or 16, max(0, (apart - 1) // 2))
   -- How early to click (capture + game delay); learned after every click.
   local key = "timing" .. tostring(o.id or "")
   local lead = recall(key .. "_lead", 45)

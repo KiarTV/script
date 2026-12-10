@@ -754,6 +754,7 @@ function TimingSettings(props: StepProps & { step: TimingStep }) {
   const { step } = props;
   const [capturing, setCapturing] = useState(false);
   const set = (p: Partial<TimingStep>) => props.onChange({ ...step, ...p });
+  const cap = toleranceCap(step.marker, step.zone);
   const colour = (label: string, value: string, onChange: (v: string) => void) => (
     <Field label={label}>
       <div className="flex items-center gap-2.5">
@@ -801,6 +802,12 @@ function TimingSettings(props: StepProps & { step: TimingStep }) {
           <Hint>It measures the marker's speed, clicks just ahead of it, and learns the game's delay as it goes.</Hint>
         </Field>
       </Grid>
+      {cap !== null && cap < step.tolerance && (
+        <p role="status" className="m-0 text-sm font-semibold text-ink">
+          The marker and zone colours are close, so it allows only {cap} either way to keep them apart. If it never clicks, set it
+          up again and click the marker's solid part, a colour unlike the zone (on a needle, its knob).
+        </p>
+      )}
       {capturing && (
         <CaptureModal
           mode="timing"
@@ -812,6 +819,16 @@ function TimingSettings(props: StepProps & { step: TimingStep }) {
       )}
     </>
   );
+}
+
+/** The most tolerance that keeps the two colours from matching each other; mirrors
+ * timing_click.luau. null if a colour isn't `#rrggbb`. */
+export function toleranceCap(a: string, b: string): number | null {
+  const rgb = (h: string) => (/^#[0-9a-f]{6}$/i.test(h) ? [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)) : null);
+  const [x, y] = [rgb(a), rgb(b)];
+  if (!x || !y) return null;
+  const apart = Math.max(...x.map((v, i) => Math.abs(v - (y[i] ?? 0))));
+  return Math.max(0, Math.floor((apart - 1) / 2));
 }
 
 type Looking = { keep_looking: boolean; give_up_ms?: number };

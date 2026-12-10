@@ -48,3 +48,6 @@ took more than one try to understand.
   (measured on a 60 fps Medal clip, Pyramids game). Follow the marker with one
   `find_color` per frame, average its speed, and click ahead; `wait()` is too coarse for
   sub-frame timing, spin on `now()` for the last few ms.
+- Timing click (ADR 0040): a marker colour close to the zone's (Pyramids needle line
+  #fff5db vs zone #fff7c7, 20 apart) plus a high tolerance made each match the other, so it
+  never clicked. timing_click now caps the tolerance below half the gap; pick the knob.

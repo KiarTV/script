@@ -2,6 +2,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { MacroEditor } from "./MacroEditor";
 import { boxBetween, resizeBox, stripAt, toFractions } from "./CaptureModal";
+import { toleranceCap } from "./Settings";
 import { editCode, resetToSteps } from "./CodeEditor";
 import { useMacros } from "../store";
 import { autoClick } from "../testMacro";
@@ -86,6 +87,12 @@ test("a timing click's strip runs the bar's width, 3 px high through the clicked
   const bar = { x: 683, y: 880, w: 553, h: 60 };
   expect(stripAt(bar, 892.6, frame)).toEqual({ x: 0.356, y: 0.825, w: 0.288, h: 0.003 });
   expect(stripAt(bar, 1080, frame).y).toBe(0.997); // stays inside the frame
+});
+
+test("a timing click's tolerance stays under half the gap between its colours", () => {
+  expect(toleranceCap("#fff5db", "#fff7c7")).toBe(9); // a needle line on a light zone: 20 apart
+  expect(toleranceCap("#d5af53", "#fff7c7")).toBe(57);
+  expect(toleranceCap("", "#fff7c7")).toBeNull();
 });
 
 test("the add-step list closes with Escape", () => {
