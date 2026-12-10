@@ -1,4 +1,5 @@
 // Settings page (PLAN.md Phase 5): one-time setup lives here, not on everyday pages.
+import { invoke } from "@tauri-apps/api/core";
 import { Page, Pills, Section, Switch, outlineBtn } from "../macros/parts";
 import { LANGS, SIZES, type Lang, type Size } from "../macros/layouts";
 import { PHOTO_FILE, RUN_COLOR, useBoardPrefs } from "../macros/boardPrefs";
@@ -6,6 +7,7 @@ import { useFirstRun } from "./FirstRun";
 import { useTheme, type Theme } from "./theme";
 import { useNav } from "../shell/Rail";
 import { Plugins } from "../plugins/Plugins";
+import { StartWithWindows } from "./StartWithWindows";
 
 export function AppSettings() {
   const show = useFirstRun((s) => s.show);
@@ -83,6 +85,12 @@ export function AppSettings() {
           )}
         </div>
       </Section>
+      <Section
+        title="Start with Windows"
+        hint="Starts in the tray when you sign in to Windows, so your hotkeys work right away."
+      >
+        <StartWithWindows />
+      </Section>
       <Section title="Stop key" hint="Stops every macro at once, in any window. It can't be changed, so it always works.">
         <kbd className="rounded-[6px] border-[1.5px] border-b-4 border-ink bg-surface px-2.5 py-2 font-pixel text-[16px] leading-none">
           Pause
@@ -94,6 +102,11 @@ export function AppSettings() {
       >
         <button type="button" onClick={show} className={outlineBtn}>
           Show the first-start note
+        </button>
+      </Section>
+      <Section title="Logs" hint="The app's log, for when something went wrong. It stays on this PC.">
+        <button type="button" className={outlineBtn} onClick={() => void invoke("open_log_folder").catch(() => {})}>
+          Open log folder
         </button>
       </Section>
     </Page>

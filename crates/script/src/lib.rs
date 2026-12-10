@@ -19,7 +19,8 @@ const MAX_WAIT_MS: f64 = 600_000.0;
 /// `click(at)`: hover this long before clicking (~2 frames at 60 fps).
 const AIM_SETTLE_MS: u64 = 30;
 /// Marker error that unwinds a script when it was stopped; not shown as an error.
-const STOPPED: &str = "__macro_stopped__";
+/// In an error from a `Host` call, means "the macro was stopped": it ends quietly.
+pub const STOPPED: &str = "__macro_stopped__";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Button {

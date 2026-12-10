@@ -3,7 +3,8 @@ import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as R
 import { api } from "../api";
 import { useMacros } from "../store";
 import { placeName, pluginDo, sentence, triggerLabel } from "../sentence";
-import { Sentence, Switch } from "../parts";
+import { Dialog, Sentence, Switch, outlineBtn as dialogBtn, primaryBtn } from "../parts";
+import { CROSS, PixelIcon } from "../../shell/PixelIcon";
 import { exitsOf, leadFor, leadOf, leadWords, setLead, type Exit, type Lead } from "./exits";
 import { EXIT_WORD, ExitStrip, exitId, laneRoom, links, Wires, type Pull } from "./Wires";
 import { keyLabel } from "../keyboard";
@@ -12,6 +13,7 @@ import { ACTIONS, NEW_STEPS, STEP_LOOK, StepSettings, TriggerSettings } from "./
 import { CodeEditor, editCode, resetToSteps } from "./CodeEditor";
 import { addCard, fromFlow, insertCard, moveCard, removeCard, setCard, setGap, toFlow, type Flow } from "./flow";
 import { cardClip, cardFor, copyClip, fromBase64, readClip } from "../clip";
+import { useHistory } from "./history";
 
 /** The trigger card, or a step card by its place among the cards (waits are gaps, not cards). */
 type Selected = "trigger" | number;
@@ -24,6 +26,7 @@ export function MacroEditor({ saved }: { saved: Macro }) {
   const traces = useMacros((s) => s.traces[saved.id]);
   const at = useMacros((s) => (isRunning ? s.at[saved.id] : undefined));
   const notice = useMacros((s) => (s.notice?.id === saved.id ? s.notice.text : null));
+  const leaving = useMacros((s) => s.leaving);
   const { open, save, remove, setEnabled, testRun, replace } = useMacros.getState();
 
   const [draft, setDraft] = useState<Macro>(saved);
@@ -34,6 +37,7 @@ export function MacroEditor({ saved }: { saved: Macro }) {
   const [adding, setAdding] = useState(false);
   const [generated, setGenerated] = useState("");
   const [tested, setTested] = useState(false);
+  const [runs, setRuns] = useState(0);
   /** The step being dragged by its top bar; the cards reorder live under the pointer. */
   const [dragging, setDragging] = useState<number | null>(null);
   /** The exit whose strip is open, the wire being pulled from one, and the exit a new step connects to (ADR 0030). */
@@ -41,6 +45,7 @@ export function MacroEditor({ saved }: { saved: Macro }) {
   const [pull, setPull] = useState<Pull | null>(null);
   const [pending, setPending] = useState<Exit | null>(null);
   const row = useRef<HTMLDivElement>(null);
+  const history = useHistory(draft, setDraft);
 
   useEffect(() => {
     if (tab !== "code" || draft.code_manual) return;
@@ -62,9 +67,16 @@ export function MacroEditor({ saved }: { saved: Macro }) {
     setDraft((d) => ({ ...d, assets: m.assets, asset_info: m.asset_info }));
   };
 
+  // On/off and pictures change on the saved macro right away, not through the draft.
+  const unsaved =
+    JSON.stringify({ ...draft, enabled: saved.enabled, assets: saved.assets, asset_info: saved.asset_info }) !==
+    JSON.stringify(saved);
+  useEffect(() => useMacros.setState({ unsaved }), [unsaved]);
+  useEffect(() => () => useMacros.setState({ unsaved: false, leaving: null }), []);
+
   const doSave = async (): Promise<boolean> => {
     try {
-      const m = await save(draft);
+      const m = await save({ ...draft, enabled: saved.enabled });
       setDraft(m);
       setStatus({ ok: true, text: "Changes saved." });
       return true;
@@ -77,6 +89,7 @@ export function MacroEditor({ saved }: { saved: Macro }) {
   const doTestRun = async () => {
     if (await doSave()) {
       setTested(true);
+      setRuns((n) => n + 1);
       await testRun(draft.id);
       setStatus(null);
     }
@@ -90,12 +103,49 @@ export function MacroEditor({ saved }: { saved: Macro }) {
     setSel(i + 1);
   };
   const fail = (e: unknown) => setStatus({ ok: false, text: String(e) });
+  const runDone = tested && !!(traces?.length || lastError) && !isRunning;
+  const log = collapseLog(traces ?? []);
+  const logBox = useRef<HTMLElement>(null);
+  // "Changes saved." and the like go by themselves; problems stay until closed.
+  useEffect(() => {
+    if (!status?.ok) return;
+    const t = setTimeout(() => setStatus(null), 4000);
+    return () => clearTimeout(t);
+  }, [status]);
+
+  /** The answer to "Save changes?" when leaving with unsaved edits: go on, or stay (null). */
+  const answerLeave = async (keep: boolean | null) => {
+    const go = useMacros.getState().leaving;
+    if (keep === null || !go) return useMacros.setState({ leaving: null });
+    if (keep && !(await doSave())) return useMacros.setState({ leaving: null });
+    useMacros.setState({ unsaved: false, leaving: null });
+    go();
+  };
 
   // Ctrl+C / Ctrl+V / Ctrl+D on the selected card, through the Windows clipboard (ADR 0032).
   // Not while typing, and Ctrl+C leaves selected text to the browser.
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
       const k = e.key.toLowerCase();
+      // Ctrl+S saves from anywhere in the editor, typing included.
+      if (e.ctrlKey && !e.altKey && !e.shiftKey && k === "s") {
+        e.preventDefault();
+        if (!e.repeat && unsaved) void doSave();
+        return;
+      }
+      // Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z) on the steps; typing fields and code keep their own.
+      if (e.ctrlKey && !e.altKey && (k === "z" || k === "y") && tab === "steps") {
+        if ((e.target as HTMLElement).closest("input, textarea, select, [contenteditable='true']")) return;
+        e.preventDefault();
+        const redo = k === "y" || e.shiftKey;
+        const back = redo ? history.redo() : history.undo();
+        if (!back) return setStatus({ ok: true, text: redo ? "Nothing to redo." : "Nothing to undo." });
+        const cards = toFlow(back.steps).cards.length;
+        setSel((s) => (typeof s === "number" && s >= cards ? "trigger" : s));
+        setExit(null);
+        setStatus({ ok: true, text: redo ? "Redone." : "Undone. Ctrl+Y redoes it." });
+        return;
+      }
       if (!e.ctrlKey || e.altKey || e.shiftKey || e.repeat || !["c", "v", "d"].includes(k)) return;
       if (tab !== "steps" || draft.code_manual) return;
       if ((e.target as HTMLElement).closest("input, textarea, select, [contenteditable='true']")) return;
@@ -357,7 +407,9 @@ export function MacroEditor({ saved }: { saved: Macro }) {
             <button
               type="button"
               onClick={() => void doSave()}
-              className="min-h-11 cursor-pointer rounded-[6px] border-2 border-ink bg-ink px-[18px] font-ui text-sm font-semibold text-surface disabled:border-off disabled:bg-off disabled:text-muted"
+              disabled={!unsaved}
+              aria-keyshortcuts="Control+S"
+              className="min-h-11 cursor-pointer rounded-[6px] border-2 border-ink bg-ink px-[18px] font-ui text-sm font-semibold text-surface disabled:cursor-default disabled:border-off disabled:bg-off disabled:text-muted"
             >
               Save changes
             </button>
@@ -542,12 +594,17 @@ export function MacroEditor({ saved }: { saved: Macro }) {
                   step={flow.cards[sel]}
                   draft={draft}
                   onMacro={onMacro}
+                  onRenamed={(m, d) => {
+                    replace(m);
+                    setDraft(d);
+                  }}
                   onChange={(s) => setFlow(setCard(flow, sel, s))}
                   onDuplicate={() => insertAfter(sel, flow.cards[sel])}
                   onRemove={() => {
                     setFlow(removeCard(flow, sel));
                     setSel("trigger");
                     setExit(null);
+                    setStatus({ ok: true, text: `Step ${sel + 2} removed. Ctrl+Z brings it back.` });
                   }}
                 />
               ) : null}
@@ -581,34 +638,75 @@ export function MacroEditor({ saved }: { saved: Macro }) {
           </div>
         )}
 
-        {tested && (traces?.length || lastError) && !isRunning ? (
-          <div role="status" className="flex flex-col gap-1 rounded-[6px] bg-lens-soft px-4 py-3 text-sm text-lens-ink">
-            <span className="font-semibold">{lastError ? "Test run stopped" : "Test run finished"}</span>
-            {(traces ?? []).map((t, i) => (
-              <span key={i}>{t}</span>
-            ))}
-            {lastError && (
-              <span className="font-semibold">
-                {lastError.line ? `Line ${lastError.line}: ` : ""}
-                {lastError.message}
-              </span>
-            )}
-          </div>
-        ) : null}
-        {status && (
-          <div
-            role={status.ok ? "status" : "alert"}
-            className={`rounded-[6px] px-4 py-3 text-sm font-semibold ${status.ok ? "bg-lens-soft text-lens-ink" : "bg-danger-soft text-danger"}`}
-          >
-            {status.text}
-          </div>
+        {tested && (log.length > 0 || lastError) && (
+          <section ref={logBox} aria-label="Test run log" className="flex scroll-mt-6 flex-col gap-3 border-t border-border pt-6">
+            <h2 className="m-0 font-heading text-xl font-semibold">Test run log</h2>
+            <ol className="m-0 flex max-h-[40vh] list-none flex-col overflow-y-auto p-0 font-mono text-[13px] leading-relaxed text-ink">
+              {log.map((l, i) => (
+                <li key={i} className="flex items-baseline gap-3 border-b border-border py-1 last:border-none">
+                  <span className="min-w-0 flex-1 break-words">{l.text}</span>
+                  {l.n > 1 && <span className="flex-none text-muted">×{l.n}</span>}
+                </li>
+              ))}
+              {lastError && (
+                <li className="py-1 font-semibold text-danger">
+                  {lastError.line ? `Line ${lastError.line}: ` : ""}
+                  {lastError.message}
+                </li>
+              )}
+            </ol>
+          </section>
         )}
-        {notice && (
-          <div role="status" className="stay-light rounded-[6px] bg-highlight px-4 py-3 text-sm font-semibold text-ink">
-            {notice}
+
+        {/* Toasts: one or two lines about what just happened, pinned to the bottom of the
+            view so a long macro or a small window can't hide them. The log stays on the page. */}
+        {(runDone || status || notice) && (
+          <div className="pointer-events-none sticky bottom-5 z-10 mt-auto flex flex-col items-end gap-2">
+            {runDone && (
+              <Toast
+                key={`run-${runs}`}
+                tone={lastError ? "bad" : "ok"}
+                onClose={() => setTested(false)}
+                action={{
+                  label: traces?.length ? `Show log (${traces.length})` : "Show log",
+                  onClick: () => logBox.current?.scrollIntoView({ behavior: "smooth" }),
+                }}
+              >
+                {lastError
+                  ? `Test run stopped${lastError.line ? ` at line ${lastError.line}` : ""}: ${lastError.message}`
+                  : "Test run finished."}
+              </Toast>
+            )}
+            {status && (
+              <Toast key={status.text} tone={status.ok ? "ok" : "bad"} onClose={() => setStatus(null)}>
+                {status.text}
+              </Toast>
+            )}
+            {notice && (
+              <Toast key={notice} tone="notice" onClose={() => useMacros.setState({ notice: null })}>
+                {notice}
+              </Toast>
+            )}
           </div>
         )}
       </section>
+
+      {leaving && (
+        <Dialog label={`Save changes to ${draft.name}?`} onClose={() => void answerLeave(null)}>
+          <p className="m-0 text-[15px] text-ink">You changed this macro. Save it before you leave, or leave without the changes?</p>
+          <div className="flex flex-wrap justify-end gap-2">
+            <button type="button" onClick={() => void answerLeave(null)} className={dialogBtn}>
+              Cancel
+            </button>
+            <button type="button" onClick={() => void answerLeave(false)} className={dialogBtn}>
+              Don't save
+            </button>
+            <button type="button" autoFocus onClick={() => void answerLeave(true)} className={primaryBtn}>
+              Save
+            </button>
+          </div>
+        </Dialog>
+      )}
     </div>
   );
 }
@@ -761,7 +859,7 @@ function StepCard(props: {
         onClick={props.onPick}
         onKeyDown={props.onKeyDown}
         aria-pressed={props.selected}
-        aria-keyshortcuts={props.onKeyDown ? "Alt+ArrowLeft Alt+ArrowRight Control+C Control+V Control+D" : undefined}
+        aria-keyshortcuts={props.onKeyDown ? "Alt+ArrowLeft Alt+ArrowRight Control+C Control+V Control+D Control+Z Control+Y" : undefined}
         aria-label={`Step ${props.num}: ${props.title}${props.active ? " (running)" : ""}`}
         aria-current={props.active ? "step" : undefined}
         className="flex flex-1 cursor-pointer flex-col border-none bg-surface p-0 text-left font-ui text-ink"
@@ -784,6 +882,54 @@ function StepCard(props: {
         </span>
       </button>
       {props.ports}
+    </div>
+  );
+}
+
+/** A script's log with the same line in a row said once, with how many times. */
+export function collapseLog(lines: string[]): { text: string; n: number }[] {
+  const out: { text: string; n: number }[] = [];
+  for (const text of lines) {
+    const last = out.at(-1);
+    if (last?.text === text) last.n += 1;
+    else out.push({ text, n: 1 });
+  }
+  return out;
+}
+
+const TOAST_MARK = { ok: "bg-surface", bad: "bg-danger", notice: "bg-highlight" } as const;
+
+/** What just happened, on an ink plate (DESIGN.md: plate, not shadow): a mark, a line or two, maybe one action. */
+function Toast(props: {
+  tone: keyof typeof TOAST_MARK;
+  onClose: () => void;
+  action?: { label: string; onClick: () => void };
+  children: ReactNode;
+}) {
+  return (
+    <div
+      role={props.tone === "bad" ? "alert" : "status"}
+      className="toast-in pointer-events-auto flex w-max max-w-[min(520px,100%)] items-start gap-3 rounded-[6px] bg-ink py-2.5 pr-2 pl-4 font-ui text-sm text-surface shadow-[0_10px_24px_-6px_color-mix(in_srgb,var(--color-shade)_45%,transparent)]"
+    >
+      <span aria-hidden="true" className={`mt-[5px] size-2.5 flex-none ${TOAST_MARK[props.tone]}`} />
+      <span className="line-clamp-2 min-w-0 flex-1 py-px leading-snug font-semibold break-words">{props.children}</span>
+      {props.action && (
+        <button
+          type="button"
+          onClick={props.action.onClick}
+          className="-my-1 min-h-8 flex-none cursor-pointer rounded border-none bg-transparent px-2 font-ui text-sm font-semibold whitespace-nowrap text-surface underline underline-offset-4 hover:no-underline"
+        >
+          {props.action.label}
+        </button>
+      )}
+      <button
+        type="button"
+        onClick={props.onClose}
+        aria-label="Close message"
+        className="-my-1 flex size-8 flex-none cursor-pointer items-center justify-center rounded border-none bg-transparent p-0 text-surface opacity-70 hover:opacity-100"
+      >
+        <PixelIcon rows={CROSS} />
+      </button>
     </div>
   );
 }

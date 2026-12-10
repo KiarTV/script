@@ -103,6 +103,12 @@ pub fn stop_all(state: State<AppState>) {
     state.engine.stop_all();
 }
 
+/// While the editor records a hotkey, presses start no macro (for `ms`; 0 ends it).
+#[tauri::command]
+pub fn pause_hotkeys(state: State<AppState>, ms: u64) {
+    state.engine.pause_hotkeys(ms);
+}
+
 #[tauri::command]
 pub fn preview_code(m: Macro) -> String {
     codegen::generate(&m)
@@ -305,6 +311,53 @@ pub fn upload_template(
     store_template(&state, &id, &name, &img, window.unwrap_or((0, 0)))
 }
 
+/// Renames a picture of macro `id` everywhere in it: file, list, steps, code. `draft` is the
+/// open editor's unsaved copy, renamed the same way and handed back (not saved).
+#[tauri::command]
+pub fn rename_picture(
+    state: State<AppState>,
+    id: String,
+    from: String,
+    to: String,
+    draft: Option<Macro>,
+) -> CmdResult<(Macro, Option<Macro>)> {
+    let to = png_name(&to);
+    let mut m = macro_of(&state, &id)?;
+    if from == to {
+        return Ok((m, draft));
+    }
+    if m.assets.contains(&to) {
+        return Err(format!("this macro already has a picture called {to:?}"));
+    }
+    state
+        .storage
+        .rename_template(&id, &from, &to)
+        .map_err(msg)?;
+    m.rename_picture(&from, &to);
+    state.storage.save(&m).map_err(msg)?;
+    state.engine.upsert(m.clone()).map_err(msg)?;
+    let draft = draft.map(|mut d| {
+        d.rename_picture(&from, &to);
+        d
+    });
+    Ok((m, draft))
+}
+
+/// Deletes a picture no step or code of the saved macro uses.
+#[tauri::command]
+pub fn delete_picture(state: State<AppState>, id: String, name: String) -> CmdResult<Macro> {
+    let mut m = macro_of(&state, &id)?;
+    if m.uses_picture(&name) {
+        return Err(format!("{name} is still used by a step or the code"));
+    }
+    state.storage.delete_template(&id, &name).map_err(msg)?;
+    m.assets.retain(|a| a != &name);
+    m.asset_info.remove(&name);
+    state.storage.save(&m).map_err(msg)?;
+    state.engine.upsert(m.clone()).map_err(msg)?;
+    Ok(m)
+}
+
 #[tauri::command]
 pub fn template_url(state: State<AppState>, id: String, name: String) -> CmdResult<String> {
     let path = engine::storage::template_path(&state.storage.assets_dir(), &id, &png_name(&name))
@@ -460,4 +513,31 @@ pub async fn plugin_setting(
         added += 1;
     }
     Ok((result.message, added))
+}
+
+/// Whether the app starts with Windows (a Run entry for the current user).
+#[tauri::command]
+pub fn autostart_get(app: tauri::AppHandle) -> CmdResult<bool> {
+    use tauri_plugin_autostart::ManagerExt;
+    app.autolaunch().is_enabled().map_err(msg)
+}
+
+#[tauri::command]
+pub fn autostart_set(app: tauri::AppHandle, on: bool) -> CmdResult<()> {
+    use tauri_plugin_autostart::ManagerExt;
+    let auto = app.autolaunch();
+    if on { auto.enable() } else { auto.disable() }.map_err(msg)
+}
+
+/// Opens the folder with `macro-tool.log` in Explorer. No path comes from the page.
+#[tauri::command]
+pub fn open_log_folder(app: tauri::AppHandle) -> CmdResult<()> {
+    use tauri::Manager;
+    let dir = app.path().app_log_dir().map_err(msg)?;
+    std::fs::create_dir_all(&dir).map_err(msg)?;
+    std::process::Command::new("explorer.exe")
+        .arg(dir)
+        .spawn()
+        .map(|_| ())
+        .map_err(msg)
 }

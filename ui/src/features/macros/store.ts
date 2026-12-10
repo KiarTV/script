@@ -34,6 +34,12 @@ interface MacrosState {
   notice: { id: string; text: string } | null;
   load: () => Promise<void>;
   listen: () => Promise<() => void>;
+  /** The open macro has edits that aren't saved; set by the editor. */
+  unsaved: boolean;
+  /** Where the user wanted to go while `unsaved`: the editor asks first, then runs it. */
+  leaving: (() => void) | null;
+  /** Runs `then` now, or once the editor's unsaved edits are saved or dropped. */
+  leave: (then: () => void) => void;
   open: (id: string | null) => void;
   /** A new macro, opened in the editor; with `keys`, already on that key. */
   create: (keys?: string) => Promise<void>;
@@ -79,7 +85,7 @@ const onKey = (m: Macro, keys: string): Macro => ({
 /** When each running macro started (it outlives the `changed` flag, cleared on hover). */
 const startedAt = new Map<string, number>();
 
-export const useMacros = create<MacrosState>()((set) => ({
+export const useMacros = create<MacrosState>()((set, get) => ({
   macros: [],
   running: [],
   bank: 1,
@@ -147,7 +153,10 @@ export const useMacros = create<MacrosState>()((set) => ({
     };
   },
 
-  open: (id) => set({ openId: id, lastError: null }),
+  unsaved: false,
+  leaving: null,
+  leave: (then) => (get().unsaved ? set({ leaving: then }) : then()),
+  open: (id) => get().leave(() => set({ openId: id, lastError: null, leaving: null })),
 
   create: async (keys) => {
     const fresh = await api.createMacro("New macro");

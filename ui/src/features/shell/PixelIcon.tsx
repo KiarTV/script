@@ -1,3 +1,6 @@
+/** A small ×: take off, close. */
+export const CROSS = ["........", ".##..##.", "..####..", "...##...", "..####..", ".##..##.", "........", "........"];
+
 /** An 8×8 pixel icon on the bitmap type's grid ("#" is a lit pixel), drawn at 16px or `size`. */
 export function PixelIcon({ rows, size = "16" }: { rows: string[]; size?: string }) {
   return (

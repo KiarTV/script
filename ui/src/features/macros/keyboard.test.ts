@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { KEYS, droppable, gkeyOf, hotkeyFor, keyLabel, parseHotkey, placeLabels, placeLeft, sideOf } from "./keyboard";
+import { KEYS, droppable, gkeyOf, hotkeyFor, hotkeyOf, keyLabel, parseHotkey, placeLabels, placeLeft, sideOf } from "./keyboard";
 
 test("hotkeys find their key, modifiers apart, any case", () => {
   expect(parseHotkey("F6")).toEqual({ main: "F6", mods: [] });
@@ -64,4 +64,15 @@ test("left labels sit level with their key when there's room, never closer than 
   sorted.slice(1).forEach((y, i) => expect(y - sorted[i]).toBeGreaterThanOrEqual(1.25));
   ys.forEach((y, i) => expect(y).toBeGreaterThanOrEqual([5, 4, 4, 4.5][i]));
   expect(ys[1]).toBe(4); // first of the ties keeps its place
+});
+
+test("a key press reads as the engine's hotkey name", () => {
+  const press = (keyCode: number, mods: Partial<Record<"ctrlKey" | "altKey" | "shiftKey" | "metaKey", boolean>> = {}) =>
+    hotkeyOf({ keyCode, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, ...mods });
+  expect(press(0x43, { ctrlKey: true, altKey: true })).toBe("Ctrl+Alt+C");
+  expect(press(0x75)).toBe("F6");
+  expect(press(0x7c, { shiftKey: true })).toBe("Shift+F13");
+  expect(press(0x65)).toBe("Num5");
+  expect(press(0x20, { metaKey: true })).toBe("Win+Space");
+  expect(press(0x11, { ctrlKey: true })).toBeNull(); // only Ctrl so far
 });

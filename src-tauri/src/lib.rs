@@ -10,8 +10,9 @@ use std::sync::{
 use tauri::{
     AppHandle, Emitter, Manager, WindowEvent,
     menu::{Menu, MenuItem},
-    tray::TrayIconBuilder,
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
+use tauri_plugin_notification::NotificationExt;
 
 pub struct AppState {
     pub engine: Engine,
@@ -47,6 +48,27 @@ const TRAY_ID: &str = "main";
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() -> tauri::Result<()> {
     tauri::Builder::default()
+        // First, as its docs require. A second launch exits; the first one shows its window.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            show_main(app)
+        }))
+        .plugin(tauri_plugin_notification::init())
+        // Size and place only, never visibility (a --hidden start stays in the tray). The
+        // plugin skips a saved position that is on no connected monitor.
+        .plugin(
+            tauri_plugin_window_state::Builder::new()
+                .with_state_flags(
+                    tauri_plugin_window_state::StateFlags::SIZE
+                        | tauri_plugin_window_state::StateFlags::POSITION
+                        | tauri_plugin_window_state::StateFlags::MAXIMIZED,
+                )
+                .build(),
+        )
+        // Windows starts the app with --hidden at sign-in: tray only, hotkeys armed.
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            Some(vec!["--hidden"]),
+        ))
         .setup(|app| {
             init_log(app.handle());
             // Built here, not from the config ("create": false), only so the page may read the
@@ -54,6 +76,7 @@ pub fn run() -> tauri::Result<()> {
             if let Some(main) = app.config().app.windows.first() {
                 tauri::WebviewWindowBuilder::from_config(app.handle(), main)?
                     .enable_clipboard_access()
+                    .visible(!std::env::args().any(|a| a == "--hidden"))
                     .build()?;
             }
             setup(app.handle())?;
@@ -76,6 +99,7 @@ pub fn run() -> tauri::Result<()> {
             commands::set_enabled,
             commands::run_macro,
             commands::stop_all,
+            commands::pause_hotkeys,
             commands::preview_code,
             commands::step_code,
             commands::window_programs,
@@ -85,6 +109,8 @@ pub fn run() -> tauri::Result<()> {
             commands::save_template,
             commands::upload_template,
             commands::template_url,
+            commands::rename_picture,
+            commands::delete_picture,
             commands::template_bytes,
             commands::ghub_backlight,
             commands::gkey_bank,
@@ -97,6 +123,9 @@ pub fn run() -> tauri::Result<()> {
             commands::plugin_remove,
             commands::plugin_setting,
             commands::plugin_action,
+            commands::autostart_get,
+            commands::autostart_set,
+            commands::open_log_folder,
         ])
         .run(tauri::generate_context!())
 }
@@ -222,14 +251,38 @@ fn on_engine_event(app: &AppHandle, event: EngineEvent) {
         EngineEvent::Stopped { id } => ("macro-stopped", ev(id, None, None)),
         EngineEvent::Error { id, message, line } => {
             tracing::warn!(%id, ?line, "macro error: {message}");
+            toast_if_hidden(app, &id, &message);
             ("macro-error", ev(id, Some(message), line))
         }
         EngineEvent::Trace { id, line } => ("macro-trace", ev(id, Some(line), None)),
-        EngineEvent::Notify { id, text } => ("macro-notify", ev(id, Some(text), None)),
+        EngineEvent::Notify { id, text } => {
+            toast_if_hidden(app, &id, &text);
+            ("macro-notify", ev(id, Some(text), None))
+        }
         EngineEvent::Step { .. } => return,
     };
     let _ = app.emit(name, payload);
     update_tray(app);
+}
+
+/// A Windows toast, only while the window is hidden (the page shows it otherwise). Local
+/// only: nothing leaves the PC.
+fn toast_if_hidden(app: &AppHandle, id: &str, text: &str) {
+    let visible = app
+        .get_webview_window("main")
+        .is_some_and(|w| w.is_visible().unwrap_or(false) && !w.is_minimized().unwrap_or(false));
+    if visible {
+        return;
+    }
+    let title = app
+        .try_state::<AppState>()
+        .and_then(|s| s.storage.load_all().ok())
+        .and_then(|all| all.into_iter().find(|m| m.id == id))
+        .map_or_else(|| "Macro tool".to_owned(), |m| m.name);
+    if let Err(e) = app.notification().builder().title(title).body(text).show() {
+        // AtlasOS strips some WinRT parts, so toasts may not work on such a PC.
+        tracing::warn!("toast not shown (AtlasOS may lack the Windows notification parts): {e}");
+    }
 }
 
 fn build_tray(app: &AppHandle) -> tauri::Result<()> {
@@ -240,14 +293,20 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     let mut tray = TrayIconBuilder::with_id(TRAY_ID)
         .tooltip("Macro tool · nothing running")
         .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                show_main(tray.app_handle());
+            }
+        })
         .on_menu_event(|app, event| match event.id.as_ref() {
             "stop" => app.state::<AppState>().engine.stop_all(),
-            "show" => {
-                if let Some(w) = app.get_webview_window("main") {
-                    let _ = w.show();
-                    let _ = w.set_focus();
-                }
-            }
+            "show" => show_main(app),
             "quit" => {
                 // A moment to clean up (give the keyboard its lights back); the job object
                 // ends any plugin that doesn't.
@@ -263,6 +322,14 @@ fn build_tray(app: &AppHandle) -> tauri::Result<()> {
     }
     tray.build(app)?;
     Ok(())
+}
+
+fn show_main(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
 }
 
 fn update_tray(app: &AppHandle) {

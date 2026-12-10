@@ -51,9 +51,17 @@ impl Foreground for FakeForeground {
 }
 
 /// Serves a real Roblox screenshot as the client area, placed at (100, 200) on screen.
-struct FakeCapture(RgbaImage);
+/// `fails`: that many grabs fail first, like a window that's minimized for a moment.
+struct FakeCapture(RgbaImage, AtomicUsize);
 impl vision::CaptureBackend for FakeCapture {
     fn grab(&self, _: &Target) -> vision::Result<Captured> {
+        if self
+            .1
+            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+            .is_ok()
+        {
+            return Err(vision::Error::Capture("Failed to convert item".into()));
+        }
         Ok(Captured {
             image: self.0.clone(),
             origin: (100, 200),
@@ -98,6 +106,7 @@ struct Rig {
     fg: Arc<FakeForeground>,
     ocr: Arc<FakeOcr>,
     lights: Arc<FakeLighting>,
+    capture: Arc<FakeCapture>,
     events: Arc<Mutex<Vec<EngineEvent>>>,
     assets: PathBuf,
 }
@@ -111,6 +120,10 @@ fn rig_with(name: &str, plugins: Arc<dyn crate::PluginBackend>) -> Rig {
     let fg = Arc::new(FakeForeground::default());
     let ocr = Arc::new(FakeOcr(Mutex::new(String::new())));
     let lights = Arc::new(FakeLighting::default());
+    let capture = Arc::new(FakeCapture(
+        fixture("chat_no_background.png"),
+        AtomicUsize::new(0),
+    ));
     let events = Arc::new(Mutex::new(Vec::new()));
     let assets =
         std::env::temp_dir().join(format!("macro-tool-assets-{name}-{}", std::process::id()));
@@ -119,7 +132,7 @@ fn rig_with(name: &str, plugins: Arc<dyn crate::PluginBackend>) -> Rig {
         Backends {
             input: input.clone(),
             foreground: fg.clone(),
-            capture: Arc::new(FakeCapture(fixture("chat_no_background.png"))),
+            capture: capture.clone(),
             ocr: ocr.clone(),
             lighting: lights.clone(),
             plugins,
@@ -133,6 +146,7 @@ fn rig_with(name: &str, plugins: Arc<dyn crate::PluginBackend>) -> Rig {
         fg,
         ocr,
         lights,
+        capture,
         events,
         assets,
     }
@@ -198,6 +212,22 @@ fn toggle_starts_and_stops_and_ignores_key_repeat() {
     assert!(!r.engine.is_running(&id));
     wait_until("stopped event", || stopped(&r, &id));
     assert!(errors(&r).is_empty(), "{:?}", errors(&r));
+}
+
+#[test]
+fn paused_hotkeys_start_nothing_until_resumed() {
+    let r = rig("paused");
+    let m = macro_with(HotkeyMode::Toggle, Some(10));
+    let id = m.id.clone();
+    r.engine.upsert(m).unwrap();
+    r.engine.pause_hotkeys(10_000);
+    press_combo(&r.engine);
+    assert!(!r.engine.is_running(&id));
+    r.engine.key_event(C, false);
+    r.engine.pause_hotkeys(0);
+    r.engine.key_event(C, true);
+    assert!(r.engine.is_running(&id));
+    r.engine.stop_all();
 }
 
 #[test]
@@ -486,6 +516,40 @@ fn run_macro_calls_another_and_reports_missing_ones() {
     wait_until("error event", || {
         lock(&r.events).iter().any(|e| matches!(e, EngineEvent::Error { id, message, line: Some(_) } if *id == broken_id && message.contains("Nope")))
     });
+}
+
+#[test]
+fn a_look_waits_while_the_window_cant_be_seen() {
+    let r = rig("unseen");
+    r.capture.1.store(2, Ordering::SeqCst); // Alt+Tab: two looks see nothing
+    *lock(&r.ocr.0) = "Caught!".into();
+    let mut m = macro_with(HotkeyMode::Once, None);
+    m.code_manual = true;
+    m.code = Some(
+        "if read_text(area(\"middle\")):contains(\"Caught\") then type_text(\"ok\") end".into(),
+    );
+    let id = m.id.clone();
+    r.engine.upsert(m).unwrap();
+    r.engine.start(&id, true).unwrap();
+    wait_until("finish", || stopped(&r, &id));
+    assert_eq!(lock(&r.input.log).as_slice(), ["type ok"]);
+    assert!(errors(&r).is_empty(), "{:?}", errors(&r));
+}
+
+#[test]
+fn stopping_while_the_window_cant_be_seen_is_no_error() {
+    let r = rig("unseen-stop");
+    r.capture.1.store(usize::MAX, Ordering::SeqCst); // never comes back
+    let mut m = macro_with(HotkeyMode::Once, None);
+    m.code_manual = true;
+    m.code = Some("read_text(area(\"middle\"))".into());
+    let id = m.id.clone();
+    r.engine.upsert(m).unwrap();
+    r.engine.start(&id, true).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    r.engine.stop_all();
+    wait_until("stopped", || stopped(&r, &id));
+    assert!(errors(&r).is_empty(), "{:?}", errors(&r));
 }
 
 #[test]

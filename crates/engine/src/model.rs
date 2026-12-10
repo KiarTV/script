@@ -28,6 +28,13 @@ pub struct Macro {
     /// Toggle/once flips it on each press; hold turns it on while the key is down.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plugin_key: Option<PluginKey>,
+    /// Every wait of the steps lasts up to this many ms longer, at random (ADR 0037).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub wait_random_ms: u64,
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -70,6 +77,8 @@ struct MacroFile {
     light: Option<Light>,
     #[serde(default)]
     plugin_key: Option<PluginKey>,
+    #[serde(default)]
+    wait_random_ms: u64,
 }
 
 impl From<MacroFile> for Macro {
@@ -102,6 +111,7 @@ impl From<MacroFile> for Macro {
             permissions: f.permissions,
             light: f.light,
             plugin_key: f.plugin_key,
+            wait_random_ms: f.wait_random_ms,
         }
     }
 }
@@ -446,6 +456,46 @@ impl Step {
 }
 
 impl Macro {
+    /// Whether a step or the code uses picture `name` (code names it in quotes).
+    pub fn uses_picture(&self, name: &str) -> bool {
+        let quoted = |code: &str| {
+            code.contains(&format!("\"{name}\"")) || code.contains(&format!("'{name}'"))
+        };
+        self.steps.iter().any(|s| match s {
+            Step::FindImage { template, .. } => template == name,
+            Step::Luau { code } => quoted(code),
+            _ => false,
+        }) || (self.code_manual && self.code.as_deref().is_some_and(quoted))
+    }
+
+    /// Renames picture `from` to `to` in its list, its sizes, the steps and the code. The
+    /// file itself is the storage's job.
+    pub fn rename_picture(&mut self, from: &str, to: &str) {
+        let swap = |code: &mut String| {
+            *code = code
+                .replace(&format!("\"{from}\""), &format!("\"{to}\""))
+                .replace(&format!("'{from}'"), &format!("'{to}'"));
+        };
+        for s in &mut self.steps {
+            match s {
+                Step::FindImage { template, .. } if template == from => *template = to.to_owned(),
+                Step::Luau { code } => swap(code),
+                _ => {}
+            }
+        }
+        if let Some(code) = &mut self.code {
+            swap(code);
+        }
+        for a in &mut self.assets {
+            if a == from {
+                *a = to.to_owned();
+            }
+        }
+        if let Some(info) = self.asset_info.remove(from) {
+            self.asset_info.insert(to.to_owned(), info);
+        }
+    }
+
     /// A new, disabled macro: Ctrl+Alt+C toggles a left click, then 80 ms, again and again.
     pub fn new(name: &str) -> Self {
         let mut m = Self {
@@ -467,6 +517,7 @@ impl Macro {
             permissions: Vec::new(),
             light: None,
             plugin_key: None,
+            wait_random_ms: 0,
         };
         m.derive_permissions();
         m
@@ -516,6 +567,44 @@ impl Macro {
 mod tests {
     use super::*;
     use vision::area::Preset;
+
+    #[test]
+    fn pictures_rename_everywhere_and_know_when_used() {
+        let mut m = Macro::new("Pics");
+        m.steps = vec![
+            Step::FindImage {
+                template: "a.png".into(),
+                similarity: 0.85,
+                area: None,
+                keep_looking: false,
+                give_up_ms: 0,
+                if_missing: IfMissing::Restart,
+                back_steps: 1,
+                go_to: 0,
+                if_found: IfMissing::Continue,
+                found_go_to: 0,
+            },
+            Step::Luau {
+                code: "find_image(\"b.png\")".into(),
+            },
+        ];
+        m.assets = vec!["a.png".into(), "b.png".into(), "c.png".into()];
+        m.asset_info.insert(
+            "b.png".into(),
+            AssetInfo {
+                window_w: 10,
+                window_h: 20,
+            },
+        );
+        assert!(m.uses_picture("a.png") && m.uses_picture("b.png"));
+        assert!(!m.uses_picture("c.png"), "on the list but no step uses it");
+
+        m.rename_picture("b.png", "boss.png");
+        assert!(m.uses_picture("boss.png") && !m.uses_picture("b.png"));
+        assert_eq!(m.assets, ["a.png", "boss.png", "c.png"]);
+        assert_eq!(m.asset_info["boss.png"].window_h, 20);
+        assert!(matches!(&m.steps[1], Step::Luau { code } if code == "find_image(\"boss.png\")"));
+    }
 
     #[test]
     fn phase1_file_still_loads() {

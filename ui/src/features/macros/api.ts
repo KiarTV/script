@@ -50,6 +50,8 @@ export const api = {
   setEnabled: (id: string, enabled: boolean) => invoke<Macro>("set_enabled", { id, enabled }),
   runMacro: (id: string) => invoke<null>("run_macro", { id }),
   stopAll: () => invoke<null>("stop_all"),
+  /** Presses start no macro for `ms` (0 ends it): the editor is recording a hotkey. */
+  pauseHotkeys: (ms: number) => invoke<null>("pause_hotkeys", { ms }),
   previewCode: (m: Macro) => invoke<string>("preview_code", { m }),
   /** One card's code, for "Turn into code" (ADR 0029). */
   stepCode: (step: Step) => invoke<string>("step_code", { step }),
@@ -66,6 +68,11 @@ export const api = {
   uploadTemplate: (id: string, name: string, bytes: number[], window?: [number, number]) =>
     invoke<Macro>("upload_template", { id, name, bytes, window }),
   templateUrl: (id: string, name: string) => invoke<string>("template_url", { id, name }),
+  /** Renames a picture everywhere in macro `id`; `draft` (the open editor's copy) comes back renamed too. */
+  renamePicture: (id: string, from: string, to: string, draft?: Macro) =>
+    invoke<[Macro, Macro | null]>("rename_picture", { id, from, to, draft: draft ?? null }),
+  /** Deletes a picture nothing in the saved macro uses. */
+  deletePicture: (id: string, name: string) => invoke<Macro>("delete_picture", { id, name }),
   /** A picture file's bytes as stored (sync hashes these). */
   templateBytes: (id: string, name: string) => invoke<ArrayBuffer>("template_bytes", { id, name }),
   ghubBacklight: () => invoke<Backlight | null>("ghub_backlight"),

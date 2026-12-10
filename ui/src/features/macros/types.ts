@@ -101,6 +101,8 @@ export interface Macro {
   light: { color: string } | null;
   /** A key that only calls a plugin's action, made from the board's right-click menu (ADR 0035). */
   plugin_key?: PluginKey | null;
+  /** Every wait lasts up to this many ms longer, at random (ADR 0037). Missing = 0. */
+  wait_random_ms?: number;
 }
 
 export type PluginKey = { plugin: string; action: string; value?: number | null };

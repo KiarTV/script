@@ -39,3 +39,7 @@ took more than one try to understand.
   hand. A dev build needs its own Connect (its folder is target/dev-plugins/<id>). [[0036-plugin-dev-builds-run-unsigned-in-the-debug-app-and-restart-]]
 - Before publishing a plugin: `cargo test -p plugins -- --ignored` checks every package in
   dist/plugins against Kiar's real key (Node's signature ↔ the app's check).
+- Alt+Tab broke looks: the front window is then the task switcher (can't be captured:
+  "Failed to convert item to GraphicsCaptureItem"), and fullscreen games minimize (no
+  picture). The engine's `grab` (host.rs) now waits until the window can be seen, says so
+  once in the log, and stops cleanly via `script::STOPPED`. Never fail a macro on one bad capture.

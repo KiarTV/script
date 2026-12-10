@@ -218,7 +218,7 @@ export function InfoNote({ children }: { children: ReactNode }) {
 }
 
 /** A modal <dialog>: keeps focus inside, Escape closes, focus goes back on close. */
-export function Dialog({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) {
+export function Dialog({ label, onClose, wide, children }: { label: string; onClose: () => void; wide?: boolean; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const d = ref.current;
@@ -236,7 +236,7 @@ export function Dialog({ label, onClose, children }: { label: string; onClose: (
         e.preventDefault();
         onClose();
       }}
-      className="m-auto box-border max-h-[calc(100%-48px)] w-[calc(100%-48px)] max-w-[560px] overflow-y-auto rounded-[10px] border-none bg-surface p-7 text-ink shadow-[0_24px_60px_-12px_color-mix(in_srgb,var(--color-shade)_45%,transparent)] backdrop:bg-shade/55"
+      className={`m-auto box-border max-h-[calc(100%-48px)] w-[calc(100%-48px)] ${wide ? "max-w-[960px]" : "max-w-[560px]"} overflow-y-auto rounded-[10px] border-none bg-surface p-7 text-ink shadow-[0_24px_60px_-12px_color-mix(in_srgb,var(--color-shade)_45%,transparent)] backdrop:bg-shade/55`}
     >
       <div className="flex flex-col gap-4">
         <h2 className="m-0 font-heading text-[22px] font-bold tracking-[-0.01em]">{label}</h2>
