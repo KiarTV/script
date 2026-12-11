@@ -9,6 +9,7 @@ import { startPluginUpdates } from "./features/plugins/store";
 import { Admin } from "./features/admin/Admin";
 import { AppSettings } from "./features/settings/AppSettings";
 import { FirstRun } from "./features/settings/FirstRun";
+import { UpdateToast } from "./features/settings/Update";
 import { Rail, useNav, type PageId } from "./features/shell/Rail";
 import { AppContextMenu } from "./features/shell/ContextMenu";
 
@@ -56,6 +57,7 @@ export function App() {
         <MacroList />
       )}
       <FirstRun />
+      <UpdateToast />
       <AppContextMenu />
     </div>
   );

@@ -904,7 +904,7 @@ export function collapseLog(lines: string[]): { text: string; n: number }[] {
 const TOAST_MARK = { ok: "bg-surface", bad: "bg-danger", notice: "bg-highlight" } as const;
 
 /** What just happened, on an ink plate (DESIGN.md: plate, not shadow): a mark, a line or two, maybe one action. */
-function Toast(props: {
+export function Toast(props: {
   tone: keyof typeof TOAST_MARK;
   onClose: () => void;
   action?: { label: string; onClick: () => void };

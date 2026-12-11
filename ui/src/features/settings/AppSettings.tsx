@@ -8,6 +8,7 @@ import { useTheme, type Theme } from "./theme";
 import { useNav } from "../shell/Rail";
 import { Plugins } from "../plugins/Plugins";
 import { StartWithWindows } from "./StartWithWindows";
+import { UpdateSettings } from "./Update";
 
 export function AppSettings() {
   const show = useFirstRun((s) => s.show);
@@ -103,6 +104,9 @@ export function AppSettings() {
         <button type="button" onClick={show} className={outlineBtn}>
           Show the first-start note
         </button>
+      </Section>
+      <Section title="Updates" hint="New versions come on their own: a note shows when one is ready.">
+        <UpdateSettings />
       </Section>
       <Section title="Logs" hint="The app's log, for when something went wrong. It stays on this PC.">
         <button type="button" className={outlineBtn} onClick={() => void invoke("open_log_folder").catch(() => {})}>

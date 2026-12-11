@@ -2,7 +2,7 @@
 type: memory
 description: Current state of the build — phase, in progress, next up. Update after every milestone.
 inject: always
-updated: 2026-12-10
+updated: 2026-12-11
 ---
 # Now
 
@@ -56,8 +56,10 @@ instead of appending history (history goes in `sessions/`).
   `crates/plugins/src/verify.rs`). Must be backed up; never in the repo.
 
 ## Next
-- Phase 5 rest: Tauri updater, NSIS installer, code signing (open decision, PLAN §10),
-  local crash logs.
+- Phase 5: auto-update built (2026-12-11) [[0041-app-updates-come-from-github-releases-installers-unsigned]]:
+  `pnpm release <version>` → GitHub Releases on KiarTV/script (must be public), unsigned
+  NSIS. Update key `%USERPROFILE%\.macro-tool\updater.key`: back it up. Not yet tried
+  end to end (install 0.1.x, release the next, click Update). Then: local crash logs.
 
 ## Open decisions (ask Kiar)
 - See PLAN.md §10: app name, code-signing budget, friends sharing with each other.

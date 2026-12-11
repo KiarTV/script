@@ -224,6 +224,13 @@ mockIPC(
         return null;
       case "open_log_folder":
         return null;
+      // A pretend update so the note and Settings → Updates show in the preview.
+      case "update_check":
+        return "0.2.0";
+      case "update_install":
+        return new Promise(() => {});
+      case "plugin:app|version":
+        return "0.1.0";
       case "autostart_get":
         return autostart;
       case "autostart_set":

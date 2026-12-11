@@ -301,8 +301,8 @@ for anything decided along the way.
   one-time G-key setup "Set them in G HUB" (`ui/src/features/macros/GhubImport.tsx`,
   ADR 0011). **Done** with the redesign (ADR 0014), together with the first-run note
   (panic key, ban warning).
-- Tauri updater, NSIS installer, code signing (look at options/costs first), crash
-  logs stored locally only.
+- Tauri updater + NSIS installer from GitHub Releases, `pnpm release <version>`; no code
+  signing for now (ADR 0041). Crash logs stored locally only: still to do.
 
 ---
 
@@ -327,5 +327,5 @@ for anything decided along the way.
 
 - Final app name (Phase 5, but used in the identifier earlier: keep it configurable).
 - Supabase vs. self-hosting on the homelab (Phase 4; current pick: Supabase).
-- Code-signing approach and budget (Phase 5).
+- ~~Code-signing approach and budget (Phase 5).~~ Decided 2026-12-11: unsigned for now (ADR 0041).
 - Whether friends may share with each other or only Kiar pushes (Phase 4).

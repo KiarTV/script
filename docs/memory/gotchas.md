@@ -51,3 +51,6 @@ took more than one try to understand.
 - Timing click (ADR 0040): a marker colour close to the zone's (Pyramids needle line
   #fff5db vs zone #fff7c7, 20 apart) plus a high tolerance made each match the other, so it
   never clicked. timing_click now caps the tolerance below half the gap; pick the knob.
+- GitHub turns spaces in release asset names into dots: the Tauri installer ("Macro tool_…")
+  must be renamed before upload or `latest.json`'s URL 404s (`scripts/release.mjs` does it).
+  [[0041-app-updates-come-from-github-releases-installers-unsigned]]
