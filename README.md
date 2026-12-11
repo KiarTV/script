@@ -82,5 +82,5 @@ look. The ADRs in [docs/decisions/](docs/decisions/) record why things are the w
 
 ## License
 
-No license yet: all rights reserved. You can read the code, but please ask before you
-reuse it.
+[MIT](LICENSE): use, change and share it freely, as long as you keep the copyright
+notice.
