@@ -57,7 +57,7 @@ instead of appending history (history goes in `sessions/`).
 
 ## Next
 - Phase 5: auto-update built (2026-12-11) [[0041-app-updates-come-from-github-releases-installers-unsigned]]:
-  `pnpm release <version>` → GitHub Releases on KiarTV/script (must be public), unsigned
+  `pnpm release <version>` → GitHub Releases on KiarTV/script (public since 2026-12-11), unsigned
   NSIS. Update key `%USERPROFILE%\.macro-tool\updater.key`: back it up. Not yet tried
   end to end (install 0.1.x, release the next, click Update). Then: local crash logs.
 
