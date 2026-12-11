@@ -7,11 +7,15 @@ import { useMacros } from "../macros/store";
 import { keyLabel, parseHotkey } from "../macros/keyboard";
 import type { HotkeyMode } from "../macros/types";
 import { pluginApi, usePlugins, type PluginAction } from "./store";
+import { ChoicePicker } from "./Choices";
 
 /** The LED red a plugin key is lit in by default (engine `light.rs` ON_COLOR): hardware data. */
 const ON_RED = "#FF0000";
 
 const startValue = (a: PluginAction) => (a.value ? (a.value.min < 0 ? 10 : Math.round(a.value.max / 2)) : null);
+
+/** Takes a number or a pick from a list: what it's given is passed on. */
+const takes = (a: PluginAction) => Boolean(a.value || a.choose);
 
 /** "+10%", "80%". */
 const amount = (a: PluginAction, v: number) => `${a.value && a.value.min < 0 && v > 0 ? "+" : ""}${v}${a.value?.unit ?? ""}`;
@@ -36,7 +40,9 @@ export function KeyPage({ plugin, keys, onBack }: { plugin: string; keys: string
   const [mode, setMode] = useState<HotkeyMode>(
     existing?.trigger.kind === "hotkey" && existing.trigger.mode !== "once" ? existing.trigger.mode : "toggle",
   );
-  const [value, setValue] = useState<number | null>(existing?.plugin_key?.value ?? (action ? startValue(action) : null));
+  const [value, setValue] = useState<number | string | null>(existing?.plugin_key?.value ?? (action ? startValue(action) : null));
+  /** The picked entry's name, for the key's name ("Discord: Join a channel · Gaming"). */
+  const [picked, setPicked] = useState<string | null>(null);
   const [color, setColor] = useState(existing?.light?.color ?? ON_RED);
   const [lit, setLit] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -57,9 +63,12 @@ export function KeyPage({ plugin, keys, onBack }: { plugin: string; keys: string
     setActionId(a.id);
     setLit(false);
     setNote(null);
-    if (a.value) setValue(startValue(a));
+    if (takes(a)) setValue(startValue(a));
+    setPicked(null);
   };
-  const valueOk = !action.value || (value !== null && value >= action.value.min && value <= action.value.max);
+  const valueOk = action.choose
+    ? typeof value === "string" && value !== ""
+    : !action.value || (typeof value === "number" && value >= action.value.min && value <= action.value.max);
   const keyMode: HotkeyMode = action.switch ? mode : "once";
 
   const run = async (what: () => Promise<string>) => {
@@ -76,7 +85,7 @@ export function KeyPage({ plugin, keys, onBack }: { plugin: string; keys: string
 
   const tryIt = () =>
     run(async () => {
-      const on = await pluginApi.action(plugin, action.id, null, action.value ? value : null);
+      const on = await pluginApi.action(plugin, action.id, null, takes(action) ? value : null);
       if (on === null) return `Done in ${manifest.name}.`;
       setLit(on);
       return `${action.label} is ${on ? "on" : "off"} in ${manifest.name}.`;
@@ -85,9 +94,13 @@ export function KeyPage({ plugin, keys, onBack }: { plugin: string; keys: string
   const save = async () => {
     setBusy(true);
     try {
-      const v = action.value ? value : null;
+      const v = takes(action) ? value : null;
       const label = action.label.startsWith(`${manifest.name}:`) ? action.label : `${manifest.name}: ${action.label}`;
-      const name = `${label}${v !== null ? ` ${amount(action, v)}` : ""}`;
+      const name = action.choose
+        ? picked
+          ? `${label} · ${picked}`
+          : (existing?.name ?? label)
+        : `${label}${typeof v === "number" ? ` ${amount(action, v)}` : ""}`;
       const key = { plugin, action: action.id, ...(v !== null ? { value: v } : {}) };
       await useMacros.getState().addPluginKey(keys, keyMode, key, name, action.switch ? color : undefined);
       onBack();
@@ -157,12 +170,24 @@ export function KeyPage({ plugin, keys, onBack }: { plugin: string; keys: string
                   aria-label={`${action.label}, ${action.value.min} to ${action.value.max}`}
                   min={action.value.min}
                   max={action.value.max}
-                  value={value ?? ""}
+                  value={typeof value === "number" ? value : ""}
                   onChange={(e) => setValue(Number.isFinite(e.target.valueAsNumber) ? e.target.valueAsNumber : null)}
                   className="box-border min-h-11 w-24 rounded-[6px] border-[1.5px] border-border bg-surface px-3 font-mono text-[15px] text-ink outline-none hover:border-off focus:border-ink"
                 />
                 <span className="font-mono text-[15px]">{action.value.unit}</span>
               </label>
+            ) : action.choose ? (
+              <ChoicePicker
+                key={action.id}
+                plugin={plugin}
+                action={action.id}
+                heading={action.choose}
+                value={typeof value === "string" ? value : null}
+                onPick={(v, name) => {
+                  setValue(v);
+                  setPicked(name);
+                }}
+              />
             ) : (
               action.switch && (
                 <Seg<HotkeyMode>
@@ -176,8 +201,10 @@ export function KeyPage({ plugin, keys, onBack }: { plugin: string; keys: string
                 />
               )
             )}
-            <p className={`m-0 text-sm leading-snug ${valueOk ? "text-muted" : "font-semibold text-danger"}`}>
-              {!valueOk && action.value ? (
+            <p className={`m-0 text-sm leading-snug ${valueOk || action.choose ? "text-muted" : "font-semibold text-danger"}`}>
+              {action.choose ? (
+                <>Each press of {K} goes to the one picked here.</>
+              ) : !valueOk && action.value ? (
                 `Pick a number from ${action.value.min} to ${action.value.max}.`
               ) : action.value && action.value.min < 0 ? (
                 <>Each press of {K} changes it by this much. Use a minus to turn it down, like -10.</>

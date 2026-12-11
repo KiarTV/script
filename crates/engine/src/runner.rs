@@ -59,7 +59,7 @@ pub trait PluginBackend: Send + Sync + 'static {
         plugin: &str,
         action: &str,
         to: Option<bool>,
-        value: Option<f64>,
+        value: Option<serde_json::Value>,
     ) -> std::result::Result<Option<bool>, String>;
 }
 
@@ -75,7 +75,7 @@ impl PluginBackend for NoPlugins {
         plugin: &str,
         _: &str,
         _: Option<bool>,
-        _: Option<f64>,
+        _: Option<serde_json::Value>,
     ) -> std::result::Result<Option<bool>, String> {
         Err(format!("the {plugin} plugin isn't installed"))
     }
@@ -441,7 +441,7 @@ fn plugin_worker(inner: &Weak<Inner>, jobs: &mpsc::Receiver<PluginJob>) {
         };
         let plugins = &inner.backends.plugins;
         let start = std::time::Instant::now();
-        let result = plugins.action(&key.plugin, &key.action, to, key.value);
+        let result = plugins.action(&key.plugin, &key.action, to, key.value.clone());
         // How long a press takes, for slow-key reports: waiting behind earlier presses, then the call.
         tracing::info!(
             plugin = %key.plugin,

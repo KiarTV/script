@@ -31,8 +31,8 @@ export type Action =
   | { action: "type_text"; text: string; as_text?: boolean }
   | { action: "run_macro"; name: string }
   /** An installed plugin's action (ADR 0035); `to` null flips a switch like Discord's mute,
-   * `value` is for actions that take a number (mic volume 80). */
-  | { action: "plugin"; plugin: string; plugin_action: string; to?: boolean | null; value?: number | null };
+   * `value` is for actions that take a number (mic volume 80) or a pick from a list (a channel id). */
+  | { action: "plugin"; plugin: string; plugin_action: string; to?: boolean | null; value?: number | string | null };
 
 export type ActionName = Action["action"];
 
@@ -118,4 +118,4 @@ export interface Macro {
   wait_random_ms?: number;
 }
 
-export type PluginKey = { plugin: string; action: string; value?: number | null };
+export type PluginKey = { plugin: string; action: string; value?: number | string | null };

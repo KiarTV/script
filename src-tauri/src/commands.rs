@@ -475,11 +475,25 @@ pub async fn plugin_action(
     id: String,
     action: String,
     to: Option<bool>,
-    value: Option<f64>,
+    value: Option<serde_json::Value>,
 ) -> CmdResult<Option<bool>> {
     use engine::PluginBackend;
     let p = state.plugins.clone();
     tauri::async_runtime::spawn_blocking(move || p.action(&id, &action, to, value))
+        .await
+        .map_err(msg)?
+        .map_err(msg)
+}
+
+/// The list a plugin action with `choose` offers (Discord: your voice channels).
+#[tauri::command]
+pub async fn plugin_choices(
+    state: State<'_, AppState>,
+    id: String,
+    action: String,
+) -> CmdResult<Vec<plugins::Choice>> {
+    let p = state.plugins.clone();
+    tauri::async_runtime::spawn_blocking(move || p.choices(&id, &action))
         .await
         .map_err(msg)?
         .map_err(msg)

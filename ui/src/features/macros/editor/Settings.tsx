@@ -12,6 +12,7 @@ import { hotkeyOf, keyLabel } from "../keyboard";
 import { LookTest } from "./LookTest";
 import { CodeEditor } from "./CodeEditor";
 import { runningActions, usePlugins } from "../../plugins/store";
+import { ChoicePicker } from "../../plugins/Choices";
 import { Menu, type MenuItem } from "../../shell/ContextMenu";
 
 // Step colours (PLAN.md §7) as token references, so changing a token reaches the cards.
@@ -705,6 +706,16 @@ function PluginDo(props: {
           />
         </Field>
       )}
+      {offer?.action.choose && (
+        <ChoicePicker
+          key={now}
+          plugin={step.plugin}
+          action={step.plugin_action}
+          heading={offer.action.choose}
+          value={typeof step.value === "string" ? step.value : null}
+          onPick={(v) => set({ ...step, value: v })}
+        />
+      )}
       {offer?.action.value && (
         <Field label={`Amount (${offer.action.value.min} to ${offer.action.value.max}${offer.action.value.unit})`}>
           <input
@@ -712,7 +723,7 @@ function PluginDo(props: {
             aria-label="Amount"
             min={offer.action.value.min}
             max={offer.action.value.max}
-            value={step.value ?? ""}
+            value={typeof step.value === "number" ? step.value : ""}
             onChange={(e) => {
               const n = e.target.valueAsNumber;
               set({ ...step, value: Number.isFinite(n) ? n : null });

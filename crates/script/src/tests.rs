@@ -100,6 +100,7 @@ impl Host for Fake {
         [
             ("discord", "mute"),
             ("discord", "deafen"),
+            ("discord", "join"),
             ("key", "press"),
             ("os", "exit"),
         ]
@@ -111,7 +112,7 @@ impl Host for Fake {
         p: &str,
         a: &str,
         to: Option<bool>,
-        value: Option<f64>,
+        value: Option<serde_json::Value>,
     ) -> Result<Option<bool>, String> {
         match value {
             Some(v) => self.push(format!("plugin {p}.{a} = {v}")),
@@ -615,7 +616,8 @@ fn plugin_actions_are_tables_but_never_replace_the_api_or_open_os() {
     let (r, log) = go(
         r#"local on = discord.mute(); discord.deafen(false); discord.mute(80)
            if on then notify("muted") end
-           if pcall(discord.mute, "loud") then notify("took a string") end
+           discord.join("1100000000000000002")
+           if pcall(discord.mute, {}) then notify("took a table") end
            key.press("E")
            if os ~= nil then notify("os leaked") end"#,
         Fake::default(),
@@ -628,6 +630,7 @@ fn plugin_actions_are_tables_but_never_replace_the_api_or_open_os() {
             "plugin discord.deafen Some(false)",
             "plugin discord.mute = 80",
             "notify muted",
+            "plugin discord.join = \"1100000000000000002\"",
             "key E Tap"
         ]
     );

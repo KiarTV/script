@@ -162,7 +162,9 @@ let plugins: { id: string; manifest: object | null; status: { kind: string; why?
         {"id": "echo_cancellation", "label": "Echo cancellation", "switch": true, "group": "Mic clean-up", "hint": "Stops your speakers coming back through the mic."},
         {"id": "auto_gain", "label": "Automatic gain", "switch": true, "group": "Mic clean-up", "hint": "Evens out loud and quiet speech."},
         {"id": "ptt_mode", "label": "Push-to-talk mode", "switch": true, "group": "Mic clean-up", "hint": "Switches Discord between push to talk and voice activity."},
+        {"id": "join", "label": "Join a channel", "group": "Call", "hint": "Moves you there, even from another call.", "choose": "Voice channel"},
         {"id": "leave", "label": "Leave the call", "group": "Call", "hint": "Hangs up the voice channel you're in."},
+        {"id": "share_game", "label": "Share the game", "switch": true, "group": "Call", "hint": "Go Live with the window in front. Press again to stop."},
       ],
       settings: [{ id: "connect", label: "Connect" }],
     }),
@@ -217,6 +219,12 @@ mockIPC(
       }
       case "plugin_setting":
         return ["Connected to Discord as kiar.", 0];
+      case "plugin_choices":
+        return [
+          { value: "1100000000000000002", label: "Gaming", group: "Friends" },
+          { value: "1100000000000000003", label: "Chill", group: "Friends" },
+          { value: "1200000000000000001", label: "Raid night", group: "Guild" },
+        ];
       case "plugin_action":
         return a.value == null ? true : null;
       case "plugin_remove":
@@ -362,3 +370,13 @@ if (params.has("capture"))
     window.dispatchEvent(new PointerEvent("pointermove", at(0.53, 0.57)));
     window.dispatchEvent(new PointerEvent("pointerup", at(0.53, 0.57)));
   }, 2600);
+// ?keypage=<macro id>&do=<action label> opens that plugin key's page and picks the action
+// (for screenshots).
+const keyPageParam = params.get("keypage");
+if (keyPageParam) {
+  const name = macros.find((m) => m.id === keyPageParam)?.name;
+  setTimeout(() => document.querySelector<HTMLElement>(`[aria-label="Edit ${name}"]`)?.click(), 1500);
+  const doParam = params.get("do");
+  if (doParam)
+    setTimeout(() => [...document.querySelectorAll("label")].find((b) => b.textContent?.startsWith(doParam))?.click(), 2600);
+}

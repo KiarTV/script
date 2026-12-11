@@ -417,7 +417,7 @@ impl script::Host for MacroHost {
         plugin: &str,
         action: &str,
         to: Option<bool>,
-        value: Option<f64>,
+        value: Option<serde_json::Value>,
     ) -> Result<Option<bool>, String> {
         self.inner
             .backends

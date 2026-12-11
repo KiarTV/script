@@ -11,7 +11,7 @@ impl Plugin for Echo {
         &mut self,
         action: &str,
         to: Option<bool>,
-        _value: Option<f64>,
+        _value: Option<serde_json::Value>,
     ) -> Result<Option<bool>, String> {
         match action {
             "flip" => {

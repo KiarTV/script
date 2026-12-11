@@ -511,7 +511,12 @@ fn action_code(a: &Action) -> String {
                 return format!("error({})", lua_str(&format!("{plugin:?} isn't a plugin")));
             }
             let arg = match (value, to) {
-                (Some(v), _) => v.to_string(),
+                (Some(serde_json::Value::String(t)), _) => lua_str(t),
+                (Some(serde_json::Value::Number(n)), _) => n.to_string(),
+                // From a file or a share: anything else never becomes code.
+                (Some(v), _) => {
+                    return format!("error({})", lua_str(&format!("{v} isn't a number or text")));
+                }
                 (None, to) => to.map_or(String::new(), |t| t.to_string()),
             };
             let missing = lua_str(&format!("the {plugin} plugin isn't installed or is off"));
@@ -647,12 +652,25 @@ pub(crate) mod tests {
             plugin: "discord".into(),
             plugin_action: "mic_volume".into(),
             to: None,
-            value: Some(-12.5),
+            value: Some((-12.5).into()),
         });
         assert_eq!(
             volume,
             format!("assert(discord, {missing})[\"mic_volume\"](-12.5)")
         );
+        let join = |value: serde_json::Value| {
+            action_code(&Action::Plugin {
+                plugin: "discord".into(),
+                plugin_action: "join".into(),
+                to: None,
+                value: Some(value),
+            })
+        };
+        assert_eq!(
+            join("123\"]] os.exit()".into()),
+            format!("assert(discord, {missing})[\"join\"](\"123\\\"]] os.exit()\")")
+        );
+        assert!(join(serde_json::json!({ "a": 1 })).starts_with("error("));
         assert_eq!(
             call("os.exit()--", None),
             "error(\"\\\"os.exit()--\\\" isn't a plugin\")"

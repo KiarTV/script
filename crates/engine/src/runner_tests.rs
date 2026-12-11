@@ -906,7 +906,7 @@ impl crate::PluginBackend for FakePlugin {
         plugin: &str,
         action: &str,
         to: Option<bool>,
-        _: Option<f64>,
+        _: Option<serde_json::Value>,
     ) -> std::result::Result<Option<bool>, String> {
         if (plugin, action) != ("discord", "mute") {
             return Err("Discord isn't running".into());

@@ -1,6 +1,6 @@
 //! The Discord plugin (ADR 0035): your voice in Discord (mute, push to talk, deafen,
-//! volumes, mic processing, leave the call) through Discord's own local connection, as G HUB
-//! does. "Connect" asks Discord once ("Allow Macro tool?"); the login token stays in this
+//! volumes, mic processing, join or leave a call, share the game) through Discord's own local
+//! connection, as G HUB does. "Connect" asks Discord once ("Allow Macro tool?"); the login token stays in this
 //! plugin's folder (gone with Remove).
 //!
 //! The connection stays open while the plugin runs: Discord puts voice settings an app
@@ -8,7 +8,7 @@
 mod rpc;
 
 use base64::Engine as _;
-use plugin_sdk::{Plugin, SettingResult, serve};
+use plugin_sdk::{Choice, Plugin, SettingResult, serve};
 use rpc::{Pipe, Rpc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -24,13 +24,24 @@ use std::{
 const CLIENT_ID: &str = "1579641549044584451";
 /// Must be listed under OAuth2 → Redirects in the Developer Portal.
 const REDIRECT: &str = "http://127.0.0.1";
-const SCOPES: [&str; 3] = ["rpc", "rpc.voice.read", "rpc.voice.write"];
+const SCOPES: [&str; 5] = [
+    "rpc",
+    "rpc.voice.read",
+    "rpc.voice.write",
+    "rpc.screenshare.read",
+    "rpc.screenshare.write",
+];
+/// What logins from before 1.2.0 allowed: a silent re-login can't ask for more.
+const OLD_SCOPES: [&str; 3] = ["rpc", "rpc.voice.read", "rpc.voice.write"];
 
 #[derive(Serialize, Deserialize)]
 struct Token {
     access_token: String,
     /// Unix seconds.
     expires_at: u64,
+    /// What the person allowed (none saved before 1.2.0: `OLD_SCOPES`).
+    #[serde(default)]
+    scopes: Vec<String>,
 }
 
 fn now() -> u64 {
@@ -64,12 +75,23 @@ fn challenge(verifier: &str) -> String {
     base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()))
 }
 
+/// Whether the login allows everything this version does (Connect asks again if not).
+fn allows_all(me: &Value) -> bool {
+    SCOPES.iter().all(|s| allows(me, s))
+}
+
+fn allows(me: &Value, scope: &str) -> bool {
+    me["scopes"]
+        .as_array()
+        .is_some_and(|a| a.iter().any(|x| x == scope))
+}
+
 /// Asks Discord for a login code (`prompt: none` = silently, if allowed before) and trades it
 /// for a token: the one call to discord.com.
-fn authorize<S: Pipe>(rpc: &mut Rpc<S>, silent: bool) -> Result<Token, String> {
+fn authorize<S: Pipe>(rpc: &mut Rpc<S>, scopes: &[String], silent: bool) -> Result<Token, String> {
     let (verifier, code_challenge) = pkce();
     let mut args = json!({
-        "client_id": CLIENT_ID, "scopes": SCOPES,
+        "client_id": CLIENT_ID, "scopes": scopes,
         "code_challenge": code_challenge, "code_challenge_method": "S256",
     });
     if silent {
@@ -83,6 +105,8 @@ fn authorize<S: Pipe>(rpc: &mut Rpc<S>, silent: bool) -> Result<Token, String> {
     struct Answer {
         access_token: String,
         expires_in: u64,
+        #[serde(default)]
+        scope: String,
     }
     let form = [
         ("client_id", CLIENT_ID),
@@ -103,6 +127,7 @@ fn authorize<S: Pipe>(rpc: &mut Rpc<S>, silent: bool) -> Result<Token, String> {
     let token = Token {
         access_token: a.access_token,
         expires_at: now() + a.expires_in,
+        scopes: a.scope.split_whitespace().map(String::from).collect(),
     };
     let json = serde_json::to_vec(&token).map_err(|e| e.to_string())?;
     std::fs::write(token_path(), json).map_err(|e| format!("the login couldn't be saved: {e}"))?;
@@ -110,18 +135,26 @@ fn authorize<S: Pipe>(rpc: &mut Rpc<S>, silent: bool) -> Result<Token, String> {
 }
 
 /// Logs the open connection in. `ask`: may show Discord's "Allow?" window (Connect only;
-/// a key press in a game never does). Answers who's logged in.
+/// a key press in a game never does), also to allow what a newer version needs. Answers
+/// who's logged in.
 fn login<S: Pipe>(rpc: &mut Rpc<S>, ask: bool) -> Result<Value, String> {
     let saved = load_token();
     if let Some(t) = saved.as_ref().filter(|t| t.expires_at > now() + 60)
         && let Ok(me) = rpc.command("AUTHENTICATE", json!({ "access_token": t.access_token }))
+        && (!ask || allows_all(&me))
     {
         return Ok(me);
     }
     if saved.is_none() && !ask {
         return Err("press Connect on the Discord plugin first (Settings → Plugins)".into());
     }
-    let t = authorize(rpc, !ask).map_err(|e| {
+    // Silently, Discord only renews what was allowed before.
+    let scopes: Vec<String> = match saved {
+        Some(t) if !ask && !t.scopes.is_empty() => t.scopes,
+        _ if !ask => OLD_SCOPES.map(String::from).to_vec(),
+        _ => SCOPES.map(String::from).to_vec(),
+    };
+    let t = authorize(rpc, &scopes, !ask).map_err(|e| {
         if ask {
             e
         } else {
@@ -147,10 +180,12 @@ fn volume<S: Pipe>(
     rpc: &mut Rpc<S>,
     side: &str,
     max: f64,
-    value: Option<f64>,
+    value: Option<&Value>,
     by: bool,
 ) -> Result<Option<bool>, String> {
-    let value = value.ok_or("give it a number, like 80")?;
+    let value = value
+        .and_then(Value::as_f64)
+        .ok_or("give it a number, like 80")?;
     let from = if by {
         rpc.voice()?[side]["volume"].as_f64().unwrap_or(0.0)
     } else {
@@ -161,12 +196,67 @@ fn volume<S: Pipe>(
     Ok(None)
 }
 
+/// Starts (`to` true), stops or flips Go Live of the process `pid`. Discord only has a flip,
+/// so it's sent only when the state has to change. Answers the new state.
+fn share<S: Pipe>(rpc: &mut Rpc<S>, to: Option<bool>, pid: Option<u32>) -> Result<bool, String> {
+    let now = rpc.sharing()?;
+    let want = to.unwrap_or(!now);
+    if want != now {
+        let args = match (want, pid) {
+            (true, None) => return Err("there's no window in front to share".into()),
+            (true, Some(pid)) => json!({ "pid": pid }),
+            (false, _) => json!({}),
+        };
+        rpc.command("TOGGLE_SCREENSHARE", args)?;
+    }
+    Ok(want)
+}
+
+/// The process of the window in front: the game, when a key is pressed in it.
+fn front_pid() -> Option<u32> {
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+    let mut pid = 0u32;
+    // SAFETY: plain Win32 calls; only `pid` is written.
+    unsafe { GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid)) };
+    (pid != 0).then_some(pid)
+}
+
+/// Every voice and stage channel of every server, for "Join a channel".
+fn channels<S: Pipe>(rpc: &mut Rpc<S>) -> Result<Vec<Choice>, String> {
+    let guilds = rpc.command("GET_GUILDS", json!({}))?;
+    let mut out = Vec::new();
+    for g in guilds["guilds"].as_array().into_iter().flatten() {
+        let data = rpc.command("GET_CHANNELS", json!({ "guild_id": g["id"] }))?;
+        let group = g["name"].as_str().unwrap_or_default();
+        // 2 = voice, 13 = stage.
+        let voice = data["channels"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|c| c["type"] == 2 || c["type"] == 13);
+        out.extend(voice.filter_map(|c| {
+            Some(Choice {
+                value: c["id"].as_str()?.to_owned(),
+                label: c["name"].as_str().unwrap_or_default().to_owned(),
+                group: group.to_owned(),
+            })
+        }));
+    }
+    if out.is_empty() {
+        return Err("Discord shows no voice channels".into());
+    }
+    Ok(out)
+}
+
+/// Joining can take Discord a moment: longer than a quick change, within the app's 5 s.
+const JOIN_WAIT: std::time::Duration = std::time::Duration::from_secs(4);
+
 /// One action of plugin.json on an open connection.
 fn act<S: Pipe>(
     rpc: &mut Rpc<S>,
     action: &str,
     to: Option<bool>,
-    value: Option<f64>,
+    value: Option<&Value>,
 ) -> Result<Option<bool>, String> {
     match action {
         "mute" => switch(rpc, "mute", to).map(Some),
@@ -193,6 +283,16 @@ fn act<S: Pipe>(
         "leave" => rpc
             .command("SELECT_VOICE_CHANNEL", json!({ "channel_id": null }))
             .map(|_| None),
+        "join" => {
+            let id = value
+                .and_then(Value::as_str)
+                .ok_or("pick a voice channel first")?;
+            // force: also from another call.
+            let args = json!({ "channel_id": id, "force": true });
+            rpc.command_for("SELECT_VOICE_CHANNEL", args, JOIN_WAIT)
+                .map(|_| None)
+        }
+        "share_game" => share(rpc, to, front_pid()).map(Some),
         other => Err(format!("no action {other:?}")),
     }
 }
@@ -223,11 +323,17 @@ fn ready(slot: &mut Option<Link>, ask: bool) -> Result<&mut Link, String> {
             me: None,
         }),
     };
-    if link.me.is_none() {
+    // Connect also asks again when this version needs more than was allowed.
+    if link.me.as_ref().is_none_or(|me| ask && !allows_all(me)) {
         let me = login(&mut link.rpc, ask)?;
         // Mutes in Discord itself reach us, so a press never has to ask first.
         if let Err(e) = link.rpc.subscribe("VOICE_SETTINGS_UPDATE") {
             eprintln!("discord: no voice updates: {e}");
+        }
+        if allows(&me, "rpc.screenshare.read")
+            && let Err(e) = link.rpc.subscribe("SCREENSHARE_STATE_UPDATE")
+        {
+            eprintln!("discord: no screen share updates: {e}");
         }
         link.me = Some(me);
     }
@@ -263,9 +369,24 @@ impl Plugin for Discord {
         &mut self,
         action: &str,
         to: Option<bool>,
-        value: Option<f64>,
+        value: Option<Value>,
     ) -> Result<Option<bool>, String> {
-        self.with(false, |l| act(&mut l.rpc, action, to, value))
+        self.with(false, |l| {
+            let me = l.me.as_ref().unwrap_or(&Value::Null);
+            if action == "share_game" && !allows(me, "rpc.screenshare.write") {
+                return Err(
+                    "press Connect on the Discord plugin again to allow screen sharing".into(),
+                );
+            }
+            act(&mut l.rpc, action, to, value.as_ref())
+        })
+    }
+
+    fn choices(&mut self, action: &str) -> Result<Vec<Choice>, String> {
+        if action != "join" {
+            return Err(format!("no list for {action:?}"));
+        }
+        self.with(false, |l| channels(&mut l.rpc))
     }
 
     fn setting(&mut self, id: &str) -> Result<SettingResult, String> {
@@ -351,8 +472,14 @@ mod tests {
         });
         let mut rpc = Rpc::open(fake, "1").unwrap();
         assert_eq!(act(&mut rpc, "talk", Some(true), None), Ok(Some(true)));
-        assert_eq!(act(&mut rpc, "mic_volume_by", None, Some(10.0)), Ok(None));
-        assert_eq!(act(&mut rpc, "sound_volume", None, Some(250.0)), Ok(None));
+        assert_eq!(
+            act(&mut rpc, "mic_volume_by", None, Some(&json!(10.0))),
+            Ok(None)
+        );
+        assert_eq!(
+            act(&mut rpc, "sound_volume", None, Some(&json!(250.0))),
+            Ok(None)
+        );
         assert!(act(&mut rpc, "mic_volume", None, None).is_err());
         assert_eq!(act(&mut rpc, "leave", None, None), Ok(None));
         assert!(act(&mut rpc, "nope", None, None).is_err());
@@ -374,6 +501,84 @@ mod tests {
             sent.iter()
                 .any(|m| m["cmd"] == "SELECT_VOICE_CHANNEL" && m["args"]["channel_id"].is_null())
         );
+    }
+
+    #[test]
+    fn join_moves_you_to_the_picked_channel_and_lists_only_voice_channels() {
+        let fake = FakeDiscord::new(|msg| match msg["cmd"].as_str() {
+            None => json!({ "evt": "READY" }),
+            Some("SELECT_VOICE_CHANNEL") => json!({ "data": { "id": msg["args"]["channel_id"] } }),
+            Some("GET_GUILDS") => json!({ "data": { "guilds": [
+                { "id": "1", "name": "Friends" }, { "id": "2", "name": "Work" }
+            ] } }),
+            Some("GET_CHANNELS") if msg["args"]["guild_id"] == "1" => {
+                json!({ "data": { "channels": [
+                { "id": "1100000000000000001", "name": "general", "type": 0 },
+                { "id": "1100000000000000002", "name": "Gaming", "type": 2 },
+                { "id": "1100000000000000003", "name": "Stage", "type": 13 }
+            ] } })
+            }
+            Some("GET_CHANNELS") => json!({ "data": { "channels": [] } }),
+            _ => json!({ "evt": "ERROR", "data": { "message": "?" } }),
+        });
+        let mut rpc = Rpc::open(fake, "1").unwrap();
+        let id = json!("1100000000000000002");
+        assert_eq!(act(&mut rpc, "join", None, Some(&id)), Ok(None));
+        assert!(act(&mut rpc, "join", None, None).is_err());
+        assert!(act(&mut rpc, "join", None, Some(&json!(5))).is_err());
+        let list = channels(&mut rpc).unwrap();
+        let names: Vec<(&str, &str)> = list
+            .iter()
+            .map(|c| (c.group.as_str(), c.label.as_str()))
+            .collect();
+        assert_eq!(names, [("Friends", "Gaming"), ("Friends", "Stage")]);
+        assert_eq!(list[0].value, "1100000000000000002");
+        let join = rpc
+            .into_inner()
+            .inbox
+            .into_iter()
+            .find(|m| m["cmd"] == "SELECT_VOICE_CHANNEL")
+            .unwrap();
+        assert_eq!(
+            join["args"],
+            json!({ "channel_id": "1100000000000000002", "force": true })
+        );
+    }
+
+    #[test]
+    fn share_flips_go_live_only_when_it_has_to_and_follows_discord() {
+        let fake = FakeDiscord::new(|msg| match msg["cmd"].as_str() {
+            None => json!({ "evt": "READY" }),
+            Some("TOGGLE_SCREENSHARE") => json!({ "data": null }),
+            _ => json!({ "evt": "ERROR", "data": { "message": "?" } }),
+        });
+        let mut rpc = Rpc::open(fake, "1").unwrap();
+        let update =
+            |active| json!({ "evt": "SCREENSHARE_STATE_UPDATE", "data": { "active": active } });
+        assert_eq!(share(&mut rpc, None, Some(42)), Ok(true)); // off → on
+        rpc.stream_mut().push(update(true));
+        assert_eq!(share(&mut rpc, Some(true), Some(42)), Ok(true)); // already on
+        assert_eq!(share(&mut rpc, None, Some(42)), Ok(false)); // on → off
+        rpc.stream_mut().push(update(false));
+        assert_eq!(share(&mut rpc, Some(false), Some(42)), Ok(false)); // already off
+        assert!(share(&mut rpc, Some(true), None).is_err()); // nothing in front
+        let toggles: Vec<Value> = rpc
+            .into_inner()
+            .inbox
+            .into_iter()
+            .filter(|m| m["cmd"] == "TOGGLE_SCREENSHARE")
+            .map(|m| m["args"].clone())
+            .collect();
+        assert_eq!(toggles, [json!({ "pid": 42 }), json!({})]);
+    }
+
+    #[test]
+    fn connect_asks_again_only_when_screen_sharing_isnt_allowed_yet() {
+        let old = json!({ "scopes": OLD_SCOPES });
+        let new = json!({ "scopes": SCOPES });
+        assert!(!allows_all(&old) && !allows(&old, "rpc.screenshare.write"));
+        assert!(allows_all(&new) && allows(&new, "rpc.screenshare.write"));
+        assert!(!allows(&Value::Null, "rpc"));
     }
 
     #[test]

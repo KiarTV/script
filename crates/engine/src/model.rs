@@ -41,9 +41,9 @@ fn is_zero(n: &u64) -> bool {
 pub struct PluginKey {
     pub plugin: String,
     pub action: String,
-    /// For actions that take a number (mic volume 80).
+    /// For actions that take a number (mic volume 80) or text (a channel id).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub value: Option<f64>,
+    pub value: Option<serde_json::Value>,
 }
 
 /// A macro as read from a file or a share, including what older versions wrote.
@@ -442,9 +442,9 @@ pub enum Action {
         plugin_action: String,
         #[serde(default)]
         to: Option<bool>,
-        /// For actions that take a number; passed instead of `to`.
+        /// For actions that take a number or text; passed instead of `to`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        value: Option<f64>,
+        value: Option<serde_json::Value>,
     },
 }
 

@@ -1,8 +1,8 @@
 {
   "id": "discord",
   "name": "Discord",
-  "version": "1.1.0",
-  "description": "Your voice in Discord on a key or in a macro: mute, push to talk, deafen, volumes, noise suppression and more. Press Connect once and allow it in Discord.",
+  "version": "1.2.0",
+  "description": "Discord on a key or in a macro: mute, push to talk, deafen, volumes, noise suppression, join a voice channel, share the game and more. Press Connect once and allow it in Discord.",
   "lighting": false,
   "bank": false,
   "actions": [
@@ -17,7 +17,9 @@
     { "id": "echo_cancellation", "label": "Echo cancellation", "switch": true, "group": "Mic clean-up", "hint": "Stops your speakers coming back through the mic." },
     { "id": "auto_gain", "label": "Automatic gain", "switch": true, "group": "Mic clean-up", "hint": "Evens out loud and quiet speech." },
     { "id": "ptt_mode", "label": "Push-to-talk mode", "switch": true, "group": "Mic clean-up", "hint": "Switches Discord between push to talk and voice activity." },
-    { "id": "leave", "label": "Leave the call", "group": "Call", "hint": "Hangs up the voice channel you're in." }
+    { "id": "join", "label": "Join a channel", "group": "Call", "hint": "Moves you there, even from another call.", "choose": "Voice channel" },
+    { "id": "leave", "label": "Leave the call", "group": "Call", "hint": "Hangs up the voice channel you're in." },
+    { "id": "share_game", "label": "Share the game", "switch": true, "group": "Call", "hint": "Go Live with the window in front. Press again to stop." }
   ],
   "settings": [{ "id": "connect", "label": "Connect" }]
 }

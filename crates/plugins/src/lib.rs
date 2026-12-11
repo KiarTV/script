@@ -5,7 +5,7 @@
 mod job;
 mod verify;
 
-pub use plugin_sdk::{Action, Call, Manifest, Setting, SettingResult};
+pub use plugin_sdk::{Action, Call, Choice, Manifest, Setting, SettingResult};
 pub use verify::{KIAR_KEY, sha256_hex, valid_id, verify};
 
 use plugin_sdk::{Out, Request};
@@ -238,6 +238,16 @@ impl Plugins {
             },
             SETTING_TIMEOUT,
         )?;
+        serde_json::from_value(v)
+            .map_err(|e| Error::Plugin(format!("{id} answered something odd: {e}")))
+    }
+
+    /// The list an action with `choose` offers (a plugin may have to ask another app).
+    pub fn choices(&self, id: &str, action: &str) -> Result<Vec<Choice>, Error> {
+        let call = Call::Choices {
+            choices: action.into(),
+        };
+        let v = self.call(id, call, SETTING_TIMEOUT)?;
         serde_json::from_value(v)
             .map_err(|e| Error::Plugin(format!("{id} answered something odd: {e}")))
     }
@@ -546,7 +556,7 @@ impl engine::PluginBackend for Plugins {
         plugin: &str,
         action: &str,
         to: Option<bool>,
-        value: Option<f64>,
+        value: Option<serde_json::Value>,
     ) -> Result<Option<bool>, String> {
         let call = Call::Action {
             action: action.into(),

@@ -108,14 +108,14 @@ pub trait Host: Send + Sync {
     fn plugin_actions(&self) -> Vec<(String, String)> {
         Vec::new()
     }
-    /// `to` none flips a switch; `value` for actions that take a number. The new state for
+    /// `to` none flips a switch; `value` for actions that take a number or text. The new state for
     /// switch actions, else `None`.
     fn plugin_action(
         &self,
         plugin: &str,
         _action: &str,
         _to: Option<bool>,
-        _value: Option<f64>,
+        _value: Option<serde_json::Value>,
     ) -> Result<Option<bool>, String> {
         Err(format!("the {plugin} plugin isn't installed"))
     }
@@ -717,10 +717,12 @@ fn plugin_api(lua: &Lua, g: &Table, host: Arc<dyn Host>) -> mlua::Result<()> {
                 let (to, value) = match arg {
                     Value::Nil => (None, None),
                     Value::Boolean(b) => (Some(b), None),
-                    Value::Integer(i) => (None, Some(i as f64)),
-                    Value::Number(n) => (None, Some(n)),
+                    Value::Integer(i) => (None, Some(i.into())),
+                    Value::Number(n) => (None, Some(n.into())),
+                    // A pick from the action's list, e.g. a voice channel's id.
+                    Value::String(t) => (None, Some(t.to_str()?.to_string().into())),
                     _ => {
-                        let e = format!("{plugin}.{action} takes true, false or a number");
+                        let e = format!("{plugin}.{action} takes true, false, a number or text");
                         return Err(mlua::Error::runtime(e));
                     }
                 };

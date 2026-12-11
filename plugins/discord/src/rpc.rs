@@ -57,6 +57,10 @@ pub struct Rpc<S> {
     /// Changes sent that Discord hasn't answered yet, and when the last one went.
     pending: usize,
     sent: Instant,
+    /// Go Live is on, as `SCREENSHARE_STATE_UPDATE` last said.
+    // shortcut: starts as off; a share started before the plugin is known only from Discord's
+    // next update. Ask Discord at start if it ever offers a way.
+    sharing: bool,
 }
 
 impl<S: Pipe> Rpc<S> {
@@ -67,6 +71,7 @@ impl<S: Pipe> Rpc<S> {
             voice: Value::Null,
             pending: 0,
             sent: Instant::now(),
+            sharing: false,
         };
         rpc.write(HANDSHAKE, &json!({ "v": 1, "client_id": client_id }))?;
         let ready = rpc.read(Instant::now() + HELLO)?;
@@ -110,6 +115,12 @@ impl<S: Pipe> Rpc<S> {
             self.command("GET_VOICE_SETTINGS", json!({}))?;
         }
         Ok(self.voice.clone())
+    }
+
+    /// Whether Go Live is on now, after reading anything Discord sent since.
+    pub fn sharing(&mut self) -> Result<bool, String> {
+        self.drain()?;
+        Ok(self.sharing)
     }
 
     /// Sends a change to the voice settings and returns at once (see the top of this file).
@@ -170,6 +181,10 @@ impl<S: Pipe> Rpc<S> {
 
     /// Keeps voice settings from an update or a reply that carries them.
     fn note(&mut self, frame: &Value) {
+        if frame["evt"] == "SCREENSHARE_STATE_UPDATE" {
+            self.sharing = frame["data"]["active"].as_bool().unwrap_or(false);
+            return;
+        }
         let error = frame["evt"] == "ERROR";
         let get = frame["cmd"] == "GET_VOICE_SETTINGS" && !error;
         if frame["cmd"] == "SET_VOICE_SETTINGS" && frame["nonce"].is_string() {

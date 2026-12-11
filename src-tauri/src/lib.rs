@@ -125,6 +125,7 @@ pub fn run() -> tauri::Result<()> {
             commands::plugin_remove,
             commands::plugin_setting,
             commands::plugin_action,
+            commands::plugin_choices,
             commands::autostart_get,
             commands::autostart_set,
             commands::open_log_folder,

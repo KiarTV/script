@@ -12,11 +12,15 @@ export type PluginAction = {
   switch: boolean;
   /** It takes a number, e.g. 0–100 %. */
   value?: { min: number; max: number; unit: string } | null;
+  /** It takes one of a list the plugin gives (`pluginApi.choices`): the list's heading. */
+  choose?: string | null;
   /** The heading it's listed under on the key page ("Your voice"). */
   group?: string;
   hint?: string;
 };
 export type PluginSetting = { id: string; label: string };
+/** One entry of an action's list: `value` goes to the action, under the heading `group`. */
+export type Choice = { value: string; label: string; group: string };
 export type Manifest = {
   id: string;
   name: string;
@@ -51,8 +55,10 @@ export const pluginApi = {
   setOn: (id: string, on: boolean) => invoke<null>("plugin_set_on", { id, on }),
   remove: (id: string) => invoke<null>("plugin_remove", { id }),
   /** Runs an action now: the new state of a switch. */
-  action: (id: string, action: string, to: boolean | null, value: number | null) =>
+  action: (id: string, action: string, to: boolean | null, value: number | string | null) =>
     invoke<boolean | null>("plugin_action", { id, action, to, value }),
+  /** The list an action with `choose` offers (Discord: your voice channels). */
+  choices: (id: string, action: string) => invoke<Choice[]>("plugin_choices", { id, action }),
   /** [message, macros added] */
   setting: (id: string, setting: string) => invoke<[string, number]>("plugin_setting", { id, setting }),
   /** Installs a store plugin: checked against Kiar's key in the app before it runs. */

@@ -83,5 +83,5 @@ real Discord connection, not a pressed shortcut. Plugins came first
 - While the plugin runs it holds Discord's voice-settings lock: another app (a Stream Deck
   plugin) can't change them at the same time. When Macro tool closes, Discord puts back what
   the plugin changed.
-- Not done: joining a channel (needs a channel picker), switching mic or headset device,
-  one person's volume.
+- Not done: switching mic or headset device, one person's volume. Joining a channel and
+  sharing the game came in 1.2.0 (ADR 0042).

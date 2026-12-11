@@ -39,6 +39,10 @@ pub struct Action {
     /// It takes a number (`discord.mic_volume(80)`): the range the app's field allows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub value: Option<Amount>,
+    /// It takes one of a list the plugin gives (`choices`), e.g. a voice channel: the heading
+    /// of that list ("Voice channel"). The pick is passed as text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub choose: Option<String>,
     /// The heading it's listed under on the plugin's key page ("Your voice").
     #[serde(default)]
     pub group: String,
@@ -54,6 +58,16 @@ pub struct Amount {
     pub max: f64,
     #[serde(default)]
     pub unit: String,
+}
+
+/// One entry of an action's list: `value` is passed to the action, `label` shown, under
+/// the heading `group` (a server's name).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Choice {
+    pub value: String,
+    pub label: String,
+    #[serde(default)]
+    pub group: String,
 }
 
 /// A button on the plugin's card in Settings → Plugins.
@@ -84,10 +98,12 @@ pub enum Call {
     Action {
         action: String,
         to: Option<bool>,
-        /// For actions that take a number.
+        /// For actions that take a number or text (`choose`).
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        value: Option<f64>,
+        value: Option<Value>,
     },
+    /// The list an action with `choose` offers.
+    Choices { choices: String },
     /// A settings button (named `setting`: `id` is the request's).
     Setting { setting: String },
     /// Macro tool is closing: clean up and exit.
@@ -133,9 +149,13 @@ pub trait Plugin {
         &mut self,
         action: &str,
         _to: Option<bool>,
-        _value: Option<f64>,
+        _value: Option<Value>,
     ) -> Result<Option<bool>, String> {
         Err(format!("no action {action:?}"))
+    }
+    /// The list for an action with `choose`.
+    fn choices(&mut self, action: &str) -> Result<Vec<Choice>, String> {
+        Err(format!("no list for {action:?}"))
     }
     fn setting(&mut self, id: &str) -> Result<SettingResult, String> {
         Err(format!("no setting {id:?}"))
@@ -193,6 +213,7 @@ fn handle(p: &mut impl Plugin, call: Call) -> Result<Value, String> {
             json(serde_json::to_value(p.action(&action, to, value)?))
         }
         Call::Setting { setting } => json(serde_json::to_value(p.setting(&setting)?)),
+        Call::Choices { choices } => json(serde_json::to_value(p.choices(&choices)?)),
         Call::Stop => Ok(Value::Null),
     }
 }
@@ -217,7 +238,22 @@ mod tests {
             r#"{"id":4,"call":"action","action":"mic_volume","to":null,"value":80}"#,
         )
         .unwrap();
-        assert!(matches!(r.call, Call::Action { value: Some(v), .. } if v == 80.0));
+        assert!(matches!(r.call, Call::Action { value: Some(v), .. } if v == 80));
+        let r: Request = serde_json::from_str(
+            r#"{"id":5,"call":"action","action":"join","to":null,"value":"1234567890123456789"}"#,
+        )
+        .unwrap();
+        assert!(
+            matches!(r.call, Call::Action { value: Some(v), .. } if v == "1234567890123456789")
+        );
+        let r: Request =
+            serde_json::from_str(r#"{"id":6,"call":"choices","choices":"join"}"#).unwrap();
+        assert_eq!(
+            r.call,
+            Call::Choices {
+                choices: "join".into()
+            }
+        );
         let reply: Out = serde_json::from_str(r#"{"id":3,"ok":true}"#).unwrap();
         assert!(matches!(
             reply,
