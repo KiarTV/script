@@ -15,3 +15,10 @@ ui/src/features/macros/local/
 docs/.obsidian/workspace*.json
 docs/.obsidian/cache
 docs/.trash/
+
+# Personal and tool files: stay on Kiar's PC, never public
+.claude/
+.impeccable/
+docs/memory/
+docs/sessions/
+docs/.obsidian/

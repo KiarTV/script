@@ -24,7 +24,8 @@ decisions: **PLAN.md** (read it first, every session).
 - Keep it current without being asked (skill: `vault`): after every milestone run
   `node scripts/vault.mjs log "..."` and update `docs/memory/now.md`. New traps go in
   `docs/memory/gotchas.md`. New ADRs: `node scripts/vault.mjs adr "Title"`.
-- Vault changes go in the same commit as the work.
+- `.claude/`, `.impeccable/`, `docs/memory/`, `docs/sessions/` and `docs/.obsidian/` are
+  gitignored (the repo is public): they live on this PC only. ADRs are committed with the work.
 
 ## Commands (PowerShell, from the repo root)
 - `pnpm install`: install UI deps
