@@ -43,3 +43,14 @@ took more than one try to understand.
   "Failed to convert item to GraphicsCaptureItem"), and fullscreen games minimize (no
   picture). The engine's `grab` (host.rs) now waits until the window can be seen, says so
   once in the log, and stops cleanly via `script::STOPPED`. Never fail a macro on one bad capture.
+- Timing skill checks (ADR 0039): every `pixel()`/`find_color()` call copies the whole
+  frame (~ms each), and from "script sees a frame" to "game counts the click" is ~60 ms
+  (measured on a 60 fps Medal clip, Pyramids game). Follow the marker with one
+  `find_color` per frame, average its speed, and click ahead; `wait()` is too coarse for
+  sub-frame timing, spin on `now()` for the last few ms.
+- Timing click (ADR 0040): a marker colour close to the zone's (Pyramids needle line
+  #fff5db vs zone #fff7c7, 20 apart) plus a high tolerance made each match the other, so it
+  never clicked. timing_click now caps the tolerance below half the gap; pick the knob.
+- GitHub turns spaces in release asset names into dots: the Tauri installer ("Macro tool_…")
+  must be renamed before upload or `latest.json`'s URL 404s (`scripts/release.mjs` does it).
+  [[0041-app-updates-come-from-github-releases-installers-unsigned]]

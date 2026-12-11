@@ -541,3 +541,58 @@ pub fn open_log_folder(app: tauri::AppHandle) -> CmdResult<()> {
         .map(|_| ())
         .map_err(msg)
 }
+
+/// The update `update_check` found, kept for `update_install`.
+#[derive(Default)]
+pub struct PendingUpdate(std::sync::Mutex<Option<tauri_plugin_updater::Update>>);
+
+/// The newer version on GitHub Releases, if there is one (ADR 0041).
+#[tauri::command]
+pub async fn update_check(
+    app: tauri::AppHandle,
+    pending: State<'_, PendingUpdate>,
+) -> CmdResult<Option<String>> {
+    use tauri::Manager;
+    use tauri_plugin_updater::UpdaterExt;
+    let update = app
+        .updater_builder()
+        // Windows quits the app to run the installer: let plugins give the keyboard back first.
+        .on_before_exit(move || {
+            if let Some(state) = app.try_state::<AppState>() {
+                state.plugins.stop_all();
+            }
+        })
+        .build()
+        .map_err(msg)?
+        .check()
+        .await
+        .map_err(|e| {
+            tracing::warn!("update check failed: {e}");
+            msg(e)
+        })?;
+    let version = update.as_ref().map(|u| u.version.clone());
+    *pending
+        .0
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = update;
+    Ok(version)
+}
+
+/// Downloads and checks the signed installer, then runs it: the app closes and comes back
+/// updated.
+#[tauri::command]
+pub async fn update_install(pending: State<'_, PendingUpdate>) -> CmdResult<()> {
+    let update = pending
+        .0
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take()
+        .ok_or("No update to install")?;
+    update
+        .download_and_install(|_, _| {}, || {})
+        .await
+        .map_err(|e| {
+            tracing::warn!("update install failed: {e}");
+            msg(e)
+        })
+}

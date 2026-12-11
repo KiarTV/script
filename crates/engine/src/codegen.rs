@@ -395,8 +395,38 @@ fn step_code(step: &Step, to: Targets, out: &mut String) {
                 "{r} += 1\nif {r} < {times} then\n  at = {to}\n  continue\nend\n{r} = 0"
             );
         }
+        Step::TimingClick {
+            marker,
+            marker_area,
+            zone,
+            zone_area,
+            tolerance,
+            button,
+        } => {
+            let (Some(m), Some(z)) = (rgb_expr(marker), rgb_expr(zone)) else {
+                out.push_str("-- (timing click: pick the marker and zone colours)\n");
+                return;
+            };
+            let b = match button {
+                MouseButton::Left => "",
+                MouseButton::Right => ", button = \"right\"",
+            };
+            // The learned delay belongs to that bar: cards with other colours keep their own.
+            let _ = writeln!(
+                out,
+                "timing_click({{ marker = {m}, marker_area = {}, zone = {z}, zone_area = {}, tolerance = {tolerance}{b}, id = {} }})",
+                area_expr(marker_area),
+                area_expr(zone_area),
+                lua_str(&format!("{marker}{zone}").to_lowercase())
+            );
+        }
         Step::Unsupported => out.push_str("-- (this step needs a newer version)\n"),
     }
+}
+
+fn rgb_expr(hex: &str) -> Option<String> {
+    let (r, g, b) = crate::light::parse_color(hex)?;
+    Some(format!("{{ r = {r}, g = {g}, b = {b} }}"))
 }
 
 /// What happens when `cond` holds: a find/read step's "if it's (not) there".
@@ -555,6 +585,29 @@ pub(crate) mod tests {
         // Saved files without it stay as they were.
         let json = serde_json::to_string(&Macro::new("Plain")).unwrap();
         assert!(!json.contains("wait_random_ms"));
+    }
+
+    #[test]
+    fn timing_click_is_one_call_keyed_by_its_colours() {
+        let mut m = Macro::new("Skill check");
+        m.steps = vec![
+            serde_json::from_str(
+                r##"{ "kind": "timing_click", "marker": "#d5af53",
+                     "marker_area": { "x": 0.356, "y": 0.826, "w": 0.288, "h": 0.002 },
+                     "zone": "#FFF7C7", "zone_area": { "x": 0.356, "y": 0.852, "w": 0.288, "h": 0.002 } }"##,
+            )
+            .unwrap(),
+            Step::Wait { ms: 40 },
+        ];
+        m.derive_permissions();
+        assert_eq!(m.permissions, ["input", "screen"]);
+        assert!(generate(&m).contains(
+            "timing_click({ marker = { r = 213, g = 175, b = 83 }, marker_area = area({ x = 0.356, y = 0.826, w = 0.288, h = 0.002 }), zone = { r = 255, g = 247, b = 199 }, zone_area = area({ x = 0.356, y = 0.852, w = 0.288, h = 0.002 }), tolerance = 16, id = \"#d5af53#fff7c7\" })\n"
+        ), "{}", generate(&m));
+        if let Step::TimingClick { marker, .. } = &mut m.steps[0] {
+            marker.clear();
+        }
+        assert!(generate(&m).contains("-- (timing click: pick"));
     }
 
     #[test]

@@ -4,7 +4,7 @@ import { api } from "../api";
 import { placeName, pluginDo } from "../sentence";
 import { block, cellsOf, firstCell, gridName } from "../areaGrid";
 import { Seg } from "../parts";
-import type { Action, ActionName, Area, ClickAt, ClickStep, DoStep, HotkeyMode, Macro, Step, StepKind } from "../types";
+import type { Action, ActionName, Area, ClickAt, ClickStep, DoStep, HotkeyMode, Macro, Step, StepKind, TimingStep } from "../types";
 import { CaptureModal } from "./CaptureModal";
 import { PictureLibrary } from "./PictureLibrary";
 import { useBoardPrefs } from "../boardPrefs";
@@ -56,6 +56,13 @@ export const STEP_LOOK: Record<StepKind | "hotkey", { label: string; head: strin
   luau: { label: "CODE", head: ink, ink: white, line: ink },
   // Flow, not an action: plain like a wait, with an ink edge so it stands out from one.
   repeat: { label: "REPEAT", head: white, ink, line: ink },
+  // It clicks, so it acts like Click.
+  timing_click: {
+    label: "TIMING",
+    head: "var(--color-step-do)",
+    ink: white,
+    line: "var(--color-step-do)",
+  },
   unsupported: {
     label: "UNKNOWN",
     head: white,
@@ -125,6 +132,19 @@ export const NEW_STEPS: { kind: StepKind; label: string; make: () => Step }[] = 
     kind: "repeat",
     label: "Repeat",
     make: () => ({ kind: "repeat", go_to: 0, times: 2 }),
+  },
+  {
+    kind: "timing_click",
+    label: "Timing click (skill check)",
+    make: () => ({
+      kind: "timing_click",
+      marker: "",
+      marker_area: "whole_screen",
+      zone: "",
+      zone_area: "whole_screen",
+      tolerance: 16,
+      button: "left",
+    }),
   },
   { kind: "wait", label: "Wait", make: () => ({ kind: "wait", ms: 500 }) },
   {
@@ -349,6 +369,7 @@ export function StepSettings(props: StepProps) {
         </Field>
       )}
       {step.kind === "repeat" && <RepeatSettings {...props} step={step} />}
+      {step.kind === "timing_click" && <TimingSettings {...props} step={step} />}
       {step.kind === "unsupported" && <p className="m-0 text-sm text-muted">This step needs a newer version of Macro tool.</p>}
     </>
   );
@@ -727,6 +748,87 @@ function RepeatSettings(props: StepProps & { step: Extract<Step, { kind: "repeat
       </Field>
     </Grid>
   );
+}
+
+function TimingSettings(props: StepProps & { step: TimingStep }) {
+  const { step } = props;
+  const [capturing, setCapturing] = useState(false);
+  const set = (p: Partial<TimingStep>) => props.onChange({ ...step, ...p });
+  const cap = toleranceCap(step.marker, step.zone);
+  const colour = (label: string, value: string, onChange: (v: string) => void) => (
+    <Field label={label}>
+      <div className="flex items-center gap-2.5">
+        <span
+          aria-hidden="true"
+          className="size-8 flex-none rounded-[4px] border border-ink"
+          style={{ background: /^#[0-9a-f]{6}$/i.test(value) ? value : "transparent" }}
+        />
+        <TextInput label={label} value={value} placeholder="#rrggbb" onChange={onChange} />
+      </div>
+    </Field>
+  );
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-3.5">
+        <button
+          type="button"
+          onClick={() => setCapturing(true)}
+          className="min-h-11 cursor-pointer rounded-[6px] border-2 border-lens bg-surface px-3.5 font-ui text-sm font-semibold text-lens-ink"
+        >
+          {step.marker && step.zone ? "Set up again" : "Set up from screen"}
+        </button>
+        <span className="text-[13px] text-muted">With the bar on screen: box the bar, click the marker, then the middle of the zone.</span>
+      </div>
+      <Grid>
+        {colour("Marker colour", step.marker, (marker) => set({ marker }))}
+        {colour("Zone colour", step.zone, (zone) => set({ zone }))}
+        <Field label="Colour tolerance">
+          <TextInput
+            label="Colour tolerance"
+            value={String(step.tolerance)}
+            onChange={(v) => set({ tolerance: Math.min(255, num(v, 16)) })}
+          />
+          <Hint>How far each of red, green and blue may be off. Raise it if it misses the marker.</Hint>
+        </Field>
+        <Field label="Button">
+          <Seg<"left" | "right">
+            value={step.button}
+            options={[
+              { value: "left", label: "Left" },
+              { value: "right", label: "Right" },
+            ]}
+            onPick={(button) => set({ button })}
+          />
+          <Hint>It measures the marker's speed, clicks just ahead of it, and learns the game's delay as it goes.</Hint>
+        </Field>
+      </Grid>
+      {cap !== null && cap < step.tolerance && (
+        <p role="status" className="m-0 text-sm font-semibold text-ink">
+          The marker and zone colours are close, so it allows only {cap} either way to keep them apart. If it never clicks, set it
+          up again and click the marker's solid part, a colour unlike the zone (on a needle, its knob).
+        </p>
+      )}
+      {capturing && (
+        <CaptureModal
+          mode="timing"
+          macroId={props.draft.id}
+          hasWindow={props.draft.window !== null}
+          onTiming={(t) => set(t)}
+          onClose={() => setCapturing(false)}
+        />
+      )}
+    </>
+  );
+}
+
+/** The most tolerance that keeps the two colours from matching each other; mirrors
+ * timing_click.luau. null if a colour isn't `#rrggbb`. */
+export function toleranceCap(a: string, b: string): number | null {
+  const rgb = (h: string) => (/^#[0-9a-f]{6}$/i.test(h) ? [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)) : null);
+  const [x, y] = [rgb(a), rgb(b)];
+  if (!x || !y) return null;
+  const apart = Math.max(...x.map((v, i) => Math.abs(v - (y[i] ?? 0))));
+  return Math.max(0, Math.floor((apart - 1) / 2));
 }
 
 type Looking = { keep_looking: boolean; give_up_ms?: number };

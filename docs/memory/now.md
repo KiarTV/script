@@ -2,7 +2,7 @@
 type: memory
 description: Current state of the build — phase, in progress, next up. Update after every milestone.
 inject: always
-updated: 2026-12-09
+updated: 2026-12-11
 ---
 # Now
 
@@ -27,6 +27,9 @@ instead of appending history (history goes in `sessions/`).
   the app's own right-click menu everywhere, no browser menu [[0033-right-click-menus-in-the-apps-own-look-everywhere]].
 
 ## In progress
+- Timing click block (2026-12-10) for skill checks [[0040-a-timing-click-block-for-skill-checks]]:
+  built and tested with a simulated bar, not yet tried in the game. Kiar's own
+  "Pyramids skill check" macro is still the Code-card version.
 - QoL batch (2026-12-09), on phase-4, not yet tried in the real app: unsaved-edits guard +
   Ctrl+S, undo/redo on steps, waits vary at random [[0037-waits-can-vary-at-random-set-once-per-macro]], hotkey recorded by pressing
   it, single instance, toasts while hidden, tray left-click, Start with Windows, window
@@ -53,8 +56,10 @@ instead of appending history (history goes in `sessions/`).
   `crates/plugins/src/verify.rs`). Must be backed up; never in the repo.
 
 ## Next
-- Phase 5 rest: Tauri updater, NSIS installer, code signing (open decision, PLAN §10),
-  local crash logs.
+- Phase 5: auto-update built (2026-12-11) [[0041-app-updates-come-from-github-releases-installers-unsigned]]:
+  `pnpm release <version>` → GitHub Releases on KiarTV/script (must be public), unsigned
+  NSIS. Update key `%USERPROFILE%\.macro-tool\updater.key`: back it up. Not yet tried
+  end to end (install 0.1.x, release the next, click Update). Then: local crash logs.
 
 ## Open decisions (ask Kiar)
 - See PLAN.md §10: app name, code-signing budget, friends sharing with each other.

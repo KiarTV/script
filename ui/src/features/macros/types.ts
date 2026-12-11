@@ -80,7 +80,20 @@ export type Step =
   | { kind: "luau"; code: string }
   /** Back to card `go_to` (from 0) until the cards from there to here ran `times` times in all (ADR 0027). */
   | { kind: "repeat"; go_to: number; times: number }
+  | TimingStep
   | { kind: "unsupported" };
+
+/** Clicks when a moving marker will stop on the zone's centre: skill checks (ADR 0040).
+ * Colours are `#RRGGBB`; the areas are thin strips through the marker and the zone. */
+export type TimingStep = {
+  kind: "timing_click";
+  marker: string;
+  marker_area: Area;
+  zone: string;
+  zone_area: Area;
+  tolerance: number;
+  button: "left" | "right";
+};
 
 export type StepKind = Step["kind"];
 

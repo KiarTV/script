@@ -53,6 +53,8 @@ pub fn run() -> tauri::Result<()> {
             show_main(app)
         }))
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(commands::PendingUpdate::default())
         // Size and place only, never visibility (a --hidden start stays in the tray). The
         // plugin skips a saved position that is on no connected monitor.
         .plugin(
@@ -126,6 +128,8 @@ pub fn run() -> tauri::Result<()> {
             commands::autostart_get,
             commands::autostart_set,
             commands::open_log_folder,
+            commands::update_check,
+            commands::update_install,
         ])
         .run(tauri::generate_context!())
 }

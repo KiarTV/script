@@ -12,7 +12,10 @@ use std::{
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
-use vision::{Area, Captured, Target, Template, matcher::best_match};
+use vision::{
+    Area, Captured, Target, Template,
+    matcher::{best_match, find_color},
+};
 
 /// `run_macro` may call other macros this deep (stops endless self-calls).
 const MAX_DEPTH: u32 = 8;
@@ -226,6 +229,26 @@ impl script::Host for MacroHost {
             .get_pixel(px(x, c.image.width()), px(y, c.image.height()))
             .0;
         Ok((p[0], p[1], p[2]))
+    }
+
+    fn find_color(
+        &self,
+        rgb: [u8; 3],
+        tolerance: u8,
+        area: Area,
+    ) -> Result<Option<(f32, f32, f32)>, String> {
+        let c = self.grab()?;
+        let (w, h) = (c.image.width(), c.image.height());
+        // The pixel's centre, so pixel()/click() on the result land on that same pixel.
+        Ok(
+            find_color(&c.image, area.to_px(w, h), rgb, tolerance).map(|(x, y, run)| {
+                (
+                    (x as f32 + 0.5) / w as f32,
+                    (y as f32 + 0.5) / h as f32,
+                    run as f32 / w as f32,
+                )
+            }),
+        )
     }
 
     fn mouse_move(&self, x: f32, y: f32) -> Result<(), String> {
