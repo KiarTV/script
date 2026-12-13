@@ -22,3 +22,6 @@ docs/.trash/
 docs/memory/
 docs/sessions/
 docs/.obsidian/
+
+# Signed plugin packages (pnpm plugin pack): Admin → Publish a plugin takes them from here
+packed/

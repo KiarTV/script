@@ -29,3 +29,15 @@ folder, and testing by hand, for every change. Kiar called it terrible.
 - A plugin's state (a Discord connection, a switch) starts fresh on every rebuild.
 - `pack` + publish are still the way to ship; `cargo test -p plugins -- --ignored` still
   checks the packed files.
+
+## Update 2026-12-14: one command, same login, folder publish
+
+Kiar still found it slow and unintuitive. Now:
+- `pnpm tauri dev` runs `scripts/dev.mjs` (vite + `plugin.mjs dev` for all plugins): no
+  second terminal. `pnpm plugin dev <id>` still works alone.
+- A dev build runs in the installed plugin's folder when there is one, so it keeps the
+  installed plugin's login (Discord's `token.json`) and data. No second Connect.
+- `pnpm plugin pack <id> [version]` bumps `plugin.json` and `Cargo.toml` (only up) and
+  writes `packed/<id>/` (gitignored), no longer `dist/plugins/`, which the app build empties.
+- Admin → Publish a plugin: pick the `packed\<id>` folder; a preview (store version → new,
+  what it adds, size; checked against Kiar's key first) and Publish. Off unless newer.

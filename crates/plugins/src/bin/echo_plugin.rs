@@ -27,8 +27,15 @@ impl Plugin for Echo {
         }
     }
     fn setting(&mut self, id: &str) -> Result<SettingResult, String> {
+        let message = match id {
+            "where" => std::env::current_dir()
+                .map_err(|e| e.to_string())?
+                .display()
+                .to_string(),
+            _ => format!("pressed {id}"),
+        };
         Ok(SettingResult {
-            message: format!("pressed {id}"),
+            message,
             macros: Vec::new(),
         })
     }

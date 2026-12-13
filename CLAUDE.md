@@ -21,6 +21,8 @@ decisions: **PLAN.md** (read it first, every session).
 ## Memory (Obsidian vault in `docs/`, ADR 0020)
 - A SessionStart hook loads `docs/memory/` notes marked `inject: always`, the last session
   notes and the ADR list. Trust it, and read other memory notes when relevant.
+- Standard project vault (same layout in Kiar's other projects). Facts about Kiar, his PC
+  or other projects go to his brain (its own hook explains it), not here.
 - Keep it current without being asked (skill: `vault`): after every milestone run
   `node scripts/vault.mjs log "..."` and update `docs/memory/now.md`. New traps go in
   `docs/memory/gotchas.md`. New ADRs: `node scripts/vault.mjs adr "Title"`.
@@ -33,8 +35,9 @@ decisions: **PLAN.md** (read it first, every session).
 - `pnpm check`: fmt + clippy (-D warnings) + cargo test + eslint + tsc + vitest.
   **Must pass before every commit.**
 - `cargo test -p vision`: vision tests against `fixtures/`
-- `pnpm plugin dev [id…]`: next to `pnpm tauri dev`, rebuilds `plugins/<id>` on save and
-  the app restarts it, unsigned (ADR 0036). `pnpm plugin pack <id>` to ship.
+- Plugins: `pnpm tauri dev` also builds every `plugins/<id>` and rebuilds it on save; the
+  app restarts it, unsigned, with the installed plugin's login (ADR 0036). To ship:
+  `pnpm plugin pack <id> <new version>` → Admin → Publish a plugin → pick `packed\<id>`.
 
 ## Architecture rules
 - `crates/engine` has no Tauri dependency. Windows code sits behind traits

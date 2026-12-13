@@ -185,6 +185,13 @@ fn a_dev_build_stands_in_for_the_installed_plugin_and_restarts_on_each_build() {
         info(&p).dev && info(&p).status == Status::Running
     });
     assert_eq!(p.action("echo", "flip", None, None), Ok(Some(true)));
+    // It runs in the installed plugin's folder: same login (Discord's token.json).
+    assert_eq!(
+        PathBuf::from(p.setting("echo", "where").unwrap().message)
+            .canonicalize()
+            .unwrap(),
+        dir.join("echo").canonicalize().unwrap()
+    );
     std::thread::sleep(Duration::from_millis(1100)); // a newer file time
     build(2);
     wait("rebuilt", &|| {
@@ -200,12 +207,12 @@ fn a_dev_build_stands_in_for_the_installed_plugin_and_restarts_on_each_build() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// Before publishing: every package in dist/plugins (from `scripts/plugin.mjs pack`) passes
+/// Before publishing: every package in packed/ (from `scripts/plugin.mjs pack`) passes
 /// the app's own check with Kiar's real key. `cargo test -p plugins -- --ignored`
 #[test]
-#[ignore = "needs packed plugins in dist/plugins"]
+#[ignore = "needs packed plugins in packed/"]
 fn packed_plugins_pass_with_kiars_key() {
-    let dist = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../dist/plugins");
+    let dist = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../packed");
     let mut n = 0;
     for d in std::fs::read_dir(dist).unwrap().flatten() {
         let read = |f: &str| std::fs::read(d.path().join(f)).unwrap();

@@ -1,6 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { Admin } from "./Admin";
+import { Admin, PublishPreview } from "./Admin";
+import { usePlugins, type Manifest } from "../plugins/store";
 import { useAdmin } from "./store";
 import { useAccount } from "../account/store";
 import { useMacros } from "../macros/store";
@@ -17,6 +18,7 @@ afterEach(() => {
 });
 
 function setup(role: "admin" | "user") {
+  usePlugins.setState({ loadStore: async () => {}, store: [] });
   useAccount.setState({ userId: "me", role, canShare: true });
   useMacros.setState({ macros: [autoClick] });
   useAdmin.setState({
@@ -65,4 +67,31 @@ test("a non-admin allowed to send sees only Send", () => {
   expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Send");
   expect(screen.queryByRole("region", { name: "People" })).toBeNull();
   expect(screen.queryByRole("region", { name: "Who can send macros" })).toBeNull();
+});
+
+const discord: Manifest = {
+  id: "discord",
+  name: "Discord",
+  version: "1.2.0",
+  description: "Mute, deafen, join a channel.",
+  sha256: "",
+  lighting: false,
+  bank: false,
+  actions: [{ id: "join", label: "Join a channel", switch: false }],
+  settings: [{ id: "connect", label: "Connect" }],
+};
+
+test("publish preview: store version → new one, what it adds, and only a newer version goes up", () => {
+  const onPublish = vi.fn();
+  const picked = { m: discord, exe: new Uint8Array(3 * 1_048_576) };
+  const { rerender } = render(<PublishPreview picked={picked} live="1.1.0" busy={false} onPublish={onPublish} onCancel={() => {}} />);
+  expect(screen.getByText("1.1.0 → 1.2.0")).toBeTruthy();
+  expect(screen.getByText(/Join a channel/)).toBeTruthy();
+  expect(screen.getByText(/3\.0 MB/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Publish 1.2.0" }));
+  expect(onPublish).toHaveBeenCalledOnce();
+
+  rerender(<PublishPreview picked={picked} live="1.2.0" busy={false} onPublish={onPublish} onCancel={() => {}} />);
+  expect((screen.getByRole("button", { name: "Publish 1.2.0" }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByText(/The store already has 1\.2\.0/)).toBeTruthy();
 });

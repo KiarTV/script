@@ -139,8 +139,8 @@ impl Plugins {
     }
 
     /// Dev builds (ADR 0036): runs `<dir>/<id>/` (what `pnpm plugin dev` writes: the newest
-    /// `*.exe` and `manifest.json`) **unsigned**, in place of the installed plugin, and
-    /// restarts it whenever a new build lands. Gone (no manifest) → the installed one again.
+    /// `*.exe` and `manifest.json`) **unsigned**, in place of the installed plugin (in its
+    /// folder, so it keeps its login), and restarts it whenever a new build lands. Gone (no manifest) → the installed one again.
     /// Only the debug app calls this: a release app never runs an unsigned plugin.
     pub fn watch_dev(&self, dir: PathBuf) {
         let host = self.clone();
@@ -335,7 +335,8 @@ impl Plugins {
             .and_then(|b| serde_json::from_slice::<Manifest>(&b).ok())
             .filter(|m| m.id == id);
         let (status, proc) = match (&manifest, newest_exe(folder)) {
-            (Some(_), Some(exe)) => match self.spawn(id, &exe) {
+            // In the installed plugin's folder when there is one: same login, same data.
+            (Some(_), Some(exe)) => match self.spawn(id, &exe, &self.work_dir(id, folder)) {
                 Ok(p) => (Status::Running, Some(p)),
                 Err(e) => (Status::Stopped(format!("couldn't start: {e}")), None),
             },
@@ -388,7 +389,7 @@ impl Plugins {
                 (None, Status::Refused(why), None)
             }
             Ok(m) if dir.join("off").exists() => (Some(m), Status::Off, None),
-            Ok(m) => match self.spawn(id, &dir.join("plugin.exe")) {
+            Ok(m) => match self.spawn(id, &dir.join("plugin.exe"), &dir) {
                 Ok(p) => (Some(m), Status::Running, Some(p)),
                 Err(e) => (
                     Some(m),
@@ -408,11 +409,20 @@ impl Plugins {
         );
     }
 
-    fn spawn(&self, id: &str, exe: &Path) -> Result<Proc, Error> {
+    fn work_dir(&self, id: &str, dev: &Path) -> PathBuf {
+        let installed = self.0.dir.join(id);
+        if installed.is_dir() {
+            installed
+        } else {
+            dev.to_owned()
+        }
+    }
+
+    fn spawn(&self, id: &str, exe: &Path, cwd: &Path) -> Result<Proc, Error> {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         let mut child = Command::new(exe)
-            .current_dir(exe.parent().unwrap_or(Path::new(".")))
+            .current_dir(cwd)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

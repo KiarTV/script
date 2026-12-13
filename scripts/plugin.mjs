@@ -5,12 +5,16 @@
 //   node scripts/plugin.mjs keygen      make Kiar's key (once): the private half goes to
 //                                       %USERPROFILE%\.macro-tool\plugin-key.pem, never into
 //                                       the repo; prints the public half for verify.rs
-//   node scripts/plugin.mjs pack <id>   build plugins/<id>, sign it, write
-//                                       dist/plugins/<id>/{plugin.exe,manifest.json,manifest.sig}
+//   node scripts/plugin.mjs pack <id> [version]
+//                                       (pnpm plugin pack discord 1.2.1) with a version, write it
+//                                       to plugin.json and Cargo.toml first; build plugins/<id>,
+//                                       sign it, write packed/<id>/{plugin.exe,manifest.json,
+//                                       manifest.sig}: Admin → Publish a plugin takes that folder
 //   node scripts/plugin.mjs dev [id…]   (pnpm plugin dev discord) build plugins/<id> (all
 //                                       without ids) and rebuild on every save; the app from
 //                                       `pnpm tauri dev` runs each build unsigned in place of
 //                                       the installed plugin and restarts it (ADR 0036).
+//                                       `pnpm tauri dev` already runs this for all plugins.
 //                                       Ctrl+C: the app goes back to the installed one.
 //
 // No dependencies; plain Node (node:crypto does Ed25519).
@@ -40,24 +44,40 @@ function keygen() {
   console.log(`Public key for crates/plugins/src/verify.rs:\npub const KIAR_KEY: [u8; 32] = [${[...raw].join(", ")}];`);
 }
 
-function pack(id) {
-  if (!/^[a-z][a-z0-9_]{0,31}$/.test(id ?? "")) die("usage: node scripts/plugin.mjs pack <id>");
+function pack(id, version) {
+  if (!/^[a-z][a-z0-9_]{0,31}$/.test(id ?? "")) die("usage: node scripts/plugin.mjs pack <id> [version]");
+  if (version !== undefined && !/^\d+\.\d+\.\d+$/.test(version)) die(`${version} isn't a version like 1.2.1`);
   if (!fs.existsSync(KEY)) die(`No key at ${KEY}: run keygen first (on Kiar's PC only).`);
   const src = path.join(ROOT, "plugins", id);
   const meta = JSON.parse(fs.readFileSync(path.join(src, "plugin.json"), "utf8"));
   if (meta.id !== id) die(`plugins/${id}/plugin.json says id ${meta.id}`);
+  if (version !== undefined) {
+    const parts = (v) => v.split(".").map(Number);
+    const newer = parts(version).map((n, i) => n - parts(meta.version)[i]).find((d) => d !== 0) > 0;
+    if (!newer) die(`${version} isn't newer than ${meta.version}: installed copies would never take it.`);
+    meta.version = version;
+    // The first version line of each, in place: the files keep their own layout.
+    const bump = (file, re, line) => {
+      const f = path.join(src, file);
+      fs.writeFileSync(f, fs.readFileSync(f, "utf8").replace(re, line));
+    };
+    bump("plugin.json", /"version":\s*"[^"]*"/, `"version": "${version}"`);
+    bump("Cargo.toml", /^version = "[^"]*"/m, `version = "${version}"`);
+  }
   const bin = `plugin-${id}`;
   execFileSync("cargo", ["build", "--release", "-p", bin], { cwd: ROOT, stdio: "inherit" });
   const exe = fs.readFileSync(path.join(ROOT, "target", "release", `${bin}.exe`));
   const sha256 = crypto.createHash("sha256").update(exe).digest("hex");
   const manifest = Buffer.from(JSON.stringify({ ...meta, sha256 }, null, 2));
   const sig = crypto.sign(null, manifest, crypto.createPrivateKey(fs.readFileSync(KEY)));
-  const out = path.join(ROOT, "dist", "plugins", id);
+  // Not dist/: the app's own build empties that.
+  const out = path.join(ROOT, "packed", id);
   fs.mkdirSync(out, { recursive: true });
   fs.writeFileSync(path.join(out, "plugin.exe"), exe);
   fs.writeFileSync(path.join(out, "manifest.json"), manifest);
   fs.writeFileSync(path.join(out, "manifest.sig"), sig);
   console.log(`${meta.name} ${meta.version} signed: ${out}`);
+  console.log(`Publish: Admin → Publish a plugin → pick the folder packed\\${id}`);
 }
 
 const DEV = path.join(ROOT, "target", "dev-plugins");
@@ -122,6 +142,6 @@ function dev(ids) {
 
 const [cmd, ...args] = process.argv.slice(2);
 if (cmd === "keygen") keygen();
-else if (cmd === "pack") pack(args[0]);
+else if (cmd === "pack") pack(args[0], args[1]);
 else if (cmd === "dev") dev(args);
-else die("usage: node scripts/plugin.mjs keygen | pack <id> | dev [id…]");
+else die("usage: node scripts/plugin.mjs keygen | pack <id> [version] | dev [id…]");

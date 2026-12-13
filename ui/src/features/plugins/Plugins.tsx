@@ -211,7 +211,7 @@ function InstallFolder({ onDone }: { onDone: () => Promise<void> }) {
         <input
           className={`${field} min-w-0 flex-1`}
           aria-label="Plugin folder"
-          placeholder="D:\Coding\script-tool\dist\plugins\logitech"
+          placeholder="D:\Coding\script-tool\packed\logitech"
           value={path}
           onChange={(e) => setPath(e.target.value)}
         />

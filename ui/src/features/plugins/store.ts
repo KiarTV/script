@@ -101,6 +101,13 @@ export async function publish(manifest: Uint8Array, signature: Uint8Array, exe: 
   return m;
 }
 
+/** Is version `a` (1.2.10) newer than `b`? Installed copies only ever move up. */
+export function newerVersion(a: string, b: string): boolean {
+  const [x, y] = [a, b].map((v) => v.split(".").map(Number));
+  const d = x.map((n, i) => n - (y[i] ?? 0)).find((d) => d !== 0);
+  return (d ?? 0) > 0;
+}
+
 /** A running plugin's action, offered on keys and as a step ("Discord: mute"). */
 export type Offer = { plugin: string; action: PluginAction };
 export const runningActions = (plugins: PluginInfo[]): Offer[] =>

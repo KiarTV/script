@@ -227,6 +227,9 @@ mockIPC(
         ];
       case "plugin_action":
         return a.value == null ? true : null;
+      // Admin → Publish a plugin: the picked folder is Discord, one version up.
+      case "plugin_check":
+        return { ...plugins.find((x) => x.id === "discord")?.manifest, version: "1.2.0" };
       case "plugin_remove":
         plugins = plugins.filter((x) => x.id !== a.id);
         return null;
@@ -314,7 +317,10 @@ if (page) {
 {
   const { usePlugins } = await import("../features/plugins/store");
   const row = { id: "wooting", name: "Wooting", version: "1.0.0", manifest: "", signature: "", published_at: "" };
-  const store = [{ ...row, description: "Key lights on Wooting keyboards." }];
+  const store = [
+    { ...row, description: "Key lights on Wooting keyboards." },
+    { ...row, id: "discord", name: "Discord", version: "1.1.0", description: "Your voice in Discord on a key or in a macro." },
+  ];
   usePlugins.setState({ loadStore: async () => usePlugins.setState({ store }) });
 }
 const { useMacros } = await import("../features/macros/store");
@@ -370,6 +376,17 @@ if (params.has("capture"))
     window.dispatchEvent(new PointerEvent("pointermove", at(0.53, 0.57)));
     window.dispatchEvent(new PointerEvent("pointerup", at(0.53, 0.57)));
   }, 2600);
+// ?publish=1 (with ?signed=admin&page=send): picks a packed folder in Admin → Publish a plugin.
+if (params.get("publish") === "1")
+  setTimeout(() => {
+    const input = document.querySelector<HTMLInputElement>('section[aria-label="Publish a plugin"] input[type=file]');
+    if (!input) return;
+    const files = new DataTransfer();
+    for (const [name, size] of [["manifest.json", 900], ["manifest.sig", 64], ["plugin.exe", 1_400_000]] as const)
+      files.items.add(new File([new Uint8Array(size)], name));
+    input.files = files.files;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  }, 1500);
 // ?keypage=<macro id>&do=<action label> opens that plugin key's page and picks the action
 // (for screenshots).
 const keyPageParam = params.get("keypage");

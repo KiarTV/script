@@ -4,7 +4,7 @@
   "version": "0.1.3",
   "identifier": "dev.kiar.macrotool",
   "build": {
-    "beforeDevCommand": "pnpm dev",
+    "beforeDevCommand": "node scripts/dev.mjs",
     "beforeBuildCommand": "pnpm build",
     "devUrl": "http://localhost:5173",
     "frontendDist": "../dist"
