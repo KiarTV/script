@@ -288,3 +288,11 @@ export function hotkeyOf(e: { keyCode: number; ctrlKey: boolean; altKey: boolean
   if (!key) return null;
   return [e.ctrlKey && "Ctrl", e.altKey && "Alt", e.shiftKey && "Shift", e.metaKey && "Win", key].filter(Boolean).join("+");
 }
+
+/** Keys no keyboard has, outside the G-keys' F13–F21 (plain, Ctrl+, Shift+): nothing else reacts. */
+const FREE = ["F22", "F23", "F24", ...["Alt", "Ctrl+Alt", "Ctrl+Shift"].flatMap((m) => [...Array(12)].map((_, i) => `${m}+F${13 + i}`))];
+
+/** The first key no keyboard has that no macro sits on and no rebound key sends. */
+export function freeKey(taken: (string | null | undefined)[]): string | undefined {
+  return FREE.find((k) => !taken.some((t) => t?.toLowerCase() === k.toLowerCase()));
+}

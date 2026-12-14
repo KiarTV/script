@@ -115,8 +115,13 @@ export interface Macro {
   light: { color: string; pulse?: boolean } | null;
   /** A key that only calls a plugin's action, made from the board's right-click menu (ADR 0035). */
   plugin_key?: PluginKey | null;
+  /** A rebound key: its key presses this key or combo instead ("F22"), held while held. */
+  sends?: string | null;
   /** Every wait lasts up to this many ms longer, at random (ADR 0037). Missing = 0. */
   wait_random_ms?: number;
 }
 
 export type PluginKey = { plugin: string; action: string; value?: number | string | null };
+
+/** Only a key: a plugin key or a rebound key. On the board, not in the list or the editor. */
+export const keyOnly = (m: Macro) => Boolean(m.plugin_key || m.sends);

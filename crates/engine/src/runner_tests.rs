@@ -992,3 +992,52 @@ fn a_plugin_key_calls_its_plugin_without_a_run_and_is_red_while_on() {
         lights().last().map(String::as_str) == Some("pulse G5 0,255,0")
     });
 }
+
+#[test]
+fn a_rebound_key_holds_its_key_while_held_and_two_rebinds_never_loop() {
+    let r = rig("rebind");
+    let rebind = |from: &str, to: &str| {
+        let mut m = Macro::new(&format!("Sends {to}"));
+        m.enabled = true;
+        m.trigger = Trigger::Hotkey {
+            keys: from.into(),
+            mode: HotkeyMode::Hold,
+        };
+        m.sends = Some(to.into());
+        m
+    };
+    r.engine.upsert(rebind("F8", "Alt+F22")).unwrap();
+    let log = || std::mem::take(&mut *lock(&r.input.log));
+
+    r.engine.key_event(0x77, true); // F8 down: Alt, then F22, held
+    r.engine.key_event(0x77, false);
+    assert_eq!(
+        log(),
+        [
+            "key 0x12 Down",
+            "key 0x85 Down",
+            "key 0x85 Up",
+            "key 0x12 Up"
+        ]
+    );
+    assert!(
+        !lock(&r.events)
+            .iter()
+            .any(|e| matches!(e, EngineEvent::Started { .. })),
+        "a rebind runs no macro"
+    );
+
+    // F9 → F8 while F8 → Alt+F22: F9 is no rebind's key, F8 is one's target, so F9 fires
+    // and the F8 it sends (if Windows hands it back) does nothing more.
+    r.engine.upsert(rebind("F9", "F8")).unwrap();
+    r.engine.key_event(0x78, true);
+    r.engine.key_event(0x77, true); // our own F8 coming back
+    assert_eq!(log(), ["key 0x77 Down"]);
+
+    assert!(
+        r.engine.upsert(rebind("F10", "Pause")).is_err(),
+        "never the panic key"
+    );
+    r.engine.send_keys("F23").unwrap();
+    assert_eq!(log(), ["key 0x86 Tap"]);
+}

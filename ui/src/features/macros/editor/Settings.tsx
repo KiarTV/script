@@ -991,7 +991,7 @@ const RECORD_MS = 15_000;
 
 /** Click, then press the key or combo. Meanwhile hotkeys start no macro, so pressing a key
  * that's already taken doesn't run what's on it; the panic key still works. */
-function HotkeyRecorder({ keys, onChange }: { keys: string; onChange: (keys: string) => void }) {
+export function HotkeyRecorder({ keys, onChange }: { keys: string; onChange: (keys: string) => void }) {
   const [rec, setRec] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   // Space and Enter would click the button again on key up, right after being recorded.

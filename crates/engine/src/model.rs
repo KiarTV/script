@@ -28,6 +28,10 @@ pub struct Macro {
     /// Toggle/once flips it on each press; hold turns it on while the key is down.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub plugin_key: Option<PluginKey>,
+    /// A rebound key: pressing the macro's key presses this key or combo ("F22") instead,
+    /// held as long as the key is held. No steps, no editor. The key itself still goes through.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sends: Option<String>,
     /// Every wait of the steps lasts up to this many ms longer, at random (ADR 0037).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub wait_random_ms: u64,
@@ -78,6 +82,8 @@ struct MacroFile {
     #[serde(default)]
     plugin_key: Option<PluginKey>,
     #[serde(default)]
+    sends: Option<String>,
+    #[serde(default)]
     wait_random_ms: u64,
 }
 
@@ -111,6 +117,7 @@ impl From<MacroFile> for Macro {
             permissions: f.permissions,
             light: f.light,
             plugin_key: f.plugin_key,
+            sends: f.sends,
             wait_random_ms: f.wait_random_ms,
         }
     }
@@ -536,6 +543,7 @@ impl Macro {
             permissions: Vec::new(),
             light: None,
             plugin_key: None,
+            sends: None,
             wait_random_ms: 0,
         };
         m.derive_permissions();
@@ -547,6 +555,7 @@ impl Macro {
         let mut p = Vec::new();
         let any = |f: fn(&Step) -> bool| self.steps.iter().any(f);
         if self.code_manual
+            || self.sends.is_some()
             || any(|s| {
                 matches!(
                     s,

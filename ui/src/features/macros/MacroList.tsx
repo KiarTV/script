@@ -9,6 +9,7 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPoi
 import { Menu, type MenuItem } from "../shell/ContextMenu";
 import { usePlugins } from "../plugins/store";
 import { KeyPage } from "../plugins/KeyPage";
+import { RebindPage } from "./RebindPage";
 import { useMacros } from "./store";
 import { sentence } from "./sentence";
 import { Dialog, ErrorNote, InfoNote, Switch, field, outlineBtn, headerRow, pageHeader, pageTitle, primaryBtn } from "./parts";
@@ -16,7 +17,7 @@ import { WindowControls } from "../shell/WindowControls";
 import { KeyboardMap } from "./KeyboardMap";
 import { hotkeyFor, keyLabel, parseHotkey } from "./keyboard";
 import { api, type Backlight } from "./api";
-import type { Macro } from "./types";
+import { keyOnly, type Macro } from "./types";
 import { ago, span } from "./time";
 import { copyClip, macroClip, readClip } from "./clip";
 
@@ -53,6 +54,8 @@ export function MacroList() {
   const [keyMenu, setKeyMenu] = useState<{ key: string; x: number; y: number; keyboard: boolean } | null>(null);
   const closeKeyMenu = useCallback(() => setKeyMenu(null), []);
   const [keyPage, setKeyPage] = useState<{ plugin: string; keys: string } | null>(null);
+  /** The key whose rebind page is open: it presses another key instead. */
+  const [rebind, setRebind] = useState<string | null>(null);
   const allPlugins = usePlugins((s) => s.plugins);
   const withActions = allPlugins.filter((p) => p.status.kind === "running" && p.manifest?.actions.length);
   useEffect(() => void usePlugins.getState().load(), []);
@@ -88,10 +91,10 @@ export function MacroList() {
 
   const q = query.trim().toLowerCase();
   const onKey = (m: Macro) => (m.trigger.kind === "hotkey" ? parseHotkey(m.trigger.keys)?.main : undefined);
-  // A plugin key (Discord: mute) is only its key: it shows on the board, not in the list.
+  // A plugin key (Discord: mute) or a rebound key is only its key: on the board, not in the list.
   const shown = macros.filter(
     (m) =>
-      !m.plugin_key &&
+      !keyOnly(m) &&
       (!picked || onKey(m) === picked) &&
       (m.name.toLowerCase().includes(q) ||
         (m.trigger.kind === "hotkey" && keyLabel(m.trigger.keys).toLowerCase().includes(q)) ||
@@ -198,8 +201,9 @@ export function MacroList() {
   const openUnlessDragged = (id: string) => {
     if (dragged.current) return;
     const m = macros.find((x) => x.id === id);
-    // A plugin key opens its plugin's page, not the editor.
+    // A plugin key opens its plugin's page, a rebound key its own page, not the editor.
     if (m?.plugin_key && m.trigger.kind === "hotkey") setKeyPage({ plugin: m.plugin_key.plugin, keys: m.trigger.keys });
+    else if (m?.sends && m.trigger.kind === "hotkey") setRebind(m.trigger.keys);
     else open(id);
   };
 
@@ -209,9 +213,9 @@ export function MacroList() {
     const here = macros.filter((m) => sameKeys(m, keys));
     const edit = here.map(
       (m): MenuItem => ({
-        label: m.plugin_key ? `Edit ${m.name}…` : `Edit ${m.name}`,
+        label: keyOnly(m) ? `Edit ${m.name}…` : `Edit ${m.name}`,
         onPick: () =>
-          m.plugin_key ? setKeyPage({ plugin: m.plugin_key.plugin, keys }) : open(m.id),
+          m.plugin_key ? setKeyPage({ plugin: m.plugin_key.plugin, keys }) : m.sends ? setRebind(keys) : open(m.id),
       }),
     );
     const clear: MenuItem[] = here.length
@@ -226,6 +230,7 @@ export function MacroList() {
     const add: MenuItem[] = [
       { label: "New macro on this key", onPick: () => void create(keys).catch(oops) },
       { label: "Paste a macro here", onPick: () => pasteMacro(keys) },
+      { label: "Send another key…", onPick: () => setRebind(keys) },
       ...withActions.map((p) => ({ label: `${p.manifest?.name ?? p.id}…`, onPick: () => setKeyPage({ plugin: p.id, keys }) })),
     ];
     if (here.length) add[0] = { ...add[0], gap: true };
@@ -233,6 +238,7 @@ export function MacroList() {
   };
 
   if (keyPage) return <KeyPage {...keyPage} onBack={() => setKeyPage(null)} />;
+  if (rebind) return <RebindPage keys={rebind} onBack={() => setRebind(null)} />;
 
   const draggedMacro = drag && macros.find((m) => m.id === drag.id);
   const menuMacro = menu && macros.find((m) => m.id === menu.id);

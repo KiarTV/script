@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { listen } from "@tauri-apps/api/event";
 import { api, type MacroEvent } from "./api";
-import type { HotkeyMode, Macro, PluginKey } from "./types";
+import { keyOnly, type HotkeyMode, type Macro, type PluginKey } from "./types";
 import { useBoardPrefs, type PluginLight } from "./boardPrefs";
 import { fromBase64, type MacroClip } from "./clip";
 
@@ -58,6 +58,8 @@ interface MacrosState {
   /** Puts a plugin action on a key (ADR 0035): a macro the list doesn't show, named like the
    * action. It replaces a plugin action already on that key; other macros there keep it. */
   addPluginKey: (keys: string, mode: HotkeyMode, key: PluginKey, name: string, light: Macro["light"]) => Promise<void>;
+  /** Rebinds `keys`: it presses `sends` instead, held while held. */
+  addRebind: (keys: string, sends: string, name: string) => Promise<void>;
   /** Adds a copied macro with its pictures (ADR 0032): a new id, off and on no key, so it
    * can't run until you put it on one. */
   /** A copied macro as a new one; with `keys`, on that key (sharing it). */
@@ -84,6 +86,16 @@ const onKey = (m: Macro, keys: string): Macro => ({
 
 /** When each running macro started (it outlives the `changed` flag, cleared on hover). */
 const startedAt = new Map<string, number>();
+
+/** A new macro for a key-only use of `keys`: whatever key-only macro was there goes. */
+async function freshKey(keys: string, name: string): Promise<Macro> {
+  const { macros, remove } = useMacros.getState();
+  const there = (m: Macro) => m.trigger.kind === "hotkey" && m.trigger.keys.toLowerCase() === keys.toLowerCase();
+  for (const m of macros.filter((m) => keyOnly(m) && there(m))) await remove(m.id);
+  const m = await api.createMacro(name);
+  useMacros.setState((s) => ({ macros: [...s.macros, m] }));
+  return m;
+}
 
 export const useMacros = create<MacrosState>()((set, get) => ({
   macros: [],
@@ -197,24 +209,25 @@ export const useMacros = create<MacrosState>()((set, get) => ({
       return replace && same(m) ? [offKey(m)] : [];
     });
     // Free the key first, so it never runs two macros in between.
-    for (const m of changes.filter((m) => m.id !== id)) await (m.plugin_key ? useMacros.getState().remove(m.id) : save(m));
+    for (const m of changes.filter((m) => m.id !== id)) await (keyOnly(m) ? useMacros.getState().remove(m.id) : save(m));
     for (const m of changes.filter((m) => m.id === id)) await save(m);
   },
 
   unassign: async (id) => {
     const { macros, save } = useMacros.getState();
     const m = macros.find((x) => x.id === id);
-    if (m?.plugin_key) await useMacros.getState().remove(id);
+    if (m && keyOnly(m)) await useMacros.getState().remove(id);
     else if (m) await save(offKey(m));
   },
 
   addPluginKey: async (keys, mode, key, name, light) => {
-    const { macros, remove, save } = useMacros.getState();
-    const there = (m: Macro) => m.trigger.kind === "hotkey" && m.trigger.keys.toLowerCase() === keys.toLowerCase();
-    for (const m of macros.filter((m) => m.plugin_key && there(m))) await remove(m.id);
-    const m = await api.createMacro(name);
-    set((s) => ({ macros: [...s.macros, m] }));
-    await save({ ...m, enabled: true, trigger: { kind: "hotkey", keys, mode }, plugin_key: key, light });
+    const m = await freshKey(keys, name);
+    await useMacros.getState().save({ ...m, enabled: true, trigger: { kind: "hotkey", keys, mode }, plugin_key: key, light });
+  },
+
+  addRebind: async (keys, sends, name) => {
+    const m = await freshKey(keys, name);
+    await useMacros.getState().save({ ...m, enabled: true, trigger: { kind: "hotkey", keys, mode: "hold" }, sends });
   },
 
   paste: async ({ macro, pictures }, keys) => {

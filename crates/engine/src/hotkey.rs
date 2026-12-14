@@ -179,6 +179,47 @@ impl std::fmt::Display for Hotkey {
     }
 }
 
+/// Presses one key ("E", "Ctrl") or a combo ("Ctrl+A"): its modifiers are held around the
+/// key. Scripts' `key.press` and rebound keys (`Macro::sends`) both come through here.
+pub fn press_keys(
+    input: &dyn crate::InputBackend,
+    name: &str,
+    press: crate::Press,
+) -> std::result::Result<(), String> {
+    use crate::Press;
+    let (mods, vk) = match vk_from_name(name) {
+        Some(vk) => (Vec::new(), vk),
+        None => {
+            let h = Hotkey::parse(name).map_err(|e| e.to_string())?;
+            let m = h.mods;
+            let mods: Vec<u16> = [
+                (m.ctrl, 0x11),
+                (m.alt, 0x12),
+                (m.shift, 0x10),
+                (m.win, 0x5B),
+            ]
+            .into_iter()
+            .filter_map(|(on, vk)| on.then_some(vk))
+            .collect();
+            (mods, h.vk)
+        }
+    };
+    let mut result = Ok(());
+    if press != Press::Up {
+        for &m in &mods {
+            result = result.and(input.key(m, Press::Down));
+        }
+    }
+    result = result.and(input.key(vk, press));
+    // Let go of the modifiers even after a failed press, or Ctrl stays stuck down.
+    if press != Press::Down {
+        for &m in mods.iter().rev() {
+            result = result.and(input.key(m, Press::Up));
+        }
+    }
+    result.map_err(|e| e.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

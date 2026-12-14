@@ -100,6 +100,16 @@ const macros: Macro[] = [
     plugin_key: { plugin: "discord", action: "mute" },
   },
   {
+    // A rebound key: F9 presses F22 (Medal's clip key).
+    ...base,
+    id: "rebind",
+    name: "Sends F22",
+    enabled: true,
+    trigger: { kind: "hotkey", keys: "F9", mode: "hold" },
+    steps: [],
+    sends: "F22",
+  },
+  {
     ...base,
     id: "spam",
     name: "Spam E to pick up",

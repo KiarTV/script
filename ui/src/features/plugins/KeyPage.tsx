@@ -289,7 +289,7 @@ export function KeyPage({ plugin, keys, onBack }: { plugin: string; keys: string
   );
 }
 
-function Back({ onBack }: { onBack: () => void }) {
+export function Back({ onBack }: { onBack: () => void }) {
   return (
     <button
       type="button"

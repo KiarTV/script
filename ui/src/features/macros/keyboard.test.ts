@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { KEYS, droppable, gkeyOf, hotkeyFor, hotkeyOf, keyLabel, parseHotkey, placeLabels, placeLeft, sideOf } from "./keyboard";
+import { KEYS, droppable, freeKey, gkeyOf, hotkeyFor, hotkeyOf, keyLabel, parseHotkey, placeLabels, placeLeft, sideOf } from "./keyboard";
 
 test("hotkeys find their key, modifiers apart, any case", () => {
   expect(parseHotkey("F6")).toEqual({ main: "F6", mods: [] });
@@ -75,4 +75,10 @@ test("a key press reads as the engine's hotkey name", () => {
   expect(press(0x65)).toBe("Num5");
   expect(press(0x20, { metaKey: true })).toBe("Win+Space");
   expect(press(0x11, { ctrlKey: true })).toBeNull(); // only Ctrl so far
+});
+
+test("a free key skips taken ones and the G-keys' F13–F21", () => {
+  expect(freeKey([])).toBe("F22");
+  expect(freeKey(["f22", "F23", null])).toBe("F24");
+  expect(freeKey(["F22", "F23", "F24"])).toBe("Alt+F13");
 });

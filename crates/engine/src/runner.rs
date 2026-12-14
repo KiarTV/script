@@ -231,6 +231,9 @@ impl Engine {
                 l.color
             )));
         }
+        if let Some(to) = &m.sends {
+            Hotkey::parse(to)?;
+        }
         self.stop(&m.id);
         lock(&self.inner.macros).insert(m.id.clone(), Armed { m, hotkey });
         Ok(())
@@ -291,8 +294,15 @@ impl Engine {
             return;
         }
         let mut todo = Vec::new();
+        let mut rebinds = Vec::new();
         let (mut bound, mut hits) = (false, Vec::new());
-        for armed in lock(&self.inner.macros).values() {
+        let macros = lock(&self.inner.macros);
+        // Keys a rebind sends never set off a rebind themselves: two can't loop.
+        let sent: Vec<Hotkey> = macros
+            .values()
+            .filter_map(|a| Hotkey::parse(a.m.sends.as_deref()?).ok())
+            .collect();
+        for armed in macros.values() {
             let (Some(hk), Trigger::Hotkey { mode, .. }) = (armed.hotkey, &armed.m.trigger) else {
                 continue;
             };
@@ -300,6 +310,14 @@ impl Engine {
                 continue;
             }
             bound = true;
+            if let Some(to) = &armed.m.sends {
+                // Mirrors the key: down with it (with its modifiers), up with it.
+                if (!down || hk.mods == mods) && !sent.contains(&hk) {
+                    hits.push(armed.m.name.clone());
+                    rebinds.push(to.clone());
+                }
+                continue;
+            }
             let op = match (down, mode) {
                 (true, _) if hk.mods != mods => None,
                 (true, HotkeyMode::Toggle) => Some(Op::Toggle),
@@ -327,6 +345,15 @@ impl Engine {
                 } else {
                     todo.push((armed.m.id.clone(), op));
                 }
+            }
+        }
+        drop(macros);
+        let press = if down { Press::Down } else { Press::Up };
+        for to in rebinds {
+            if let Err(e) =
+                crate::hotkey::press_keys(self.inner.backends.input.as_ref(), &to, press)
+            {
+                tracing::warn!(%to, %e, "rebound key");
             }
         }
         // Only keys a macro sits on are logged, never ordinary typing.
@@ -407,6 +434,13 @@ impl Engine {
     pub fn set_plugin_light(&self, plugin: &str, rgb: (u8, u8, u8), pulse: bool) {
         lock(&self.inner.plugin_light).insert(plugin.to_owned(), (rgb, pulse));
         refresh_lights(&self.inner);
+    }
+
+    /// Presses a key or combo once, e.g. so another app's hotkey field records a rebind's key.
+    pub fn send_keys(&self, keys: &str) -> Result<()> {
+        Hotkey::parse(keys)?;
+        crate::hotkey::press_keys(self.inner.backends.input.as_ref(), keys, Press::Tap)
+            .map_err(Error::Input)
     }
 
     pub fn is_running(&self, id: &str) -> bool {

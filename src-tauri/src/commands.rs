@@ -236,6 +236,12 @@ pub fn set_run_color(state: State<AppState>, color: String) -> CmdResult<()> {
     Ok(())
 }
 
+/// A rebound key's page: presses its key once, so another app's hotkey field records it.
+#[tauri::command]
+pub fn send_keys(state: State<AppState>, keys: String) -> CmdResult<()> {
+    state.engine.send_keys(&keys).map_err(msg)
+}
+
 /// Settings → Plugins: how a plugin's keys light while on, unless the key picks its own.
 #[tauri::command]
 pub fn set_plugin_light(

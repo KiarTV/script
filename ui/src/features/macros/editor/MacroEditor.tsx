@@ -8,7 +8,7 @@ import { CROSS, PixelIcon } from "../../shell/PixelIcon";
 import { exitsOf, leadFor, leadOf, leadWords, setLead, type Exit, type Lead } from "./exits";
 import { EXIT_WORD, ExitStrip, exitId, laneRoom, links, Wires, type Pull } from "./Wires";
 import { keyLabel } from "../keyboard";
-import type { HotkeyMode, Macro, Step } from "../types";
+import { keyOnly, type HotkeyMode, type Macro, type Step } from "../types";
 import { ACTIONS, NEW_STEPS, STEP_LOOK, StepSettings, TriggerSettings } from "./Settings";
 import { CodeEditor, editCode, resetToSteps } from "./CodeEditor";
 import { addCard, fromFlow, insertCard, moveCard, removeCard, setCard, setGap, toFlow, type Flow } from "./flow";
@@ -356,7 +356,7 @@ export function MacroEditor({ saved }: { saved: Macro }) {
       >
         {back("mb-2.5 flex")}
         {/* Plugin keys have their own page (from the board), not the editor (ADR 0035). */}
-        {macros.filter((m) => !m.plugin_key).map((m) => {
+        {macros.filter((m) => !keyOnly(m)).map((m) => {
           const current = m.id === saved.id;
           return (
             <button

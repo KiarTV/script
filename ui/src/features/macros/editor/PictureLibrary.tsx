@@ -6,7 +6,7 @@ import { useMacros } from "../store";
 import { Dialog, field, outlineBtn } from "../parts";
 import { Menu } from "../../shell/ContextMenu";
 import { PixelIcon } from "../../shell/PixelIcon";
-import type { Macro, Step } from "../types";
+import { keyOnly, type Macro, type Step } from "../types";
 
 const MORE = ["........", "........", "........", ".##.##.#", ".##.##.#", "........", "........", "........"];
 
@@ -61,7 +61,7 @@ export function PictureLibrary(props: {
   const groups = [
     { title: "This macro", macro: draft },
     ...macros
-      .filter((m) => m.id !== draft.id && !m.plugin_key && m.assets.length > 0)
+      .filter((m) => m.id !== draft.id && !keyOnly(m) && m.assets.length > 0)
       .sort((a, b) => a.name.localeCompare(b.name))
       .map((m) => ({ title: m.name, macro: m })),
   ]
