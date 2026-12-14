@@ -25,6 +25,22 @@ test("neighbouring keys share one label, labels never overlap, every key's line 
   for (const g of groups) for (const i of g.at) expect(xs[i] >= g.x && xs[i] <= g.x + g.w).toBe(true);
 });
 
+test("a shared label holds at most 4 keys, the next starts its own without overlap", () => {
+  // G6–G9 over F1–F4, then F5–F7; and a run of 6 keys side by side.
+  for (const [xs, at] of [
+    [[0, 1, 2, 3, 4.5, 5.5, 6.5], [[0, 1, 2, 3], [4, 5, 6]]],
+    [[0, 1, 2, 3, 4, 5], [[0, 1, 2, 3], [4, 5]]],
+  ]) {
+    const groups = groupLabels(xs as number[], 4.2);
+    expect(groups.map((g) => g.at)).toEqual(at);
+    expect(groups[0].x + groups[0].w).toBeLessThan(groups[1].x);
+    for (const g of groups) for (const i of g.at) expect((xs as number[])[i] <= g.x + g.w).toBe(true);
+  }
+  // Cut short on the right, a full label grows left instead, but not past `from`.
+  expect(groupLabels([0, 1, 2, 3, 4.5], 4.2)[0].w).toBeCloseTo(4.2 * 1.6);
+  expect(groupLabels([0, 1, 2, 3, 4.5], 4.2, -1)[0].x).toBe(-1);
+});
+
 test("a whole board still makes one row", () => {
   const xs = KEYS.filter((k) => k.id).map((k) => k.x + k.w / 2);
   expect(groupLabels(xs, 4.2).flatMap((g) => g.at)).toHaveLength(xs.length);

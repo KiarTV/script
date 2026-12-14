@@ -315,13 +315,13 @@ if (params.get("ghub") === "0") {
   }
 }
 
-// ?crowd=1: Kiar's board, every G-key and F6–F8 bound (crowded callouts).
+// ?crowd=1: Kiar's board, every G-key and F5–F7 bound (crowded callouts).
 if (params.get("crowd") === "1") {
   macros.splice(0, macros.length);
   const names = ["Fast left click spam", "Discord: Mute", "Discord: Deafen", "E spam", "right click spam", "Pyramids skill check", "Transfer All Auto", "Velonasaur Stalk", "Shadowmane Prowl"];
   names.forEach((name, i) => macros.push({ ...base, id: `g${i + 1}`, name, enabled: true, trigger: { kind: "hotkey", keys: `F${13 + i}`, mode: "toggle" }, steps: [] }));
-  ["Steal an Egg Hotbar", "Auto-fish", "Input Output SF4"].forEach((name, i) =>
-    macros.push({ ...base, id: `f${i}`, name, enabled: true, trigger: { kind: "hotkey", keys: `F${6 + i}`, mode: "toggle" }, steps: [] }),
+  ["Auto-fish", "Steal an Egg Hotbar", "Input Output SF4"].forEach((name, i) =>
+    macros.push({ ...base, id: `f${i}`, name, enabled: true, trigger: { kind: "hotkey", keys: `F${5 + i}`, mode: "toggle" }, steps: [] }),
   );
 }
 

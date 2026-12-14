@@ -214,7 +214,7 @@ export function keyCenter(id: string, keys: Key[] = KEYS): { x: number; y: numbe
 export interface Group {
   /** Indexes into `xs`, left to right. */
   at: number[];
-  /** Where the label starts (its first key) and how wide it is, in key units. */
+  /** Where the label starts (at or left of its first key) and how wide it is, in key units. */
   x: number;
   w: number;
 }
@@ -223,20 +223,29 @@ export interface Group {
  * Puts callout labels above the keyboard in one row: keys next to each other (or under a
  * label already started) share one label that lists all their macros. Stacking them in
  * rows instead pushed the board far down on a busy G-key/F-row (ADR 0044). A shared label
- * widens up to the next one, so its names fit.
+ * widens toward the next one (or left, down to `from`), so its names fit.
  */
-export function groupLabels(xs: number[], width: number): Group[] {
+export function groupLabels(xs: number[], width: number, from = -Infinity): Group[] {
+  const MAX_SHARED = 4; // a longer list is hard to read: the next key starts its own label
   const out: Group[] = [];
   for (const { x, i } of xs.map((x, i) => ({ x, i })).sort((a, b) => a.x - b.x)) {
     const last = out.at(-1);
     const prev = last ? xs[last.at[last.at.length - 1]] : 0;
-    if (last && (x - prev < 1.6 || x < last.x + last.w + 0.2)) {
+    if (last && last.at.length < MAX_SHARED && (x - prev < 1.6 || x < last.x + last.w + 0.2)) {
       last.at.push(i);
       last.w = Math.max(width, x - last.x + 0.6);
     } else out.push({ at: [i], x, w: width });
   }
   out.forEach((g, k) => {
-    if (g.at.length > 1) g.w = Math.max(g.w, Math.min(width * 1.6, (out[k + 1]?.x ?? Infinity) - g.x - 0.3));
+    const want = g.at.length > 1 ? Math.max(g.w, width * 1.6) : g.w;
+    // Stop short of the next label (a full one may be followed closely), but past its own keys.
+    const span = xs[g.at[g.at.length - 1]] - g.x;
+    g.w = Math.max(span + 0.3, Math.min(want, (out[k + 1]?.x ?? Infinity) - g.x - 0.3));
+    // Still short: grow left, over free space up to the previous label or `from`.
+    const prev = out[k - 1];
+    const grow = Math.max(0, Math.min(want - g.w, g.x - (prev ? prev.x + prev.w + 0.3 : from)));
+    g.x -= grow;
+    g.w += grow;
   });
   return out;
 }

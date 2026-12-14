@@ -181,11 +181,6 @@ export function KeyboardMap(props: Props) {
   const top = groups.filter((g) => g.side === "top");
   const left = groups.filter((g) => g.side === "left");
 
-  // One row of labels above the board; neighbouring keys share one (ADR 0044).
-  const shared = groupLabels(
-    top.map((g) => g.c.x),
-    LABEL_W,
-  ).map((s) => ({ ...s, gs: s.at.map((i) => top[i]) }));
   const leftW = left.length ? LABEL_W + 1.2 : 0;
   const pad = PHOTO?.pad ?? { l: PAD, t: PAD, r: PAD, b: PAD };
   // Without G-keys the board starts where the standard keys do.
@@ -193,6 +188,12 @@ export function KeyboardMap(props: Props) {
   const keysX = leftW + pad.l - cut.x;
   const slabW = board.w - cut.x + pad.l + pad.r;
   const slabH = board.h - cut.y + pad.t + pad.b;
+  // One row of labels above the board; neighbouring keys share one (ADR 0044).
+  const shared = groupLabels(
+    top.map((g) => g.c.x),
+    LABEL_W,
+    0.1 - keysX, // a shared label may grow left to the view's edge
+  ).map((s) => ({ ...s, gs: s.at.map((i) => top[i]) }));
   const W = Math.max(leftW + slabW, ...shared.map((s) => keysX + s.x + s.w));
 
   // A callout's real height (names over a key chip, with the text's minimum sizes), in key units.
