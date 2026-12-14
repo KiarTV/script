@@ -10,8 +10,8 @@ brand accent, but with subtle accents, kept confined.
 
 ## Decision
 
-- Two still accents, both in the rail (always on screen, ink background): the MACRO TOOL
-  wordmark and the current page's pixel icon on its white plate are hot pink.
+- One still accent in the rail (always on screen): the current page's pixel icon on its
+  white plate is hot pink. A pink MACRO TOOL wordmark was tried and dropped: it felt off to Kiar.
 - Pink at rest never pulses and never fills a plate or outlines a key: pulsing and pink
   plates stay "running", a pink key outline stays "drop here".
 - DESIGN.md, PLAN.md §7 and the design sidecar say so.
