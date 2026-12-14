@@ -62,7 +62,7 @@ export function Rail({ pages }: { pages: { id: PageId; label: string }[] }) {
       aria-label="Main"
       className="stay-light box-border flex w-[216px] flex-none border-r border-border flex-col gap-1 bg-ink px-3 pt-6 pb-4 text-surface max-md:w-[184px]"
     >
-      <span data-tauri-drag-region className="px-3 pb-6 font-pixel text-base leading-none">
+      <span data-tauri-drag-region className="px-3 pb-6 font-pixel text-base leading-none text-hot">
         MACRO TOOL
       </span>
       {pages.map((p) => (
@@ -75,7 +75,10 @@ export function Rail({ pages }: { pages: { id: PageId; label: string }[] }) {
             p.id === page ? "bg-surface text-ink" : "bg-transparent text-off hover:bg-surface/10 hover:text-surface"
           }`}
         >
-          <PixelIcon rows={ICONS[p.id]} />
+          {/* The brand's pink at rest: still, so it never reads as running (ADR 0045). */}
+          <span className={`flex ${p.id === page ? "text-hot" : ""}`}>
+            <PixelIcon rows={ICONS[p.id]} />
+          </span>
           {p.label}
         </button>
       ))}

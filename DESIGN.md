@@ -159,7 +159,7 @@ Spacing: control-height 44px, rail-width 216px, page-gutter 32px, section-label 
 Radius: keycap 3px, key 4px, control 6px, dialog 10px, pill 9999px
 North Star: "Two Voices"
 Rules:
-- The Live Pink Rule. Hot pink appears only for running, focus, drop targets and the
+- The Live Pink Rule. Hot pink appears only for running, focus, drop targets, the changed-state flag and the still brand mark (rail wordmark, current page icon; ADR 0045).
 - The Mixed-Token Rule. Shadows, washes and hovers are `color-mix()` of a token (ink at 45%,
 - The Whole Pixel Rule. Silkscreen is set only at 8 (drawn keycaps only), 16, 32 or 48px, weight 400, no letter
 - The Two Voices Rule. Silkscreen is for what the machine listens for, sends or reads.
@@ -171,7 +171,7 @@ Elevation:
 - Keycaps: sculpted shading in literal greys on the drawn keyboard only (`--kb-*` in styles.css, a light and a dark set).
 LED blue: `#2B59FF` is the colour a key pulses on the real keyboard while its macro runs (engine `light.rs`), and the default of a setting (Settings → Keyboard); the board's running-key glow mirrors it. Hardware data, not a theme token: it doesn't change in dark.
 Don't:
-- Don't use hot pink for anything that isn't live, focus or a drop target.
+- Don't use hot pink for anything that isn't live, focus, a drop target or the rail's brand mark; at rest pink never pulses or fills a plate.
 - Don't use red for "off" or "removed"; errors only (ADR 0013).
 - Don't stack cards or add shadows to separate content; use hairlines.
 - Don't add Logitech branding or G910 extras to the drawn keyboard, or ship Kiar's photo.

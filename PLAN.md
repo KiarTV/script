@@ -197,7 +197,7 @@ Settings), what's running, and Stop all · Pause pinned at the bottom on every p
 
 **Design tokens (2026-12 redesign, ADR 0014; DESIGN.md has the details):**
 - Colors: ground `#F1F1F4`, surface `#FFFFFF`, ink `#0B0B0F`, muted `#55555F`,
-  border `#E3E3E8`, hot pink (live/running, focus) `#FF2E7E` on `#FFE8F1`,
+  border `#E3E3E8`, hot pink (live/running, focus, the rail's still brand mark) `#FF2E7E` on `#FFE8F1`,
   lens blue (pictures, selection) `#3355FF` on `#EEF1FF`, highlighter (read text)
   `#FFE14D`, off `#C6C6CF`, errors only `#C4122F` on `#FFF0F2` (ADR 0013)
 - Step colors: watch area `#E3E3E8`, find picture `#3355FF`, read text `#FFE14D`,
