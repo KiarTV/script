@@ -211,6 +211,14 @@ fn share<S: Pipe>(
             (true, Some((_, name))) if !a_game(&name) => {
                 return Err(format!("put the game in front first ({name} is in front)"));
             }
+            // Discord shares only in a call, and says "ok" to a toggle outside one.
+            (true, Some(_))
+                if rpc
+                    .command("GET_SELECTED_VOICE_CHANNEL", json!({}))?
+                    .is_null() =>
+            {
+                return Err("join a voice channel first: Discord only shares in a call".into());
+            }
             (true, Some((pid, name))) => {
                 eprintln!("discord: Go Live with {name} (pid {pid})");
                 json!({ "pid": pid })
@@ -608,6 +616,7 @@ mod tests {
         let fake = FakeDiscord::new(|msg| match msg["cmd"].as_str() {
             None => json!({ "evt": "READY" }),
             Some("TOGGLE_SCREENSHARE") => json!({ "data": null }),
+            Some("GET_SELECTED_VOICE_CHANNEL") => json!({ "data": { "id": "1" } }),
             _ => json!({ "evt": "ERROR", "data": { "message": "?" } }),
         });
         let mut rpc = Rpc::open(fake, "1").unwrap();
@@ -633,6 +642,22 @@ mod tests {
             .map(|m| m["args"].clone())
             .collect();
         assert_eq!(toggles, [json!({ "pid": 42 }), json!({})]);
+    }
+
+    #[test]
+    fn share_needs_a_call() {
+        let fake = FakeDiscord::new(|msg| match msg["cmd"].as_str() {
+            None => json!({ "evt": "READY" }),
+            Some("GET_SELECTED_VOICE_CHANNEL") => json!({ "data": null }),
+            _ => json!({ "data": null }),
+        });
+        let mut rpc = Rpc::open(fake, "1").unwrap();
+        assert_eq!(
+            share(&mut rpc, None, Some((42, "game.exe".into()))),
+            Err("join a voice channel first: Discord only shares in a call".into())
+        );
+        let sent = rpc.into_inner().inbox;
+        assert!(sent.iter().all(|m| m["cmd"] != "TOGGLE_SCREENSHARE"));
     }
 
     #[test]
