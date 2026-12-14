@@ -45,8 +45,8 @@ export function Plugins({ onBack }: { onBack: () => void }) {
       }
     >
       <p className="mt-6 mb-6 max-w-[620px] text-[15px] leading-snug text-muted">
-        Extras from Kiar's store, like Discord or the lights of your keyboard. Each runs as its own small program, and
-        Macro tool only starts ones Kiar signed.
+        Extras like Discord or the lights of your keyboard. Each runs as its own small program, and Macro tool only
+        starts signed ones.
       </p>
       {error && <ErrorNote>{error}</ErrorNote>}
       <div className="flex flex-col gap-4">
@@ -58,7 +58,7 @@ export function Plugins({ onBack }: { onBack: () => void }) {
       <section aria-label="From the store" className="mt-8 flex flex-col gap-4 border-t border-border pt-7">
         <h2 className={sectionTitle}>From the store</h2>
         {!signedIn ? (
-          <p className="m-0 text-sm text-muted">Sign in on the Account page to see Kiar's plugins.</p>
+          <p className="m-0 text-sm text-muted">Sign in on the Account page to see the store.</p>
         ) : notInstalled.length === 0 ? (
           <p className="m-0 text-sm text-muted">You have every plugin in the store.</p>
         ) : (

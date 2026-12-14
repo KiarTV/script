@@ -3,7 +3,6 @@ import { invoke } from "@tauri-apps/api/core";
 import { Page, Pills, Row, Section, Switch, outlineBtn } from "../macros/parts";
 import { LANGS, SIZES, type Lang, type Size } from "../macros/layouts";
 import { PHOTO_FILE, RUN_COLOR, useBoardPrefs } from "../macros/boardPrefs";
-import { useFirstRun } from "./FirstRun";
 import { useTheme, type Theme } from "./theme";
 import { useNav } from "../shell/Rail";
 import { Plugins } from "../plugins/Plugins";
@@ -11,7 +10,6 @@ import { StartWithWindows } from "./StartWithWindows";
 import { UpdateSettings } from "./Update";
 
 export function AppSettings() {
-  const show = useFirstRun((s) => s.show);
   const { photo, lang, size, runColor, detected, set } = useBoardPrefs();
   const detectedName = LANGS.find((l) => l.value === detected)?.label ?? "";
   const { theme, set: setTheme } = useTheme();
@@ -19,7 +17,7 @@ export function AppSettings() {
   if (sub === "plugins") return <Plugins onBack={() => goSub(null)} />;
   return (
     <Page title="Settings">
-      <Section title="Plugins" hint="Extras from Kiar's store: Discord, keyboard lights, G HUB import and G-keys.">
+      <Section title="Plugins" hint="Extras like Discord or keyboard lights.">
         <Row label="Installed plugins" hint="Turn them on or off, connect them, and pick how their keys light up.">
           <button type="button" className={outlineBtn} onClick={() => goSub("plugins")}>
             Open plugins
@@ -85,19 +83,11 @@ export function AppSettings() {
           </Row>
         )}
       </Section>
-      <Section title="Safety" hint="Good to know before you use macros in a game.">
+      <Section title="Safety" hint="Always there, whatever a macro does.">
         <Row label="Stop key" hint="Stops every macro at once, in any window. It can't be changed, so it always works.">
           <kbd className="rounded-[6px] border-[1.5px] border-b-4 border-ink bg-surface px-2.5 py-2 font-pixel text-[16px] leading-none">
             Pause
           </kbd>
-        </Row>
-        <Row
-          label="Online games"
-          hint="Many games forbid macros and ban accounts for them. This app doesn't hide from anti-cheat."
-        >
-          <button type="button" onClick={show} className={outlineBtn}>
-            Show the first-start note
-          </button>
         </Row>
       </Section>
     </Page>

@@ -1,13 +1,12 @@
 // First-run note (PLAN.md Phase 5, §6 rules 1 and 5): the panic key and the ban warning,
-// once, before anything else. Settings can show it again.
+// once, before anything else.
 import { create } from "zustand";
 import { Dialog, primaryBtn } from "../macros/parts";
 
 const KEY = "macro-tool:first-run-seen";
 
-export const useFirstRun = create<{ open: boolean; show: () => void; done: () => void }>((set) => ({
+export const useFirstRun = create<{ open: boolean; done: () => void }>((set) => ({
   open: localStorage.getItem(KEY) === null,
-  show: () => set({ open: true }),
   done: () => {
     localStorage.setItem(KEY, "1");
     set({ open: false });

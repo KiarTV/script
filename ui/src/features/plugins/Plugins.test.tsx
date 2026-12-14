@@ -34,7 +34,7 @@ const discord: PluginInfo = {
 };
 
 test("a plugin's card: what it adds, its buttons with their answer, on/off; a blocked one says why", async () => {
-  list = [discord, { id: "evil", manifest: null, status: { kind: "refused", why: "it isn't signed by Kiar" } }];
+  list = [discord, { id: "evil", manifest: null, status: { kind: "refused", why: "it isn't signed for Macro tool" } }];
   render(<Plugins onBack={() => {}} />);
 
   const card = await screen.findByRole("region", { name: "Discord" });
@@ -46,7 +46,7 @@ test("a plugin's card: what it adds, its buttons with their answer, on/off; a bl
   fireEvent.click(screen.getByRole("button", { name: "Discord is on" }));
   await waitFor(() => expect(calls).toContainEqual(["plugin_set_on", { id: "discord", on: false }]));
 
-  expect(screen.getByText("Blocked: it isn't signed by Kiar")).toBeTruthy();
+  expect(screen.getByText("Blocked: it isn't signed for Macro tool")).toBeTruthy();
   // Installing from a folder is Kiar's tool only.
   expect(screen.queryByRole("region", { name: "Install from a folder" })).toBeNull();
 });

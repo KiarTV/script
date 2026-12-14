@@ -25,7 +25,7 @@ pub fn verify(key: &[u8; 32], manifest: &[u8], sig: &[u8], exe: &[u8]) -> Result
     let key = VerifyingKey::from_bytes(key).map_err(|_| refused("this app has no plugin key"))?;
     let sig = Signature::from_slice(sig).map_err(|_| refused("its signature is damaged"))?;
     key.verify_strict(manifest, &sig)
-        .map_err(|_| refused("it isn't signed by Kiar"))?;
+        .map_err(|_| refused("it isn't signed for Macro tool"))?;
     let m: Manifest =
         serde_json::from_slice(manifest).map_err(|_| refused("its manifest can't be read"))?;
     if !valid_id(&m.id) || m.version.trim().is_empty() {

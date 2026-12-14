@@ -170,7 +170,7 @@ let plugins: { id: string; manifest: object | null; status: { kind: string; why?
     }),
     status: { kind: "running" },
   },
-  { id: "razer", manifest: null, status: { kind: "refused", why: "it isn't signed by Kiar" } },
+  { id: "razer", manifest: null, status: { kind: "refused", why: "it isn't signed for Macro tool" } },
 ];
 
 // A drawn stand-in for a game frame, with a "bobber" a bit off from the template.
