@@ -196,15 +196,25 @@ fn volume<S: Pipe>(
     Ok(None)
 }
 
-/// Starts (`to` true), stops or flips Go Live of the process `pid`. Discord only has a flip,
+/// Starts (`to` true), stops or flips Go Live of the app in front. Discord only has a flip,
 /// so it's sent only when the state has to change. Answers the new state.
-fn share<S: Pipe>(rpc: &mut Rpc<S>, to: Option<bool>, pid: Option<u32>) -> Result<bool, String> {
+fn share<S: Pipe>(
+    rpc: &mut Rpc<S>,
+    to: Option<bool>,
+    front: Option<(u32, String)>,
+) -> Result<bool, String> {
     let now = rpc.sharing()?;
     let want = to.unwrap_or(!now);
     if want != now {
-        let args = match (want, pid) {
+        let args = match (want, front) {
             (true, None) => return Err("there's no window in front to share".into()),
-            (true, Some(pid)) => json!({ "pid": pid }),
+            (true, Some((_, name))) if !a_game(&name) => {
+                return Err(format!("put the game in front first ({name} is in front)"));
+            }
+            (true, Some((pid, name))) => {
+                eprintln!("discord: Go Live with {name} (pid {pid})");
+                json!({ "pid": pid })
+            }
             (false, _) => json!({}),
         };
         rpc.command("TOGGLE_SCREENSHARE", args)?;
@@ -212,13 +222,61 @@ fn share<S: Pipe>(rpc: &mut Rpc<S>, to: Option<bool>, pid: Option<u32>) -> Resul
     Ok(want)
 }
 
-/// The process of the window in front: the game, when a key is pressed in it.
-fn front_pid() -> Option<u32> {
+/// The desktop, Discord itself and this app are never what you mean to stream.
+fn a_game(exe: &str) -> bool {
+    const NOT: [&str; 9] = [
+        "explorer.exe",
+        "discord.exe",
+        "discordptb.exe",
+        "discordcanary.exe",
+        "macro tool.exe",
+        "macro-tool.exe",
+        "searchhost.exe",
+        "startmenuexperiencehost.exe",
+        "shellexperiencehost.exe",
+    ];
+    !NOT.contains(&exe.to_lowercase().as_str())
+}
+
+/// The process of the window in front and its exe name: the game, when a key is pressed in it.
+fn front_app() -> Option<(u32, String)> {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::{
+        OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+        QueryFullProcessImageNameW,
+    };
     use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+    use windows::core::PWSTR;
     let mut pid = 0u32;
-    // SAFETY: plain Win32 calls; only `pid` is written.
-    unsafe { GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid)) };
-    (pid != 0).then_some(pid)
+    // SAFETY: plain Win32 calls; only `pid`, `buf` and `len` are written, the handle is closed.
+    let name = unsafe {
+        GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid));
+        if pid == 0 {
+            return None;
+        }
+        let mut buf = [0u16; 1024];
+        let mut len = buf.len() as u32;
+        match OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
+            Ok(h) => {
+                let ok = QueryFullProcessImageNameW(
+                    h,
+                    PROCESS_NAME_WIN32,
+                    PWSTR(buf.as_mut_ptr()),
+                    &mut len,
+                );
+                let _ = CloseHandle(h);
+                ok.ok()
+                    .map(|_| String::from_utf16_lossy(&buf[..len as usize]))
+            }
+            Err(_) => None,
+        }
+    };
+    let name = name
+        .as_deref()
+        .and_then(|p| p.rsplit('\\').next())
+        .unwrap_or("?")
+        .to_owned();
+    Some((pid, name))
 }
 
 /// Every voice and stage channel of every server, for "Join a channel".
@@ -292,7 +350,7 @@ fn act<S: Pipe>(
             rpc.command_for("SELECT_VOICE_CHANNEL", args, JOIN_WAIT)
                 .map(|_| None)
         }
-        "share_game" => share(rpc, to, front_pid()).map(Some),
+        "share_game" => share(rpc, to, front_app()).map(Some),
         other => Err(format!("no action {other:?}")),
     }
 }
@@ -555,13 +613,18 @@ mod tests {
         let mut rpc = Rpc::open(fake, "1").unwrap();
         let update =
             |active| json!({ "evt": "SCREENSHARE_STATE_UPDATE", "data": { "active": active } });
-        assert_eq!(share(&mut rpc, None, Some(42)), Ok(true)); // off → on
+        let game = || Some((42, "RobloxPlayerBeta.exe".to_owned()));
+        assert_eq!(share(&mut rpc, None, game()), Ok(true)); // off → on
         rpc.stream_mut().push(update(true));
-        assert_eq!(share(&mut rpc, Some(true), Some(42)), Ok(true)); // already on
-        assert_eq!(share(&mut rpc, None, Some(42)), Ok(false)); // on → off
+        assert_eq!(share(&mut rpc, Some(true), game()), Ok(true)); // already on
+        assert_eq!(share(&mut rpc, None, game()), Ok(false)); // on → off
         rpc.stream_mut().push(update(false));
-        assert_eq!(share(&mut rpc, Some(false), Some(42)), Ok(false)); // already off
+        assert_eq!(share(&mut rpc, Some(false), game()), Ok(false)); // already off
         assert!(share(&mut rpc, Some(true), None).is_err()); // nothing in front
+        assert_eq!(
+            share(&mut rpc, None, Some((7, "explorer.exe".into()))),
+            Err("put the game in front first (explorer.exe is in front)".into())
+        ); // the desktop is no game
         let toggles: Vec<Value> = rpc
             .into_inner()
             .inbox

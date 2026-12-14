@@ -183,6 +183,10 @@ impl<S: Pipe> Rpc<S> {
     fn note(&mut self, frame: &Value) {
         if frame["evt"] == "SCREENSHARE_STATE_UPDATE" {
             self.sharing = frame["data"]["active"].as_bool().unwrap_or(false);
+            eprintln!(
+                "discord: Go Live is {}",
+                if self.sharing { "on" } else { "off" }
+            );
             return;
         }
         let error = frame["evt"] == "ERROR";
