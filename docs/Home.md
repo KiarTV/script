@@ -20,6 +20,9 @@ Claude's context. How Claude reads and writes here: `.claude/skills/vault/SKILL.
 | `decisions/` | ADRs (`NNNN-title.md`), as CLAUDE.md asks | Claude via `node scripts/vault.mjs adr` |
 | `templates/` | Templates for Obsidian (Templates + Daily notes plugins) | — |
 
+This is the standard project vault (same layout in Kiar's other projects; template in his
+brain under `setup/project-vault`). `node scripts/vault.mjs check` finds broken links.
+
 Root docs outside the vault: `PLAN.md` (scope and phases), `DESIGN.md`, `PRODUCT.md`,
 `CLAUDE.md`.
 
