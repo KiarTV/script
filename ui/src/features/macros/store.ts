@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { listen } from "@tauri-apps/api/event";
 import { api, type MacroEvent } from "./api";
 import type { HotkeyMode, Macro, PluginKey } from "./types";
-import { useBoardPrefs } from "./boardPrefs";
+import { useBoardPrefs, type PluginLight } from "./boardPrefs";
 import { fromBase64, type MacroClip } from "./clip";
 
 export interface MacroError {
@@ -57,7 +57,7 @@ interface MacrosState {
   unassign: (id: string) => Promise<void>;
   /** Puts a plugin action on a key (ADR 0035): a macro the list doesn't show, named like the
    * action. It replaces a plugin action already on that key; other macros there keep it. */
-  addPluginKey: (keys: string, mode: HotkeyMode, key: PluginKey, name: string, color?: string) => Promise<void>;
+  addPluginKey: (keys: string, mode: HotkeyMode, key: PluginKey, name: string, light: Macro["light"]) => Promise<void>;
   /** Adds a copied macro with its pictures (ADR 0032): a new id, off and on no key, so it
    * can't run until you put it on one. */
   /** A copied macro as a new one; with `keys`, on that key (sharing it). */
@@ -146,7 +146,13 @@ export const useMacros = create<MacrosState>()((set, get) => ({
     // The engine starts with blue: give it this PC's colour now and on every change.
     const push = (color: string) => void api.setRunColor(color).catch(() => undefined);
     push(useBoardPrefs.getState().runColor);
-    const offColor = useBoardPrefs.subscribe((p, was) => p.runColor !== was.runColor && push(p.runColor));
+    const pushPlugins = (l: Record<string, PluginLight>) =>
+      Object.entries(l).forEach(([id, { color, pulse }]) => void api.setPluginLight(id, color, pulse).catch(() => undefined));
+    pushPlugins(useBoardPrefs.getState().pluginLight);
+    const offColor = useBoardPrefs.subscribe((p, was) => {
+      if (p.runColor !== was.runColor) push(p.runColor);
+      if (p.pluginLight !== was.pluginLight) pushPlugins(p.pluginLight);
+    });
     return () => {
       offs.forEach((off) => off());
       offColor();
@@ -202,13 +208,12 @@ export const useMacros = create<MacrosState>()((set, get) => ({
     else if (m) await save(offKey(m));
   },
 
-  addPluginKey: async (keys, mode, key, name, color) => {
+  addPluginKey: async (keys, mode, key, name, light) => {
     const { macros, remove, save } = useMacros.getState();
     const there = (m: Macro) => m.trigger.kind === "hotkey" && m.trigger.keys.toLowerCase() === keys.toLowerCase();
     for (const m of macros.filter((m) => m.plugin_key && there(m))) await remove(m.id);
     const m = await api.createMacro(name);
     set((s) => ({ macros: [...s.macros, m] }));
-    const light = color ? { color } : null;
     await save({ ...m, enabled: true, trigger: { kind: "hotkey", keys, mode }, plugin_key: key, light });
   },
 

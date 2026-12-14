@@ -121,6 +121,9 @@ impl From<MacroFile> for Macro {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Light {
     pub color: String,
+    /// Plugin keys only: pulse (true) or steady (false) while on; None = the plugin's default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pulse: Option<bool>,
 }
 
 fn one() -> u32 {
@@ -831,6 +834,7 @@ mod tests {
         assert_eq!(m.permissions, vec!["input", "screen"]);
         m.light = Some(Light {
             color: "#2B59FF".into(),
+            pulse: None,
         });
         m.derive_permissions();
         assert_eq!(m.permissions, vec!["input", "screen", "lighting"]);

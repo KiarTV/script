@@ -236,6 +236,20 @@ pub fn set_run_color(state: State<AppState>, color: String) -> CmdResult<()> {
     Ok(())
 }
 
+/// Settings → Plugins: how a plugin's keys light while on, unless the key picks its own.
+#[tauri::command]
+pub fn set_plugin_light(
+    state: State<AppState>,
+    plugin: String,
+    color: String,
+    pulse: bool,
+) -> CmdResult<()> {
+    let rgb = engine::light::parse_color(&color)
+        .ok_or_else(|| format!("{color:?} is not a colour like #FF0000"))?;
+    state.engine.set_plugin_light(&plugin, rgb, pulse);
+    Ok(())
+}
+
 #[derive(serde::Serialize)]
 pub struct Tested {
     frame: Frozen,

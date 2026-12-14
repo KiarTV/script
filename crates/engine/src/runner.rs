@@ -4,6 +4,7 @@ use crate::{
     Error, Result, codegen,
     host::MacroHost,
     hotkey::{Hotkey, HotkeyState},
+    light::Lit,
     model::{HotkeyMode, Macro, PluginKey, Trigger},
 };
 use std::{
@@ -166,6 +167,8 @@ pub(crate) struct Inner {
     run_lit: Mutex<HashMap<String, Lit>>,
     /// Plugin-key macros whose switch the plugin last said is on (ADR 0035).
     plugin_on: Mutex<HashSet<String>>,
+    /// Each plugin's light for its keys that are on, from Settings → Plugins.
+    plugin_light: Mutex<HashMap<String, Lit>>,
     /// Plugin-key presses, done one after another off the key hook's thread.
     plugin_jobs: mpsc::Sender<PluginJob>,
     /// What each macro's scripts `remember`, by macro id, until the app closes (ADR 0028).
@@ -200,6 +203,7 @@ impl Engine {
             run_color: Mutex::new(crate::light::RUN_COLOR),
             run_lit: Mutex::default(),
             plugin_on: Mutex::default(),
+            plugin_light: Mutex::default(),
             plugin_jobs,
             memory: Mutex::default(),
             backends,
@@ -399,6 +403,12 @@ impl Engine {
         refresh_lights(&self.inner);
     }
 
+    /// The light of `plugin`'s keys that are on and have none of their own (Settings → Plugins).
+    pub fn set_plugin_light(&self, plugin: &str, rgb: (u8, u8, u8), pulse: bool) {
+        lock(&self.inner.plugin_light).insert(plugin.to_owned(), (rgb, pulse));
+        refresh_lights(&self.inner);
+    }
+
     pub fn is_running(&self, id: &str) -> bool {
         lock(&self.inner.running).contains_key(id)
     }
@@ -431,8 +441,6 @@ enum Op {
 
 /// A plugin-key macro's id, what it calls, `to` (none = flip), and when the key went.
 type PluginJob = (String, PluginKey, Option<bool>, std::time::Instant);
-/// A lit key's colour and whether it pulses.
-type Lit = ((u8, u8, u8), bool);
 
 fn plugin_worker(inner: &Weak<Inner>, jobs: &mpsc::Receiver<PluginJob>) {
     for (id, key, to, pressed) in jobs {
@@ -507,26 +515,41 @@ fn run_light(m: &Macro, bank: u8, default: (u8, u8, u8)) -> Option<(String, (u8,
 
 /// Pulses the key of every running macro and gives back keys no macro runs on any more.
 /// Where macros of two banks share a G-key, the current bank's colour wins. A plugin key
-/// that's on (Discord muted, live) looks the same as a running macro.
+/// that's on (Discord muted, live) is lit in its own light, else its plugin's (Settings),
+/// else steady red.
 fn refresh_lights(inner: &Inner) {
     let mut lit = lock(&inner.run_lit);
     let mut ids: Vec<String> = lock(&inner.running).keys().cloned().collect();
     ids.extend(lock(&inner.plugin_on).iter().cloned());
     let bank = inner.bank.load(Ordering::Relaxed);
-    let default = *lock(&inner.run_color);
+    let run = *lock(&inner.run_color);
+    let plugin_light = lock(&inner.plugin_light).clone();
     let mut want: HashMap<String, Lit> = HashMap::new();
     let mut current = HashSet::new();
     {
         let macros = lock(&inner.macros);
         for a in ids.iter().filter_map(|id| macros.get(id)) {
+            let (default, pulse) = match &a.m.plugin_key {
+                Some(k) => {
+                    let (rgb, pulse) = plugin_light
+                        .get(&k.plugin)
+                        .copied()
+                        .unwrap_or(crate::light::PLUGIN_ON);
+                    (
+                        rgb,
+                        a.m.light.as_ref().and_then(|l| l.pulse).unwrap_or(pulse),
+                    )
+                }
+                None => (run, true),
+            };
             let Some((key, rgb, here)) = run_light(&a.m, bank, default) else {
                 continue;
             };
             if here {
                 current.insert(key.clone());
-                want.insert(key, (rgb, true));
+                want.insert(key, (rgb, pulse));
             } else if !current.contains(&key) {
-                want.insert(key, (rgb, true));
+                want.insert(key, (rgb, pulse));
             }
         }
     }

@@ -94,3 +94,22 @@ app's run colour by default, other bank in yellow: exactly like a running macro
 (`refresh_lights`). `light::ON_COLOR` is gone; the key page saves a colour only when it
 differs from the run colour. Keys made before keep the red they saved: pick a colour on
 their key page.
+
+## Update 2026-12-14 (later): plugin keys get their own light, steady red by default
+
+Kiar: mute and deafen should simply light in a chosen colour while on; red by default for
+Discord; for every plugin he can change the colour and the animation, the default included.
+This replaces the "looks like a running macro" update above.
+
+- A plugin key that's on is lit in its own light, else its plugin's, else steady red
+  (`light::PLUGIN_ON`). `Light` got `pulse` (plugin keys only): true pulses, false is
+  steady, missing = the plugin's.
+- Settings → Plugins: each plugin with a switch action has "Keys that are on" (colour +
+  Steady / Pulse). Kept on this PC (`boardPrefs.pluginLight`, like the run colour) and sent
+  to the engine (`set_plugin_light`) at start and on change.
+- The key page saves only what differs from the plugin's light, so changing the plugin's
+  default changes every key that didn't pick its own.
+- One rule for every plugin; the built-in default (steady red) is Claude's choice for all of
+  them, not only Discord. A different default per plugin would come from its manifest.
+- Not done: the drawn key on the key page doesn't animate the pulse, and the board on screen
+  still doesn't show plugin keys that are on.

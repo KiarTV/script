@@ -1,6 +1,7 @@
 // Settings → Plugins (ADR 0034): what's installed, on/off, each plugin's own buttons.
 import { useEffect, useState } from "react";
-import { ErrorNote, InfoNote, Page, Switch, card, field, outlineBtn, primaryBtn, sectionTitle } from "../macros/parts";
+import { ErrorNote, InfoNote, Page, Seg, Switch, card, field, outlineBtn, primaryBtn, sectionTitle } from "../macros/parts";
+import { PLUGIN_LIGHT, useBoardPrefs, type PluginLight } from "../macros/boardPrefs";
 import { useMacros } from "../macros/store";
 import { useAccount } from "../account/store";
 import { adds, pluginApi, usePlugins, watchPlugins, type PluginInfo, type Status, type StorePlugin } from "./store";
@@ -120,6 +121,7 @@ function PluginCard({ p, onChange }: { p: PluginInfo; onChange: () => Promise<vo
           ))}
         </ul>
       )}
+      {m?.actions.some((a) => a.switch) && <LightPick plugin={p.id} />}
       <div className="flex flex-wrap gap-2">
         {p.status.kind === "running" &&
           m?.settings.map((s) => (
@@ -221,5 +223,49 @@ function InstallFolder({ onDone }: { onDone: () => Promise<void> }) {
       </div>
       {note && (note.ok ? <InfoNote>{note.text}</InfoNote> : <ErrorNote>{note.text}</ErrorNote>)}
     </section>
+  );
+}
+
+/** How a key lights while it's on: a colour, steady or pulsing. */
+export function LightEdit({ light, onChange, label }: { light: PluginLight; onChange: (l: PluginLight) => void; label: string }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2.5">
+      <input
+        type="color"
+        aria-label={`${label}: colour`}
+        value={light.color}
+        onChange={(e) => onChange({ ...light, color: e.target.value })}
+        className="box-border min-h-11 w-14 cursor-pointer rounded-[6px] border-[1.5px] border-border bg-surface p-1"
+      />
+      <Seg<"steady" | "pulse">
+        label={`${label}: animation`}
+        value={light.pulse ? "pulse" : "steady"}
+        options={[
+          { value: "steady", label: "Steady" },
+          { value: "pulse", label: "Pulse" },
+        ]}
+        onPick={(v) => onChange({ ...light, pulse: v === "pulse" })}
+      />
+    </div>
+  );
+}
+
+/** A plugin's default light for its keys that are on (Discord muted): steady red unless changed. */
+function LightPick({ plugin }: { plugin: string }) {
+  const light = useBoardPrefs((s) => s.pluginLight[plugin] ?? PLUGIN_LIGHT);
+  const put = (l: PluginLight) => useBoardPrefs.getState().set({ pluginLight: { ...useBoardPrefs.getState().pluginLight, [plugin]: l } });
+  const changed = light.color.toLowerCase() !== PLUGIN_LIGHT.color || light.pulse !== PLUGIN_LIGHT.pulse;
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="text-[13px] font-semibold text-muted">Keys that are on light up like this, unless a key has its own</span>
+      <div className="flex flex-wrap items-center gap-2.5">
+        <LightEdit light={light} onChange={put} label="Keys that are on" />
+        {changed && (
+          <button type="button" className={outlineBtn} onClick={() => put(PLUGIN_LIGHT)}>
+            Back to steady red
+          </button>
+        )}
+      </div>
+    </div>
   );
 }

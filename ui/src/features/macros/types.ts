@@ -111,7 +111,8 @@ export interface Macro {
   asset_info: Record<string, { window_w: number; window_h: number }>;
   permissions: string[];
   /** The colour its own key pulses in while it runs, `#RRGGBB`; null = lens blue (ADR 0024). */
-  light: { color: string } | null;
+  /** Plugin keys only: `pulse` true/false while on; missing = the plugin's default (Settings → Plugins). */
+  light: { color: string; pulse?: boolean } | null;
   /** A key that only calls a plugin's action, made from the board's right-click menu (ADR 0035). */
   plugin_key?: PluginKey | null;
   /** Every wait lasts up to this many ms longer, at random (ADR 0037). Missing = 0. */

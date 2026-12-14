@@ -8,6 +8,11 @@ pub const RUN_COLOR: (u8, u8, u8) = (0x2B, 0x59, 0xFF);
 /// A G-key whose running macro is on another bank than the current one (the highlight
 /// yellow), so the LED doesn't say the current bank's macro runs (ADR 0024).
 pub const OTHER_BANK_COLOR: (u8, u8, u8) = (0xFF, 0xE1, 0x4D);
+/// A plugin key that's on (Discord muted), unless Settings → Plugins or the key picks
+/// another light: steady red (ADR 0035).
+pub const PLUGIN_ON: Lit = ((0xFF, 0x00, 0x00), false);
+/// A lit key's colour and whether it pulses.
+pub type Lit = ((u8, u8, u8), bool);
 
 /// `#RRGGBB` → (r, g, b).
 pub fn parse_color(s: &str) -> Option<(u8, u8, u8)> {

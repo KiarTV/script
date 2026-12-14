@@ -355,7 +355,8 @@ export function MacroEditor({ saved }: { saved: Macro }) {
         className="box-border flex max-w-[280px] flex-[1_1_240px] flex-col gap-1.5 border-r border-border bg-ground px-3.5 py-5 @max-[880px]:hidden"
       >
         {back("mb-2.5 flex")}
-        {macros.map((m) => {
+        {/* Plugin keys have their own page (from the board), not the editor (ADR 0035). */}
+        {macros.filter((m) => !m.plugin_key).map((m) => {
           const current = m.id === saved.id;
           return (
             <button

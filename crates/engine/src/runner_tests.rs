@@ -622,6 +622,7 @@ fn macro_light_is_on_while_running_and_script_lights_are_given_back() {
     };
     m.light = Some(crate::model::Light {
         color: "#2B59FF".into(),
+        pulse: None,
     });
     m.code_manual = true;
     m.code = Some(
@@ -662,6 +663,7 @@ fn a_g_key_running_on_another_bank_pulses_yellow_and_the_current_bank_wins() {
         };
         m.light = Some(crate::model::Light {
             color: color.into(),
+            pulse: None,
         });
         let id = m.id.clone();
         r.engine.upsert(m).unwrap();
@@ -721,6 +723,7 @@ fn bad_lights_are_refused() {
     let mut m = macro_with(HotkeyMode::Once, None);
     m.light = Some(crate::model::Light {
         color: "blue".into(),
+        pulse: None,
     });
     assert!(r.engine.upsert(m.clone()).is_err());
     m.light = None;
@@ -943,8 +946,8 @@ fn a_plugin_key_calls_its_plugin_without_a_run_and_is_red_while_on() {
 
     r.engine.key_event(0x7D, true); // F14
     r.engine.key_event(0x7D, false);
-    // On = lit like a running macro: pulsing in the run colour.
-    wait_until("muted", || lights().contains(&"pulse G2 43,89,255".to_owned()));
+    // On = steady red by default.
+    wait_until("muted", || lights().contains(&"set G2 255,0,0".to_owned()));
     r.engine.key_event(0x7D, true);
     r.engine.key_event(0x7D, false);
     wait_until("unmuted", || {
@@ -974,12 +977,18 @@ fn a_plugin_key_calls_its_plugin_without_a_run_and_is_red_while_on() {
     wait_until("error", || !errors(&r).is_empty());
     assert_eq!(errors(&r), ["None: Discord isn't running"]);
 
-    // A key with its own colour pulses in it while on, like a running macro.
+    // A key with its own colour is lit in it while on, steady like its plugin's default.
     let mut green = key(HotkeyMode::Toggle, "F17", "mute"); // G5 · M1
     green.light = Some(crate::model::Light {
         color: "#00FF00".into(),
+        pulse: None,
     });
     r.engine.upsert(green).unwrap();
     r.engine.key_event(0x80, true);
-    wait_until("green", || lights().iter().any(|l| l == "pulse G5 0,255,0"));
+    wait_until("green", || lights().iter().any(|l| l == "set G5 0,255,0"));
+    // Settings → Plugins makes Discord's keys pulse: the key keeps its colour, takes the pulse.
+    r.engine.set_plugin_light("discord", (0, 0, 255), true);
+    wait_until("pulsing", || {
+        lights().last().map(String::as_str) == Some("pulse G5 0,255,0")
+    });
 }

@@ -26,9 +26,18 @@ interface Prefs {
   size: Size;
   /** The key colour of a running macro without its own (the engine's lens blue). */
   runColor: string;
+  /** How each plugin's keys light while on, by plugin id; missing = PLUGIN_LIGHT. */
+  pluginLight: Record<string, PluginLight>;
 }
 
 export const RUN_COLOR = "#2b59ff";
+export interface PluginLight {
+  color: string;
+  pulse: boolean;
+}
+/** A plugin key that's on, unless Settings → Plugins says otherwise (engine `light::PLUGIN_ON`). */
+export const PLUGIN_LIGHT: PluginLight = { color: "#ff0000", pulse: false };
+const isColor = (c: unknown): c is string => typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c);
 
 /** Saved choices, checked value by value: anything unknown falls back to the default. */
 function load(): Prefs {
@@ -42,7 +51,12 @@ function load(): Prefs {
     photo: typeof saved.photo === "boolean" ? saved.photo : localStorage.getItem(OLD_PHOTO_KEY) !== "0",
     lang: LANGS.some((l) => l.value === saved.lang) ? (saved.lang as Lang) : "auto",
     size: SIZES.some((s) => s.value === saved.size) ? (saved.size as Size) : "100",
-    runColor: typeof saved.runColor === "string" && /^#[0-9a-f]{6}$/i.test(saved.runColor) ? saved.runColor : RUN_COLOR,
+    runColor: isColor(saved.runColor) ? saved.runColor : RUN_COLOR,
+    pluginLight: Object.fromEntries(
+      Object.entries(typeof saved.pluginLight === "object" && saved.pluginLight ? saved.pluginLight : {}).filter(
+        ([, l]) => isColor((l as PluginLight | null)?.color) && typeof (l as PluginLight).pulse === "boolean",
+      ),
+    ) as Record<string, PluginLight>,
   };
 }
 
@@ -69,8 +83,8 @@ export const useBoardPrefs = create<Prefs & { detected: Lang; set: (p: Partial<P
   detected: guessLang(),
   set: (p) => {
     set(p);
-    const { photo, lang, size, runColor } = get();
-    localStorage.setItem(KEY, JSON.stringify({ photo, lang, size, runColor }));
+    const { photo, lang, size, runColor, pluginLight } = get();
+    localStorage.setItem(KEY, JSON.stringify({ photo, lang, size, runColor, pluginLight }));
   },
 }));
 void detectLang().then((detected) => useBoardPrefs.setState({ detected }));

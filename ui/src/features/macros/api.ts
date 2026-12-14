@@ -60,6 +60,8 @@ export const api = {
   captureWindow: (id: string, delayMs: number) => invoke<Frozen>("capture_window", { id, delayMs }),
   /** Settings: the pulse colour for macros without their own (ADR 0024). */
   setRunColor: (color: string) => invoke<null>("set_run_color", { color }),
+  /** Settings → Plugins: how a plugin's keys light while on. */
+  setPluginLight: (plugin: string, color: string, pulse: boolean) => invoke<null>("set_plugin_light", { plugin, color, pulse }),
   /** One look by step `index` of `m` (unsaved edits included), ADR 0023. */
   testLook: (m: Macro, index: number, delayMs: number) => invoke<Tested>("test_look", { m, index, delayMs }),
   saveTemplate: (id: string, name: string, rect: PxBox, round: boolean) =>

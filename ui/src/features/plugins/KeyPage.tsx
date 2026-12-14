@@ -8,8 +8,8 @@ import { keyLabel, parseHotkey } from "../macros/keyboard";
 import type { HotkeyMode } from "../macros/types";
 import { pluginApi, usePlugins, type PluginAction } from "./store";
 import { ChoicePicker } from "./Choices";
-import { useBoardPrefs } from "../macros/boardPrefs";
-
+import { PLUGIN_LIGHT, useBoardPrefs, type PluginLight } from "../macros/boardPrefs";
+import { LightEdit } from "./Plugins";
 
 const startValue = (a: PluginAction) => (a.value ? (a.value.min < 0 ? 10 : Math.round(a.value.max / 2)) : null);
 
@@ -42,9 +42,12 @@ export function KeyPage({ plugin, keys, onBack }: { plugin: string; keys: string
   const [value, setValue] = useState<number | string | null>(existing?.plugin_key?.value ?? (action ? startValue(action) : null));
   /** The picked entry's name, for the key's name ("Discord: Join a channel · Gaming"). */
   const [picked, setPicked] = useState<string | null>(null);
-  // Lit like a running macro while on: the app's run colour unless this key has its own.
-  const runColor = useBoardPrefs((st) => st.runColor);
-  const [color, setColor] = useState(existing?.light?.color ?? runColor);
+  // Lit while on: this key's own light, else its plugin's (Settings → Plugins).
+  const def = useBoardPrefs((st) => st.pluginLight[plugin] ?? PLUGIN_LIGHT);
+  const [light, setLight] = useState<PluginLight>({
+    color: existing?.light?.color ?? def.color,
+    pulse: existing?.light?.pulse ?? def.pulse,
+  });
   const [lit, setLit] = useState(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
@@ -103,7 +106,12 @@ export function KeyPage({ plugin, keys, onBack }: { plugin: string; keys: string
           : (existing?.name ?? label)
         : `${label}${typeof v === "number" ? ` ${amount(action, v)}` : ""}`;
       const key = { plugin, action: action.id, ...(v !== null ? { value: v } : {}) };
-      await useMacros.getState().addPluginKey(keys, keyMode, key, name, action.switch && color.toLowerCase() !== runColor.toLowerCase() ? color : undefined);
+      // Only what differs from the plugin's light is saved, so changing that changes this key too.
+      const ownPulse = light.pulse !== def.pulse;
+      const own = action.switch && (ownPulse || light.color.toLowerCase() !== def.color.toLowerCase());
+      await useMacros
+        .getState()
+        .addPluginKey(keys, keyMode, key, name, own ? { color: light.color, ...(ownPulse ? { pulse: light.pulse } : {}) } : null);
       onBack();
     } catch (e) {
       setNote({ ok: false, text: String(e) });
@@ -146,20 +154,13 @@ export function KeyPage({ plugin, keys, onBack }: { plugin: string; keys: string
     >
       <div className="mt-7 grid grid-cols-1 gap-x-12 gap-y-8 md:grid-cols-[240px_1fr]">
         <aside className="flex flex-col gap-5 md:sticky md:top-7 md:self-start">
-          <div className="flex items-end gap-5">
-            <KeyCap label={cap} color={action.switch ? color : null} lit={lit} />
+          <div className="flex flex-col gap-3">
+            <KeyCap label={cap} color={action.switch ? light.color : null} lit={lit} />
             {action.switch && (
-              <label className="flex flex-col gap-1.5 text-[13px] font-semibold text-muted">
-                Light
-                <input
-                  type="color"
-                  aria-label="Key colour while it's on"
-                  title="While it's on, the key pulses in this colour, like a running macro"
-                  value={color}
-                  onChange={(e) => setColor(e.target.value)}
-                  className="box-border min-h-11 w-14 cursor-pointer rounded-[6px] border-[1.5px] border-border bg-surface p-1"
-                />
-              </label>
+              <div className="flex flex-col gap-1.5">
+                <span className="text-[13px] font-semibold text-muted">Light while it's on</span>
+                <LightEdit light={light} onChange={setLight} label="Light while it's on" />
+              </div>
             )}
           </div>
           <div className="flex flex-col items-start gap-3">

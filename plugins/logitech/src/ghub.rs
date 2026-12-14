@@ -138,6 +138,7 @@ pub fn import(settings_json: &str, existing: &HashSet<String>) -> Result<Report>
         m.light = match (slot, macro_["color"]["hex"].as_str()) {
             (Some(_), Some(hex)) => Some(Light {
                 color: hex.to_uppercase(),
+                pulse: None,
             }),
             _ => None,
         };
