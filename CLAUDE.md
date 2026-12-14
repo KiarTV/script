@@ -5,8 +5,8 @@ OCR, then input actions. Tauri v2 (Rust) + React/TypeScript UI. Full scope, orde
 decisions: **PLAN.md** (read it first, every session).
 
 ## How to work here
-- Work on **one phase of PLAN.md at a time**, in order. Don't build later-phase
-  features early. Start each phase in plan mode and list the tasks before coding.
+- The phases in PLAN.md are over (2026-12-14): the product is nearly done. Work now is
+  small fixes and plugins, straight on `main`; no phase branches.
 - Small, reviewable commits: one milestone = one commit with a clear message.
 - Before adding or using any crate/package API, check current docs with **Context7**
   (Tauri v2, `windows`, `mlua`, `windows-capture`, `enigo`, `imageproc` change often).
