@@ -199,6 +199,19 @@ export function Section({ title, hint, children }: { title: string; hint?: React
   );
 }
 
+/** One setting inside a Section: its name and a short hint, the control beside it (or under it when wide). */
+export function Row({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="flex w-full flex-wrap items-center justify-between gap-x-6 gap-y-3 border-t border-border pt-5 first:border-t-0 first:pt-0">
+      <div className="flex min-w-0 flex-[1_1_240px] flex-col gap-0.5">
+        <span className="text-[15px] font-semibold">{label}</span>
+        {hint && <span className="text-[13px] leading-snug text-muted">{hint}</span>}
+      </div>
+      {children}
+    </div>
+  );
+}
+
 /** Something went wrong: announced right away. */
 export function ErrorNote({ children }: { children: ReactNode }) {
   return (

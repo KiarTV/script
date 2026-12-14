@@ -4,7 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { getVersion } from "@tauri-apps/api/app";
 import { create } from "zustand";
 import { Toast } from "../macros/editor/MacroEditor";
-import { outlineBtn } from "../macros/parts";
+import { Row, outlineBtn } from "../macros/parts";
 
 type UpdateState = {
   /** The newer version, once a check found one. */
@@ -77,25 +77,16 @@ export function UpdateSettings() {
         ? "You have the newest version."
         : "";
   return (
-    <div className="flex flex-col gap-3">
-      <span className="text-[13px] font-semibold">This is version {version}</span>
-      {line && <span className="text-[13px] text-muted">{line}</span>}
-      <div>
-        {next ? (
-          <button type="button" className={outlineBtn} disabled={installing} onClick={() => void install()}>
-            {installing ? "Updating…" : "Update and restart"}
-          </button>
-        ) : (
-          <button
-            type="button"
-            className={outlineBtn}
-            disabled={checking}
-            onClick={() => void check().then(() => setChecked(true))}
-          >
-            {checking ? "Checking…" : "Check now"}
-          </button>
-        )}
-      </div>
-    </div>
+    <Row label="Updates" hint={`This is version ${version}. ${line || "New versions come on their own: a note shows when one is ready."}`}>
+      {next ? (
+        <button type="button" className={outlineBtn} disabled={installing} onClick={() => void install()}>
+          {installing ? "Updating…" : "Update and restart"}
+        </button>
+      ) : (
+        <button type="button" className={outlineBtn} disabled={checking} onClick={() => void check().then(() => setChecked(true))}>
+          {checking ? "Checking…" : "Check now"}
+        </button>
+      )}
+    </Row>
   );
 }
