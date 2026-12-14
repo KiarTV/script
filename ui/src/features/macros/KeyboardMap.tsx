@@ -474,7 +474,9 @@ export function KeyboardMap(props: Props) {
                   ? `outline-3 outline-offset-2 ${PHOTO ? "outline-surface" : "outline-ink"}`
                   : key.id && hotKeys.has(key.id)
                   ? `outline-2 outline-offset-2 ${PHOTO ? "outline-surface" : "outline-ink"}`
-                  : ""
+                  : droppable(key.id)
+                    ? `hover:outline-2 hover:outline-offset-2 ${PHOTO ? "hover:outline-surface" : "hover:outline-ink"}`
+                    : ""
             } ${ms[0] ? "cursor-grab" : droppable(key.id) ? "cursor-pointer" : ""} ${ms.length ? "z-[2]" : ""}`}
             style={{
               ...box(capBox.x, capBox.y, capBox.w, capBox.h),
