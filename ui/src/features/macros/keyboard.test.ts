@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { KEYS, droppable, freeKey, gkeyOf, hotkeyFor, hotkeyOf, keyLabel, parseHotkey, placeLabels, placeLeft, sideOf } from "./keyboard";
+import { KEYS, droppable, freeKey, gkeyOf, hotkeyFor, hotkeyOf, groupLabels, keyLabel, parseHotkey, placeLeft, sideOf } from "./keyboard";
 
 test("hotkeys find their key, modifiers apart, any case", () => {
   expect(parseHotkey("F6")).toEqual({ main: "F6", mods: [] });
@@ -14,24 +14,20 @@ test("QWERTZ: Z sits where US boards have Y", () => {
   expect(z && t && z.x - t.x).toBe(1);
 });
 
-test("labels never overlap and no line crosses another label", () => {
-  const w = 3.4;
-  const xs = [7, 8, 1.5, 20, 22, 7.5, 2.5, 2.5];
-  const placed = placeLabels(xs, w);
-  placed.forEach((p, i) => expect(p.x).toBe(xs[i]));
-  for (const a of placed) {
-    for (const b of placed) {
-      if (a === b) continue;
-      if (a.row === b.row) expect(a.x + w <= b.x || b.x + w <= a.x).toBe(true);
-      // a's line runs down through every row below a.row
-      if (b.row < a.row) expect(a.x <= b.x || a.x >= b.x + w).toBe(true);
-    }
-  }
+test("neighbouring keys share one label, labels never overlap, every key's line hits its label", () => {
+  const w = 4.2;
+  // Kiar's board: G6–G9, then F6–F8 (key centres), plus a lone key far right.
+  const xs = [4, 5, 6, 7, 10.5, 9.5, 11.5, 22];
+  const groups = groupLabels(xs, w);
+  expect(groups.map((g) => g.at)).toEqual([[0, 1, 2, 3], [5, 4, 6], [7]]);
+  expect(groups.flatMap((g) => g.at).sort()).toEqual(xs.map((_, i) => i));
+  groups.slice(1).forEach((g, k) => expect(groups[k].x + groups[k].w).toBeLessThan(g.x));
+  for (const g of groups) for (const i of g.at) expect(xs[i] >= g.x && xs[i] <= g.x + g.w).toBe(true);
 });
 
-test("a crowded board still finishes", () => {
+test("a whole board still makes one row", () => {
   const xs = KEYS.filter((k) => k.id).map((k) => k.x + k.w / 2);
-  expect(placeLabels(xs, 3.4)).toHaveLength(xs.length);
+  expect(groupLabels(xs, 4.2).flatMap((g) => g.at)).toHaveLength(xs.length);
 });
 
 test("letter-row keys on the left get left callouts, the rest go on top", () => {

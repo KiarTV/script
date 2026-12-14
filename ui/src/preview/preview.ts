@@ -2,7 +2,7 @@
 // macros so the UI can be looked at and screenshotted without Rust. Never shipped.
 // ?page=macros|send|account|settings, ?signed=admin|user|pending fakes the account,
 // ?open=<id> opens the editor, ?first=1 shows the first-run note, ?ghub=0 = no G HUB (a
-// friend's PC: no G-keys unless a macro sits on one).
+// friend's PC: no G-keys unless a macro sits on one), ?crowd=1 = Kiar's busy board.
 import { mockIPC } from "@tauri-apps/api/mocks";
 import type { Macro } from "../features/macros/types";
 
@@ -313,6 +313,16 @@ if (params.get("ghub") === "0") {
     const m = macros.find((x) => x.id === id);
     if (m?.trigger.kind === "hotkey") m.trigger.keys = keys;
   }
+}
+
+// ?crowd=1: Kiar's board, every G-key and F6–F8 bound (crowded callouts).
+if (params.get("crowd") === "1") {
+  macros.splice(0, macros.length);
+  const names = ["Fast left click spam", "Discord: Mute", "Discord: Deafen", "E spam", "right click spam", "Pyramids skill check", "Transfer All Auto", "Velonasaur Stalk", "Shadowmane Prowl"];
+  names.forEach((name, i) => macros.push({ ...base, id: `g${i + 1}`, name, enabled: true, trigger: { kind: "hotkey", keys: `F${13 + i}`, mode: "toggle" }, steps: [] }));
+  ["Steal an Egg Hotbar", "Auto-fish", "Input Output SF4"].forEach((name, i) =>
+    macros.push({ ...base, id: `f${i}`, name, enabled: true, trigger: { kind: "hotkey", keys: `F${6 + i}`, mode: "toggle" }, steps: [] }),
+  );
 }
 
 await import("../main");

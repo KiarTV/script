@@ -211,41 +211,33 @@ export function keyCenter(id: string, keys: Key[] = KEYS): { x: number; y: numbe
   return key ? { x: key.x + key.w / 2, y: key.y + key.h / 2 } : null;
 }
 
-export interface Placed {
-  /** Where the callout line runs and the label starts, in key units. */
+export interface Group {
+  /** Indexes into `xs`, left to right. */
+  at: number[];
+  /** Where the label starts (its first key) and how wide it is, in key units. */
   x: number;
-  /** 0 = the row nearest the keyboard. */
-  row: number;
+  w: number;
 }
 
 /**
- * Stacks callout labels above the keyboard so they don't overlap each other and no
- * line runs through another label. Each label starts at its line (`xs`, the bound keys'
- * centres) and is `width` wide, so labels may hang past the board's right edge.
- *
- * Placed right to left: a label's line is then left of every label already placed, so a
- * row above all of them always fits and the loop ends.
+ * Puts callout labels above the keyboard in one row: keys next to each other (or under a
+ * label already started) share one label that lists all their macros. Stacking them in
+ * rows instead pushed the board far down on a busy G-key/F-row (ADR 0044). A shared label
+ * widens up to the next one, so its names fit.
  */
-export function placeLabels(xs: number[], width: number): Placed[] {
-  const placed: Placed[] = [];
-  const out = new Array<Placed>(xs.length);
-  const order = xs.map((x, i) => ({ x, i })).sort((a, b) => b.x - a.x);
-  const inside = (v: number, from: number) => v > from + 0.01 && v < from + width;
-  for (const { x, i } of order) {
-    let row = 0;
-    while (
-      placed.some(
-        (p) =>
-          (p.row === row && x < p.x + width + 0.2 && p.x < x + width + 0.2) ||
-          (p.row < row && inside(x, p.x)) ||
-          (p.row > row && inside(p.x, x)),
-      )
-    ) {
-      row++;
-    }
-    out[i] = { x, row };
-    placed.push(out[i]);
+export function groupLabels(xs: number[], width: number): Group[] {
+  const out: Group[] = [];
+  for (const { x, i } of xs.map((x, i) => ({ x, i })).sort((a, b) => a.x - b.x)) {
+    const last = out.at(-1);
+    const prev = last ? xs[last.at[last.at.length - 1]] : 0;
+    if (last && (x - prev < 1.6 || x < last.x + last.w + 0.2)) {
+      last.at.push(i);
+      last.w = Math.max(width, x - last.x + 0.6);
+    } else out.push({ at: [i], x, w: width });
   }
+  out.forEach((g, k) => {
+    if (g.at.length > 1) g.w = Math.max(g.w, Math.min(width * 1.6, (out[k + 1]?.x ?? Infinity) - g.x - 0.3));
+  });
   return out;
 }
 

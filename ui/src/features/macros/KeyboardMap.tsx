@@ -18,7 +18,7 @@ import {
   keyCenter,
   keyTop,
   parseHotkey,
-  placeLabels,
+  groupLabels,
   placeLeft,
   sideOf,
   keyLabel,
@@ -181,10 +181,11 @@ export function KeyboardMap(props: Props) {
   const top = groups.filter((g) => g.side === "top");
   const left = groups.filter((g) => g.side === "left");
 
-  const topPlaced = placeLabels(
+  // One row of labels above the board; neighbouring keys share one (ADR 0044).
+  const shared = groupLabels(
     top.map((g) => g.c.x),
     LABEL_W,
-  );
+  ).map((s) => ({ ...s, gs: s.at.map((i) => top[i]) }));
   const leftW = left.length ? LABEL_W + 1.2 : 0;
   const pad = PHOTO?.pad ?? { l: PAD, t: PAD, r: PAD, b: PAD };
   // Without G-keys the board starts where the standard keys do.
@@ -192,17 +193,18 @@ export function KeyboardMap(props: Props) {
   const keysX = leftW + pad.l - cut.x;
   const slabW = board.w - cut.x + pad.l + pad.r;
   const slabH = board.h - cut.y + pad.t + pad.b;
-  const W = Math.max(leftW + slabW, ...topPlaced.map((p) => keysX + p.x + LABEL_W));
+  const W = Math.max(leftW + slabW, ...shared.map((s) => keysX + s.x + s.w));
 
   // A callout's real height (names over a key chip, with the text's minimum sizes), in key units.
   const perKey = px / W;
-  const names = Math.min(2, Math.max(1, ...groups.map((g) => g.ms.length)));
   const chip = px >= 880 ? 16 : 8;
-  const needPx = names * Math.max(11, 0.36 * perKey) * 1.25 + chip * 1.6 + 15;
-  const rowH = perKey ? Math.max(ROW_H, needPx / perKey) : ROW_H;
-
-  const rows = top.length ? Math.max(...topPlaced.map((p) => p.row)) + 1 : 0;
-  const bandH = rows ? rows * rowH + 0.6 : 0.2;
+  const line = Math.max(11, 0.36 * perKey) * 1.25;
+  const names = Math.min(2, Math.max(1, ...groups.map((g) => g.ms.length)));
+  const rowH = perKey ? Math.max(ROW_H, (names * line + chip * 1.6 + 15) / perKey) : ROW_H;
+  // A shared label lists every macro, each with its own key chip.
+  const listed = Math.max(1, ...shared.map((s) => (s.gs.length > 1 ? s.gs.reduce((n, g) => n + g.ms.length, 0) : 0)));
+  const listH = perKey ? (listed * Math.max(line, chip + 8) + 15) / perKey : ROW_H;
+  const bandH = shared.length ? Math.max(rowH, listH) + 0.6 : 0.2;
   const keysY = bandH + pad.t - cut.y;
   const leftYs = placeLeft(
     left.map((g) => keysY + g.t.y),
@@ -257,20 +259,50 @@ export function KeyboardMap(props: Props) {
   const isOn = (ms: Macro[]) => ms.some((m) => m.enabled);
   const isLive = (ms: Macro[]) => ms.some((m) => running.includes(m.id));
 
-  /** A label whose underline runs from `x` at height `y`; it grows upward with its text. */
-  const label = (g: (typeof groups)[number], x: number, y: number) => {
+  /** A key chip, in the machine's voice: pink while it runs. */
+  const keyChip = (ms: Macro[], keys: string, extra = "") => {
+    const on = isOn(ms);
+    return (
+      <span
+        className={`hidden truncate rounded-[3px] px-[5px] py-[3px] font-pixel text-[16px] leading-none @min-[880px]:block ${extra} ${
+          isLive(ms) ? "stay-light live-dot bg-hot text-ink" : on ? "bg-ink text-surface" : "border border-off text-muted"
+        }`}
+      >
+        {keyLabel(keys)}
+      </span>
+    );
+  };
+  const keysOf = (m: Macro) => (m.trigger.kind === "hotkey" ? m.trigger.keys : "");
+  /**
+   * A label whose underline runs from `x` at height `y`; it grows upward with its text. A
+   * shared label (`each`) lists every macro with its own key chip.
+   */
+  const label = (g: { id: string; ms: Macro[] }, x: number, y: number, o: { w?: number; each?: boolean } = {}) => {
     const on = isOn(g.ms);
+    const w = o.w ?? LABEL_W;
     return (
       <div
         key={g.id}
-        onContextMenu={onKeyMenu && ((e) => menuAt(e, (x, y, k) => onKeyMenu(g.id, x, y, k)))}
+        onContextMenu={onKeyMenu && !o.each ? (e) => menuAt(e, (x, y, k) => onKeyMenu(g.id, x, y, k)) : undefined}
         className={`absolute box-border flex flex-col justify-end border-b-[1.5px] pb-[0.2em] ${
           isLive(g.ms) ? "border-hot" : on ? "border-ink" : "border-off"
         }`}
-        style={{ left: `${(x / W) * 100}%`, width: `${(LABEL_W / W) * 100}%`, bottom: `${((H - y) / H) * 100}%`, paddingLeft: u(0.2) }}
+        style={{
+          left: `${(x / W) * 100}%`,
+          width: `${(w / W) * 100}%`,
+          bottom: `${((H - y) / H) * 100}%`,
+          paddingLeft: u(0.2),
+          paddingRight: o.each ? u(0.1) : undefined,
+          gap: o.each ? "0.25em" : undefined,
+        }}
       >
-        {g.ms.slice(0, 2).map((m) => (
-          <div key={m.id} className="group flex min-w-0 items-center gap-[0.3em]">
+        {(o.each ? g.ms : g.ms.slice(0, 2)).map((m) => (
+          <div
+            key={m.id}
+            // On a shared label each row is its own key's.
+            onContextMenu={o.each && onKeyMenu ? (e) => menuAt(e, (x, y, k) => onKeyMenu(hotkeyOf(m)?.main ?? g.id, x, y, k)) : undefined}
+            className="group flex min-w-0 items-center gap-[0.3em]"
+          >
             <button
               type="button"
               onClick={() => onOpen(m.id)}
@@ -296,17 +328,12 @@ export function KeyboardMap(props: Props) {
             >
               <PixelIcon rows={CROSS} />
             </button>
+            {o.each && keyChip([m], keysOf(m), "ml-auto flex-none")}
           </div>
         ))}
         {/* The key it sits on, in the machine's voice: pink while it runs. A small board has
             no room for it at a readable 16px; the line, the cap and the list say the key. */}
-        <span
-          className={`mt-[0.3em] hidden self-start truncate rounded-[3px] px-[5px] py-[3px] font-pixel text-[16px] leading-none @min-[880px]:block ${
-            isLive(g.ms) ? "stay-light live-dot bg-hot text-ink" : on ? "bg-ink text-surface" : "border border-off text-muted"
-          }`}
-        >
-          {keyLabel(g.ms[0].trigger.kind === "hotkey" ? g.ms[0].trigger.keys : g.id)}
-        </span>
+        {!o.each && keyChip(g.ms, keysOf(g.ms[0]) || g.id, "mt-[0.3em] self-start")}
       </div>
     );
   };
@@ -316,11 +343,10 @@ export function KeyboardMap(props: Props) {
   const lines = (
     <svg className={`pointer-events-none absolute inset-0 h-full w-full ${PHOTO ? "stay-light" : ""}`} viewBox={`0 0 ${W} ${H}`} aria-hidden="true">
           {[
-            ...top.map((g, i) => {
+            ...shared.flatMap((s) => s.gs).map((g) => {
               const x = keysX + g.c.x;
-              const from = bandH - topPlaced[i].row * rowH - 0.3;
               // Stop at the cap's top edge, so the end mark never sits on its legend.
-              return { g, pts: `${x},${from} ${x},${keysY + g.t.y}` };
+              return { g, pts: `${x},${bandH - 0.3} ${x},${keysY + g.t.y}` };
             }),
             ...left.map((g, i) => {
               // Angle outside the case, then along the gap above the key's row, so the line
@@ -529,7 +555,11 @@ export function KeyboardMap(props: Props) {
 
       {lines}
 
-      {top.map((g, i) => label(g, keysX + g.c.x, bandH - topPlaced[i].row * rowH - 0.3))}
+      {shared.map((s) =>
+        s.gs.length > 1
+          ? label({ id: s.gs[0].id, ms: s.gs.flatMap((g) => g.ms) }, keysX + s.x, bandH - 0.3, { w: s.w, each: true })
+          : label(s.gs[0], keysX + s.x, bandH - 0.3),
+      )}
       {left.map((g, i) => label(g, 0.1, leftYs[i]))}
     </div>
     {/* A smaller board hides keys, not macros: say which ones have no key to sit on here. */}
