@@ -507,10 +507,11 @@ fn run_light(m: &Macro, bank: u8, default: (u8, u8, u8)) -> Option<(String, (u8,
 
 /// Pulses the key of every running macro and gives back keys no macro runs on any more.
 /// Where macros of two banks share a G-key, the current bank's colour wins. A plugin key
-/// that's on (Discord muted) is steady in its colour (red by default), on its own bank only.
+/// that's on (Discord muted, live) looks the same as a running macro.
 fn refresh_lights(inner: &Inner) {
     let mut lit = lock(&inner.run_lit);
-    let ids: Vec<String> = lock(&inner.running).keys().cloned().collect();
+    let mut ids: Vec<String> = lock(&inner.running).keys().cloned().collect();
+    ids.extend(lock(&inner.plugin_on).iter().cloned());
     let bank = inner.bank.load(Ordering::Relaxed);
     let default = *lock(&inner.run_color);
     let mut want: HashMap<String, Lit> = HashMap::new();
@@ -526,14 +527,6 @@ fn refresh_lights(inner: &Inner) {
                 want.insert(key, (rgb, true));
             } else if !current.contains(&key) {
                 want.insert(key, (rgb, true));
-            }
-        }
-        for a in lock(&inner.plugin_on)
-            .iter()
-            .filter_map(|id| macros.get(id))
-        {
-            if let Some((key, rgb, true)) = run_light(&a.m, bank, crate::light::ON_COLOR) {
-                want.entry(key).or_insert((rgb, false));
             }
         }
     }

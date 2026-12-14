@@ -8,9 +8,8 @@ import { keyLabel, parseHotkey } from "../macros/keyboard";
 import type { HotkeyMode } from "../macros/types";
 import { pluginApi, usePlugins, type PluginAction } from "./store";
 import { ChoicePicker } from "./Choices";
+import { useBoardPrefs } from "../macros/boardPrefs";
 
-/** The LED red a plugin key is lit in by default (engine `light.rs` ON_COLOR): hardware data. */
-const ON_RED = "#FF0000";
 
 const startValue = (a: PluginAction) => (a.value ? (a.value.min < 0 ? 10 : Math.round(a.value.max / 2)) : null);
 
@@ -43,7 +42,9 @@ export function KeyPage({ plugin, keys, onBack }: { plugin: string; keys: string
   const [value, setValue] = useState<number | string | null>(existing?.plugin_key?.value ?? (action ? startValue(action) : null));
   /** The picked entry's name, for the key's name ("Discord: Join a channel · Gaming"). */
   const [picked, setPicked] = useState<string | null>(null);
-  const [color, setColor] = useState(existing?.light?.color ?? ON_RED);
+  // Lit like a running macro while on: the app's run colour unless this key has its own.
+  const runColor = useBoardPrefs((st) => st.runColor);
+  const [color, setColor] = useState(existing?.light?.color ?? runColor);
   const [lit, setLit] = useState(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
@@ -102,7 +103,7 @@ export function KeyPage({ plugin, keys, onBack }: { plugin: string; keys: string
           : (existing?.name ?? label)
         : `${label}${typeof v === "number" ? ` ${amount(action, v)}` : ""}`;
       const key = { plugin, action: action.id, ...(v !== null ? { value: v } : {}) };
-      await useMacros.getState().addPluginKey(keys, keyMode, key, name, action.switch ? color : undefined);
+      await useMacros.getState().addPluginKey(keys, keyMode, key, name, action.switch && color.toLowerCase() !== runColor.toLowerCase() ? color : undefined);
       onBack();
     } catch (e) {
       setNote({ ok: false, text: String(e) });
@@ -153,7 +154,7 @@ export function KeyPage({ plugin, keys, onBack }: { plugin: string; keys: string
                 <input
                   type="color"
                   aria-label="Key colour while it's on"
-                  title="The key stays lit in this colour while it's on (red by default)"
+                  title="While it's on, the key pulses in this colour, like a running macro"
                   value={color}
                   onChange={(e) => setColor(e.target.value)}
                   className="box-border min-h-11 w-14 cursor-pointer rounded-[6px] border-[1.5px] border-border bg-surface p-1"

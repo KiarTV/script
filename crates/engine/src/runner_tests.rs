@@ -943,7 +943,8 @@ fn a_plugin_key_calls_its_plugin_without_a_run_and_is_red_while_on() {
 
     r.engine.key_event(0x7D, true); // F14
     r.engine.key_event(0x7D, false);
-    wait_until("muted", || lights().contains(&"set G2 255,0,0".to_owned()));
+    // On = lit like a running macro: pulsing in the run colour.
+    wait_until("muted", || lights().contains(&"pulse G2 43,89,255".to_owned()));
     r.engine.key_event(0x7D, true);
     r.engine.key_event(0x7D, false);
     wait_until("unmuted", || {
@@ -973,12 +974,12 @@ fn a_plugin_key_calls_its_plugin_without_a_run_and_is_red_while_on() {
     wait_until("error", || !errors(&r).is_empty());
     assert_eq!(errors(&r), ["None: Discord isn't running"]);
 
-    // A key with its own colour is steady in that colour while on.
+    // A key with its own colour pulses in it while on, like a running macro.
     let mut green = key(HotkeyMode::Toggle, "F17", "mute"); // G5 · M1
     green.light = Some(crate::model::Light {
         color: "#00FF00".into(),
     });
     r.engine.upsert(green).unwrap();
     r.engine.key_event(0x80, true);
-    wait_until("green", || lights().iter().any(|l| l == "set G5 0,255,0"));
+    wait_until("green", || lights().iter().any(|l| l == "pulse G5 0,255,0"));
 }

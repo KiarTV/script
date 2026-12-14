@@ -85,3 +85,12 @@ real Discord connection, not a pressed shortcut. Plugins came first
   the plugin changed.
 - Not done: switching mic or headset device, one person's volume. Joining a channel and
   sharing the game came in 1.2.0 (ADR 0042).
+
+## Update 2026-12-14: an "on" plugin key looks like a running macro
+
+Kiar: steady plain red wasn't something he asked for, and it should be one general rule, not
+per action. A plugin key that's on (muted, live, any switch) now pulses in its colour, the
+app's run colour by default, other bank in yellow: exactly like a running macro
+(`refresh_lights`). `light::ON_COLOR` is gone; the key page saves a colour only when it
+differs from the run colour. Keys made before keep the red they saved: pick a colour on
+their key page.
