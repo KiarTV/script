@@ -248,43 +248,40 @@ fn a_game(exe: &str) -> bool {
 
 /// The process of the window in front and its exe name: the game, when a key is pressed in it.
 fn front_app() -> Option<(u32, String)> {
-    use windows::Win32::Foundation::CloseHandle;
-    use windows::Win32::System::Threading::{
-        OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-        QueryFullProcessImageNameW,
-    };
     use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
-    use windows::core::PWSTR;
     let mut pid = 0u32;
-    // SAFETY: plain Win32 calls; only `pid`, `buf` and `len` are written, the handle is closed.
-    let name = unsafe {
-        GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid));
-        if pid == 0 {
-            return None;
-        }
-        let mut buf = [0u16; 1024];
-        let mut len = buf.len() as u32;
-        match OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
-            Ok(h) => {
-                let ok = QueryFullProcessImageNameW(
-                    h,
-                    PROCESS_NAME_WIN32,
-                    PWSTR(buf.as_mut_ptr()),
-                    &mut len,
-                );
-                let _ = CloseHandle(h);
-                ok.ok()
-                    .map(|_| String::from_utf16_lossy(&buf[..len as usize]))
-            }
-            Err(_) => None,
-        }
+    // SAFETY: plain Win32 call; only `pid` is written.
+    unsafe { GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid)) };
+    (pid != 0).then(|| (pid, exe_of(pid).unwrap_or_else(|| "?".to_owned())))
+}
+
+/// A process's exe name from the system's process list. Not OpenProcess: games whose
+/// anti-cheat refuses that (ROB RUN) would read as "?". Same as `vision::capture::process_names`.
+fn exe_of(pid: u32) -> Option<String> {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
+        TH32CS_SNAPPROCESS,
     };
-    let name = name
-        .as_deref()
-        .and_then(|p| p.rsplit('\\').next())
-        .unwrap_or("?")
-        .to_owned();
-    Some((pid, name))
+    // SAFETY: a snapshot handle we close below and an entry with dwSize set, as the API asks.
+    unsafe {
+        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).ok()?;
+        let mut e = PROCESSENTRY32W {
+            dwSize: size_of::<PROCESSENTRY32W>() as u32,
+            ..Default::default()
+        };
+        let mut found = None;
+        let mut more = Process32FirstW(snap, &mut e).is_ok();
+        while more && found.is_none() {
+            if e.th32ProcessID == pid {
+                let len = e.szExeFile.iter().position(|&c| c == 0).unwrap_or(260);
+                found = Some(String::from_utf16_lossy(&e.szExeFile[..len]));
+            }
+            more = Process32NextW(snap, &mut e).is_ok();
+        }
+        let _ = CloseHandle(snap);
+        found
+    }
 }
 
 /// Every voice and stage channel of every server, for "Join a channel".
