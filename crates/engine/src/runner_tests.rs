@@ -318,9 +318,22 @@ fn window_filter_skips_ticks_for_other_programs() {
     let id = m.id.clone();
     r.engine.upsert(m).unwrap();
     *lock(&r.fg.0) = Some("notepad.exe".into());
-    r.engine.start(&id, false).unwrap();
+    // Test run starts it like its hotkey: it keeps going (the app is in front when Test run
+    // is clicked) and says once that it waits for the game.
+    r.engine.test_run(&id).unwrap();
     thread::sleep(Duration::from_millis(50));
     assert_eq!(r.input.clicks.load(Ordering::SeqCst), 0);
+    assert!(
+        !stopped(&r, &id),
+        "a toggle macro's Test run must not end on its own"
+    );
+    let waits = |r: &Rig| {
+        lock(&r.events)
+            .iter()
+            .filter(|e| matches!(e, EngineEvent::Trace { line, .. } if line.starts_with("Waiting for RobloxPlayerBeta.exe")))
+            .count()
+    };
+    assert_eq!(waits(&r), 1);
     *lock(&r.fg.0) = Some("robloxplayerbeta.exe".into());
     wait_until("click in the right window", || {
         r.input.clicks.load(Ordering::SeqCst) > 0

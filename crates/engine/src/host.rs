@@ -54,6 +54,8 @@ pub(crate) struct MacroHost {
     lit: Mutex<BTreeSet<String>>,
     /// The card the script is on, the one the editor was last told, and when (ADR 0025).
     at: Mutex<At>,
+    /// Its "Only in window" program was not in front at the last check.
+    away: std::sync::atomic::AtomicBool,
 }
 
 #[derive(Default)]
@@ -87,6 +89,7 @@ impl MacroHost {
             geometry: Mutex::default(),
             lit: Mutex::default(),
             at: Mutex::default(),
+            away: Default::default(),
         }
     }
 
@@ -317,13 +320,19 @@ impl script::Host for MacroHost {
     }
 
     fn in_window(&self) -> bool {
-        self.m.window.as_ref().is_none_or(|w| {
-            self.inner
-                .backends
-                .foreground
-                .process_name()
-                .is_some_and(|p| p.eq_ignore_ascii_case(&w.value))
-        })
+        let Some(w) = &self.m.window else {
+            return true;
+        };
+        let front = self.inner.backends.foreground.process_name();
+        let here = front
+            .as_deref()
+            .is_some_and(|p| p.eq_ignore_ascii_case(&w.value));
+        // Said once each time it goes away, so a Test run waiting for the game isn't silent.
+        let was_away = self.away.swap(!here, std::sync::atomic::Ordering::Relaxed);
+        if !here && !was_away {
+            self.trace(format!("Waiting for {} to be in front", w.value));
+        }
+        here
     }
 
     fn run_macro(&self, name: &str) -> Result<(), String> {

@@ -384,10 +384,29 @@ impl Engine {
         }
     }
 
-    /// Starts a macro on its own thread. `one_pass` runs the loop body once (Test run,
-    /// "once" hotkeys) and reports what it saw as trace events. Starting a running macro
-    /// does nothing.
+    /// Starts a macro on its own thread. `one_pass` runs the loop body once ("once"
+    /// hotkeys) and reports what it saw as trace events. Starting a running macro does
+    /// nothing.
     pub fn start(&self, id: &str, one_pass: bool) -> Result<()> {
+        self.launch(id, one_pass, one_pass)
+    }
+
+    /// Test run: runs as its hotkey would start it (looping until stopped, unless it's a
+    /// "once" macro), with the trace on for the editor's log.
+    pub fn test_run(&self, id: &str) -> Result<()> {
+        let once = self.get(id).is_some_and(|m| {
+            matches!(
+                m.trigger,
+                Trigger::Hotkey {
+                    mode: HotkeyMode::Once,
+                    ..
+                }
+            )
+        });
+        self.launch(id, once, true)
+    }
+
+    fn launch(&self, id: &str, one_pass: bool, tracing: bool) -> Result<()> {
         let m = self.get(id).ok_or_else(|| Error::NotFound(id.to_owned()))?;
         let flag = {
             let mut running = lock(&self.inner.running);
@@ -401,7 +420,7 @@ impl Engine {
         let inner = self.inner.clone();
         thread::Builder::new()
             .name(format!("macro {}", m.name))
-            .spawn(move || work(&inner, &m, &flag, one_pass))?;
+            .spawn(move || work(&inner, &m, &flag, one_pass, tracing))?;
         Ok(())
     }
 
@@ -603,13 +622,13 @@ fn refresh_lights(inner: &Inner) {
     *lit = want;
 }
 
-fn work(inner: &Arc<Inner>, m: &Macro, flag: &Arc<StopFlag>, one_pass: bool) {
+fn work(inner: &Arc<Inner>, m: &Macro, flag: &Arc<StopFlag>, one_pass: bool, tracing: bool) {
     (inner.sink)(EngineEvent::Started { id: m.id.clone() });
     let host = Arc::new(MacroHost::new(
         inner.clone(),
         m.clone(),
         flag.clone(),
-        one_pass,
+        tracing,
         0,
     ));
     refresh_lights(inner);

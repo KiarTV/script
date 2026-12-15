@@ -95,7 +95,13 @@ pub fn set_enabled(state: State<AppState>, id: String, enabled: bool) -> CmdResu
 /// Test run: one pass of the steps, ignoring the loop.
 #[tauri::command]
 pub fn run_macro(state: State<AppState>, id: String) -> CmdResult<()> {
-    state.engine.start(&id, true).map_err(msg)
+    state.engine.test_run(&id).map_err(msg)
+}
+
+/// Stops one macro (the editor's Stop during a Test run).
+#[tauri::command]
+pub fn stop_macro(state: State<AppState>, id: String) {
+    state.engine.stop(&id);
 }
 
 #[tauri::command]

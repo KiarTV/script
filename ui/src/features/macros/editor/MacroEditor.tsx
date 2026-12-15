@@ -402,9 +402,16 @@ export function MacroEditor({ saved }: { saved: Macro }) {
             {saved.trigger.kind !== "hotkey" && (
               <Switch small on={saved.enabled} label={saved.name} onToggle={() => void setEnabled(saved.id, !saved.enabled)} />
             )}
-            <button type="button" onClick={() => void doTestRun()} className={outlineBtn}>
-              Test run
-            </button>
+            {/* Test run starts it as its hotkey would, so a looping macro runs until stopped. */}
+            {isRunning ? (
+              <button type="button" onClick={() => void api.stopMacro(saved.id)} className={outlineBtn}>
+                Stop
+              </button>
+            ) : (
+              <button type="button" onClick={() => void doTestRun()} className={outlineBtn}>
+                Test run
+              </button>
+            )}
             <button
               type="button"
               onClick={() => void doSave()}

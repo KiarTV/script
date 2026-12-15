@@ -49,6 +49,7 @@ export const api = {
   deleteMacro: (id: string) => invoke<null>("delete_macro", { id }),
   setEnabled: (id: string, enabled: boolean) => invoke<Macro>("set_enabled", { id, enabled }),
   runMacro: (id: string) => invoke<null>("run_macro", { id }),
+  stopMacro: (id: string) => invoke<null>("stop_macro", { id }),
   stopAll: () => invoke<null>("stop_all"),
   /** Presses start no macro for `ms` (0 ends it): the editor is recording a hotkey. */
   pauseHotkeys: (ms: number) => invoke<null>("pause_hotkeys", { ms }),

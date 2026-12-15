@@ -146,7 +146,8 @@ export const useMacros = create<MacrosState>()((set, get) => ({
       ),
       listen<MacroEvent>("macro-trace", (e) =>
         set((s) => ({
-          traces: { ...s.traces, [e.payload.id]: [...(s.traces[e.payload.id] ?? []), e.payload.message ?? ""] },
+          // A looping Test run logs every pass: keep the last 500 lines.
+          traces: { ...s.traces, [e.payload.id]: [...(s.traces[e.payload.id] ?? []), e.payload.message ?? ""].slice(-500) },
         })),
       ),
       listen<MacroEvent>("macro-notify", (e) => set({ notice: { id: e.payload.id, text: e.payload.message ?? "" } })),

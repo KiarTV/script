@@ -100,6 +100,7 @@ pub fn run() -> tauri::Result<()> {
             commands::delete_macro,
             commands::set_enabled,
             commands::run_macro,
+            commands::stop_macro,
             commands::stop_all,
             commands::pause_hotkeys,
             commands::preview_code,
