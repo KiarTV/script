@@ -55,8 +55,8 @@ export const api = {
   previewCode: (m: Macro) => invoke<string>("preview_code", { m }),
   /** One card's code, for "Turn into code" (ADR 0029). */
   stepCode: (step: Step) => invoke<string>("step_code", { step }),
-  /** Programs with a window open ("RobloxPlayerBeta.exe"), sorted. */
-  windowPrograms: () => invoke<string[]>("window_programs"),
+  /** Programs with a window open: exe ("RobloxPlayerBeta.exe") and window title, sorted. */
+  windowPrograms: () => invoke<{ exe: string; title: string }[]>("window_programs"),
   captureWindow: (id: string, delayMs: number) => invoke<Frozen>("capture_window", { id, delayMs }),
   /** Settings: the pulse colour for macros without their own (ADR 0024). */
   setRunColor: (color: string) => invoke<null>("set_run_color", { color }),

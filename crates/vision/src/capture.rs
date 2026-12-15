@@ -102,27 +102,93 @@ fn find_window(target: &Target) -> Result<Window> {
         Target::Foreground => {
             Window::foreground().map_err(|e| Error::NoWindow(format!("the front window ({e})")))
         }
-        Target::Process(name) => Window::enumerate()
-            .map_err(|e| Error::Capture(e.to_string()))?
-            .into_iter()
-            .find(|w| w.process_name().is_ok_and(|p| p.eq_ignore_ascii_case(name)))
-            .ok_or_else(|| Error::NoWindow(name.clone())),
+        Target::Process(name) => {
+            let exes = process_names();
+            Window::enumerate()
+                .map_err(|e| Error::Capture(e.to_string()))?
+                .into_iter()
+                .find(|w| {
+                    w.process_id()
+                        .ok()
+                        .and_then(|p| exes.get(&p))
+                        .is_some_and(|p| p.eq_ignore_ascii_case(name))
+                })
+                .ok_or_else(|| Error::NoWindow(name.clone()))
+        }
     }
 }
 
-/// Programs with a capturable window now, as `Target::Process` names them: sorted, once
-/// each, this app left out. For picking "Only in window".
-pub fn window_programs() -> Result<Vec<String>> {
+/// Process id → exe name ("ROB RUN.exe") from the system's process list. Unlike opening
+/// the process (what `Window::process_name` does), this also works for games whose
+/// anti-cheat refuses that, so they can be picked and matched.
+pub fn process_names() -> HashMap<u32, String> {
+    use windows::Win32::{
+        Foundation::CloseHandle,
+        System::Diagnostics::ToolHelp::{
+            CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
+            TH32CS_SNAPPROCESS,
+        },
+    };
+    let mut names = HashMap::new();
+    // SAFETY: a snapshot handle we close below and an entry with dwSize set, as the API asks.
+    unsafe {
+        let Ok(snap) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
+            return names;
+        };
+        let mut e = PROCESSENTRY32W {
+            dwSize: size_of::<PROCESSENTRY32W>() as u32,
+            ..Default::default()
+        };
+        let mut more = Process32FirstW(snap, &mut e).is_ok();
+        while more {
+            let len = e.szExeFile.iter().position(|&c| c == 0).unwrap_or(260);
+            names.insert(
+                e.th32ProcessID,
+                String::from_utf16_lossy(&e.szExeFile[..len]),
+            );
+            more = Process32NextW(snap, &mut e).is_ok();
+        }
+        let _ = CloseHandle(snap);
+    }
+    names
+}
+
+/// Windows' own shell windows: never what a macro is for, so the picker leaves them out.
+const SHELL: &[&str] = &[
+    "explorer.exe",
+    "TextInputHost.exe",
+    "ApplicationFrameHost.exe",
+    "SystemSettings.exe",
+];
+
+/// A program with a window, for picking "Only in window".
+#[derive(Debug, serde::Serialize)]
+pub struct Program {
+    /// The exe name `Target::Process` and "Only in window" match on.
+    pub exe: String,
+    /// Its window's title, to recognise it by.
+    pub title: String,
+}
+
+/// Programs with a capturable window now: sorted, once each, this app and the Windows
+/// shell left out.
+pub fn window_programs() -> Result<Vec<Program>> {
     let me = std::process::id();
-    let mut names: Vec<String> = Window::enumerate()
+    let exes = process_names();
+    let mut programs: Vec<Program> = Window::enumerate()
         .map_err(|e| Error::Capture(e.to_string()))?
         .into_iter()
-        .filter(|w| w.process_id().is_ok_and(|p| p != me))
-        .filter_map(|w| w.process_name().ok())
+        .filter_map(|w| {
+            let pid = w.process_id().ok().filter(|&p| p != me)?;
+            let exe = exes.get(&pid)?.clone();
+            let title = w.title().unwrap_or_default();
+            Some(Program { exe, title })
+        })
+        .filter(|p| !SHELL.iter().any(|s| s.eq_ignore_ascii_case(&p.exe)))
         .collect();
-    names.sort_by_key(|n| n.to_lowercase());
-    names.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
-    Ok(names)
+    programs.sort_by_key(|p| p.exe.to_lowercase());
+    programs.dedup_by(|a, b| a.exe.eq_ignore_ascii_case(&b.exe));
+    Ok(programs)
 }
 
 fn start_session(window: Window) -> Result<Session> {

@@ -9,6 +9,8 @@ export interface MenuItem {
   label: string;
   /** Shortcut shown on the right, e.g. "Ctrl+C". */
   keys?: string;
+  /** A second, smaller line under the label (a program's exe name). */
+  hint?: string;
   onPick: () => void;
   disabled?: boolean;
   /** A line above it. */
@@ -69,7 +71,7 @@ export function Menu(props: { x: number; y: number; label: string; items: MenuIt
       className="fixed z-50 flex w-52 flex-col gap-1 rounded-[6px] border border-border bg-surface p-2 shadow-[0_8px_24px_color-mix(in_srgb,var(--color-shade)_15%,transparent)] focus-visible:outline-none!"
     >
       {props.items.map((it, i) => (
-        <div key={it.label} className="contents">
+        <div key={it.label + (it.hint ?? "")} className="contents">
           {it.gap && <span aria-hidden="true" className="my-0.5 border-t border-border" />}
           <button
             type="button"
@@ -84,8 +86,11 @@ export function Menu(props: { x: number; y: number; label: string; items: MenuIt
             className={`flex min-h-11 cursor-pointer items-center gap-4 rounded-[6px] border-none bg-transparent px-2 text-left font-ui text-sm text-ink hover:bg-chip disabled:cursor-default disabled:text-muted disabled:hover:bg-transparent ${asking === i ? "font-semibold text-danger" : ""}`}
           >
             {/* Long names (a macro's) end in … instead of wrapping; the full one is the tooltip. */}
-            <span className="min-w-0 truncate" title={it.label}>
-              {asking === i ? it.confirm : it.label}
+            <span className="flex min-w-0 flex-col">
+              <span className="truncate" title={it.label}>
+                {asking === i ? it.confirm : it.label}
+              </span>
+              {it.hint && <span className="truncate font-mono text-xs text-muted">{it.hint}</span>}
             </span>
             {it.keys && <span className="ml-auto font-mono text-xs text-muted">{it.keys}</span>}
           </button>

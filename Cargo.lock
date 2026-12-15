@@ -2058,6 +2058,7 @@ dependencies = [
  "engine",
  "enigo",
  "tracing",
+ "vision",
  "windows 0.62.2",
 ]
 

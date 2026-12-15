@@ -189,7 +189,7 @@ export function TriggerSettings({ draft, update }: { draft: Macro; update: (p: P
     const r = at.getBoundingClientRect();
     const names = await api.windowPrograms().catch(() => []);
     const items: MenuItem[] = names.length
-      ? names.map((n) => ({ label: n, onPick: () => setWindow(n) }))
+      ? names.map((p) => ({ label: p.title || p.exe, hint: p.title ? p.exe : undefined, onPick: () => setWindow(p.exe) }))
       : [{ label: "No windows open", onPick: () => {}, disabled: true }];
     setPrograms({ x: r.left, y: r.bottom + 4, keyboard, items });
   };

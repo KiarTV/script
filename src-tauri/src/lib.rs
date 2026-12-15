@@ -174,7 +174,7 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let engine = Engine::new(
         Backends {
             input: Arc::new(input::EnigoInput::new()?),
-            foreground: Arc::new(input::ForegroundWindow),
+            foreground: Arc::new(input::ForegroundWindow::default()),
             capture: Arc::new(vision::WgcCapture::default()),
             ocr,
             lighting: Arc::new(plugins::PluginLighting(plugins.clone())),
