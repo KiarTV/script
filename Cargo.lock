@@ -3312,7 +3312,7 @@ dependencies = [
 
 [[package]]
 name = "plugin-discord"
-version = "1.2.0"
+version = "1.2.1"
 dependencies = [
  "base64 0.23.1",
  "plugin-sdk",
