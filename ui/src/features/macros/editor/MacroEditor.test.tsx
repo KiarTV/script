@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MacroEditor } from "./MacroEditor";
 import { boxBetween, resizeBox, stripAt, toFractions } from "./CaptureModal";
 import { toleranceCap } from "./Settings";
@@ -238,12 +238,16 @@ test("one card turns into code; the others stay steps", async () => {
   expect(screen.queryByRole("button", { name: "Turn into code" })).toBeNull();
 });
 
-test("Test now shows the best % even below the bar, and can set the bar to it", async () => {
+test("Test now keeps looking until Stop, shows the best % even below the bar, and can set the bar to it", async () => {
   show();
   fireEvent.click(screen.getByRole("button", { name: "Add step" }));
   fireEvent.click(screen.getByRole("button", { name: "Find a picture" }));
   fireEvent.click(screen.getByRole("button", { name: "Test now" }));
   const status = await screen.findByRole("status");
+  await waitFor(() => expect(vi.mocked(api.testLook).mock.calls.length).toBeGreaterThan(1));
+  fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+  await screen.findByRole("button", { name: "Test now" });
+  expect(document.body.textContent).toMatch(/Found in 0 of \d+ looks\./);
   expect(status.textContent).toContain("Not found");
   expect(status.textContent).toContain("best spot 72% similar · needs 85%");
   expect(api.testLook).toHaveBeenCalledWith(expect.objectContaining({ id: "1" }), 1, 3000); // step 1 of [click, find, wait]
@@ -317,11 +321,22 @@ test("recording a hotkey pauses hotkeys, takes the combo, and won't take Pause",
   expect(document.body.textContent).toContain("Ctrl+Z is on");
 });
 
-test("a log says the same line in a row once, with how many times", async () => {
-  const { collapseLog } = await import("./MacroEditor");
-  expect(collapseLog(["a", "a", "b", "a"])).toEqual([
-    { text: "a", n: 2 },
-    { text: "b", n: 1 },
-    { text: "a", n: 1 },
+test("a log merges looking until something happens, and the same line in a row", async () => {
+  const { addLine, lineText } = await import("../log");
+  const lines = [
+    "Step 3", "bobber.png not found (best 43% similar)", "Step 2", "Step 3",
+    "bobber.png not found (best 61% similar)", "found bobber.png (88% similar)",
+    "left click at 812, 440", "left click at 812, 440", "Step 3", "bobber.png not found (best 50% similar)",
+  ];
+  const log = lines.reduce((l, text, t) => addLine(l, text, t), [] as ReturnType<typeof addLine>);
+  const title = (n: number) => (n === 3 ? "Wait for a picture" : undefined);
+  expect(log.map((l) => [lineText(l, title), l.n, l.t])).toEqual([
+    ["Step 3 · Wait for a picture", 2, 0],
+    ["bobber.png not found · best 61%", 2, 1],
+    ["Step 2", 1, 2],
+    ["found bobber.png (88% similar)", 1, 5],
+    ["left click at 812, 440", 2, 6],
+    ["Step 3 · Wait for a picture", 1, 8],
+    ["bobber.png not found · best 50%", 1, 9],
   ]);
 });

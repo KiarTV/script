@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { listen } from "@tauri-apps/api/event";
 import { api, type MacroEvent } from "./api";
+import { addLine, type LogLine } from "./log";
 import { keyOnly, type HotkeyMode, type Macro, type PluginKey } from "./types";
 import { useBoardPrefs, type PluginLight } from "./boardPrefs";
 import { fromBase64, type MacroClip } from "./clip";
@@ -19,8 +20,8 @@ interface MacrosState {
   running: string[];
   openId: string | null;
   lastError: MacroError | null;
-  /** What the last Test run saw, per macro ("found x.png (94% similar)"). */
-  traces: Record<string, string[]>;
+  /** What the last Test run saw and did, per macro ("found x.png (94% similar)"). */
+  traces: Record<string, LogLine[]>;
   /**
    * Macros that started or stopped since you last looked at their row, and when: the row
    * stays flagged until you point at it. `ran`: how long a stopped run lasted, when we saw
@@ -146,8 +147,7 @@ export const useMacros = create<MacrosState>()((set, get) => ({
       ),
       listen<MacroEvent>("macro-trace", (e) =>
         set((s) => ({
-          // A looping Test run logs every pass: keep the last 500 lines.
-          traces: { ...s.traces, [e.payload.id]: [...(s.traces[e.payload.id] ?? []), e.payload.message ?? ""].slice(-500) },
+          traces: { ...s.traces, [e.payload.id]: addLine(s.traces[e.payload.id] ?? [], e.payload.message ?? "", Date.now()) },
         })),
       ),
       listen<MacroEvent>("macro-notify", (e) => set({ notice: { id: e.payload.id, text: e.payload.message ?? "" } })),

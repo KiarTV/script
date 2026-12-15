@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { api } from "../api";
 import { useMacros } from "../store";
+import { clock, lineText } from "../log";
 import { placeName, pluginDo, sentence, triggerLabel } from "../sentence";
 import { Dialog, Sentence, Switch, outlineBtn as dialogBtn, primaryBtn } from "../parts";
 import { CROSS, PixelIcon } from "../../shell/PixelIcon";
@@ -104,7 +105,7 @@ export function MacroEditor({ saved }: { saved: Macro }) {
   };
   const fail = (e: unknown) => setStatus({ ok: false, text: String(e) });
   const runDone = tested && !!(traces?.length || lastError) && !isRunning;
-  const log = collapseLog(traces ?? []);
+  const log = traces ?? [];
   const logBox = useRef<HTMLElement>(null);
   // "Changes saved." and the like go by themselves; problems stay until closed.
   useEffect(() => {
@@ -652,7 +653,13 @@ export function MacroEditor({ saved }: { saved: Macro }) {
             <ol className="m-0 flex max-h-[40vh] list-none flex-col overflow-y-auto p-0 font-mono text-[13px] leading-relaxed text-ink">
               {log.map((l, i) => (
                 <li key={i} className="flex items-baseline gap-3 border-b border-border py-1 last:border-none">
-                  <span className="min-w-0 flex-1 break-words">{l.text}</span>
+                  <span className="flex-none text-muted">{clock(l.t)}</span>
+                  <span className="min-w-0 flex-1 break-words">
+                    {lineText(l, (num) => {
+                      const card = flow.cards[num - 2];
+                      return card && cardTitle(card);
+                    })}
+                  </span>
                   {l.n > 1 && <span className="flex-none text-muted">×{l.n}</span>}
                 </li>
               ))}
@@ -896,17 +903,6 @@ function StepCard(props: {
       {props.ports}
     </div>
   );
-}
-
-/** A script's log with the same line in a row said once, with how many times. */
-export function collapseLog(lines: string[]): { text: string; n: number }[] {
-  const out: { text: string; n: number }[] = [];
-  for (const text of lines) {
-    const last = out.at(-1);
-    if (last?.text === text) last.n += 1;
-    else out.push({ text, n: 1 });
-  }
-  return out;
 }
 
 const TOAST_MARK = { ok: "bg-surface", bad: "bg-danger", notice: "bg-highlight" } as const;

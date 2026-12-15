@@ -403,6 +403,19 @@ fn find_image_then_click_match_hits_the_right_screen_spot() {
     assert!(lock(&r.events).iter().any(
         |e| matches!(e, EngineEvent::Trace { line, .. } if line.starts_with("found shop.png"))
     ));
+    // The Test run log also says which step ran and what was clicked, and where.
+    let traces: Vec<String> = lock(&r.events)
+        .iter()
+        .filter_map(|e| match e {
+            EngineEvent::Trace { line, .. } => Some(line.clone()),
+            _ => None,
+        })
+        .collect();
+    assert!(traces.contains(&"Step 4".to_owned()), "{traces:?}");
+    assert!(
+        traces.contains(&format!("left click at {x}, {y}")),
+        "{traces:?}"
+    );
 }
 
 #[test]

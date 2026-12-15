@@ -56,6 +56,8 @@ pub(crate) struct MacroHost {
     at: Mutex<At>,
     /// Its "Only in window" program was not in front at the last check.
     away: std::sync::atomic::AtomicBool,
+    /// Where the last mouse move went on screen, for the Test run log's click lines.
+    cursor: Mutex<Option<(i32, i32)>>,
 }
 
 #[derive(Default)]
@@ -90,6 +92,7 @@ impl MacroHost {
             lit: Mutex::default(),
             at: Mutex::default(),
             away: Default::default(),
+            cursor: Mutex::default(),
         }
     }
 
@@ -255,6 +258,7 @@ impl script::Host for MacroHost {
 
     fn mouse_move(&self, x: f32, y: f32) -> Result<(), String> {
         let (sx, sy) = self.to_screen(x, y)?;
+        *lock(&self.cursor) = Some((sx, sy));
         self.inner
             .backends
             .input
@@ -263,6 +267,19 @@ impl script::Host for MacroHost {
     }
 
     fn mouse_button(&self, button: Button, press: Press) -> Result<(), String> {
+        if self.tracing {
+            let side = match button {
+                Button::Left => "left",
+                Button::Right => "right",
+            };
+            let what = match press {
+                Press::Tap => "click",
+                Press::Down => "button down",
+                Press::Up => "button up",
+            };
+            let at = lock(&self.cursor).map_or_else(String::new, |(x, y)| format!(" at {x}, {y}"));
+            self.trace(format!("{side} {what}{at}"));
+        }
         self.inner
             .backends
             .input
@@ -272,10 +289,16 @@ impl script::Host for MacroHost {
 
     /// One key ("E", "Ctrl"), or a combo ("Ctrl+A"): its modifiers are held around the key.
     fn key(&self, name: &str, press: Press) -> Result<(), String> {
+        self.trace(match press {
+            Press::Tap => format!("press {name}"),
+            Press::Down => format!("hold {name} down"),
+            Press::Up => format!("let go of {name}"),
+        });
         crate::hotkey::press_keys(self.inner.backends.input.as_ref(), name, press)
     }
 
     fn type_text(&self, text: &str, as_text: bool) -> Result<(), String> {
+        self.trace(format!("type “{text}”"));
         self.inner
             .backends
             .input
@@ -311,6 +334,11 @@ impl script::Host for MacroHost {
     }
 
     fn at_step(&self, n: u32) {
+        // `step(n)` is card n; the editor numbers the Hotkey card 1, so this is Step n + 1.
+        // A macro run by `run_macro` has other cards: its steps would point at the wrong ones.
+        if self.depth == 0 {
+            self.trace(format!("Step {}", n + 1));
+        }
         lock(&self.at).now = n;
         self.show_step(false);
     }
