@@ -280,22 +280,32 @@ fn message(v: &Value) -> String {
 
 /// Discord's desktop app, on the first pipe that answers.
 pub fn connect(client_id: &str) -> Result<Rpc<std::fs::File>, String> {
+    let mut denied = false;
     for n in 0..10 {
         let pipe = std::fs::OpenOptions::new()
             .read(true)
             .write(true)
             .open(format!(r"\\.\pipe\discord-ipc-{n}"));
-        if let Ok(f) = pipe {
-            let t = Instant::now();
-            let rpc = Rpc::open(f, client_id);
-            eprintln!(
-                "discord: pipe {n} opened, hello answered in {} ms",
-                t.elapsed().as_millis()
-            );
-            return rpc;
+        match pipe {
+            Ok(f) => {
+                let t = Instant::now();
+                let rpc = Rpc::open(f, client_id);
+                eprintln!(
+                    "discord: pipe {n} opened, hello answered in {} ms",
+                    t.elapsed().as_millis()
+                );
+                return rpc;
+            }
+            // An elevated Discord makes its pipe admin-only.
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => denied = true,
+            Err(_) => {}
         }
     }
-    Err("Discord isn't running".into())
+    Err(if denied {
+        "Discord runs as administrator. Close it and start it normally".into()
+    } else {
+        "Discord isn't running".into()
+    })
 }
 
 #[cfg(test)]
