@@ -11,6 +11,7 @@ export const LUA_API: Completion[] = [
   fn("read_number", "(area) → number or nil", 'The first number in the text there: "HP 1,234" → 1234.'),
   fn("pixel", "(x, y) → {r, g, b}", "The colour at a spot (fractions of the window)."),
   fn("find_color", "({r, g, b}, {area, tolerance}) → {x, y, w} or nil", "The first spot in the area with that colour (each of r, g, b within tolerance, default 16), and w, how wide the colour runs to the right from there. One look at the window, so it's fast enough to follow something moving."),
+  fn("wait_pixels", "({ {x, y, color}, ... }, {tolerance, any, ms}) → true or false", "Waits frame by frame, as fast as the game draws, until every spot is its colour ({r, g, b}, within tolerance, default 16). A spot with no colour waits until it changes from how it looked at the start. any = true: one spot is enough. false if ms passed first (default: wait forever)."),
   fn("timing_click", "({marker, marker_area, zone, zone_area, tolerance, button}) → true or false", "A skill check: waits for the marker (a colour) to sweep toward the zone (another colour) and clicks so it stops on the zone's centre. The areas are thin strips through each. false if there's no bar or it gave up after 8 s."),
   fn("click", '(hit or {x, y}, "right"?)', "Moves to the middle of a found picture or spot and clicks."),
   fn("mouse.move", "(x, y)", "Moves the mouse (fractions of the window)."),

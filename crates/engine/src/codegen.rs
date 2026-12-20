@@ -190,6 +190,11 @@ fn jumps(s: &Step) -> bool {
             if_missing,
             if_found,
             ..
+        }
+        | Step::WatchPixels {
+            if_missing,
+            if_found,
+            ..
         } => to(if_missing) || to(if_found),
         Step::Repeat { .. } => true,
         _ => false,
@@ -241,6 +246,13 @@ fn targets(steps: &[Step], i: usize) -> Targets {
         ..
     }
     | Step::ReadText {
+        if_missing,
+        back_steps,
+        go_to,
+        found_go_to,
+        ..
+    }
+    | Step::WatchPixels {
         if_missing,
         back_steps,
         go_to,
@@ -419,6 +431,51 @@ fn step_code(step: &Step, to: Targets, out: &mut String) {
                 area_expr(zone_area),
                 lua_str(&format!("{marker}{zone}").to_lowercase())
             );
+        }
+        Step::WatchPixels {
+            spots,
+            change,
+            any,
+            tolerance,
+            give_up_ms,
+            if_missing,
+            if_found,
+            ..
+        } => {
+            let mut list = Vec::new();
+            for s in spots {
+                let color = match (change, rgb_expr(&s.color)) {
+                    (true, _) => String::new(),
+                    (false, Some(c)) => format!(", color = {c}"),
+                    (false, None) => {
+                        out.push_str("-- (watch pixels: pick each spot's colour)\n");
+                        return;
+                    }
+                };
+                list.push(format!("{{ x = {:.4}, y = {:.4}{color} }}", s.x, s.y));
+            }
+            if list.is_empty() {
+                out.push_str("-- (watch pixels: pick the spots to watch)\n");
+                return;
+            }
+            let mut opts = format!("tolerance = {tolerance}");
+            if *any {
+                opts.push_str(", any = true");
+            }
+            if *give_up_ms > 0 {
+                let _ = write!(opts, ", ms = {give_up_ms}");
+            }
+            let call = format!("wait_pixels({{ {} }}, {{ {opts} }})", list.join(", "));
+            // Waiting with no time limit always sees them.
+            if *give_up_ms == 0 && *if_found == IfMissing::Continue {
+                let _ = writeln!(out, "{call}");
+                return;
+            }
+            let _ = writeln!(out, "local seen = {call}");
+            if *give_up_ms > 0 {
+                then(out, "not seen", *if_missing, to.missing);
+            }
+            then(out, "seen", *if_found, to.found);
         }
         Step::Unsupported => out.push_str("-- (this step needs a newer version)\n"),
     }
@@ -613,6 +670,35 @@ pub(crate) mod tests {
             marker.clear();
         }
         assert!(generate(&m).contains("-- (timing click: pick"));
+    }
+
+    #[test]
+    fn watch_pixels_is_one_call_with_its_exits() {
+        let mut m = Macro::new("Bite");
+        m.steps = vec![
+            serde_json::from_str(
+                r##"{ "kind": "watch_pixels", "any": true, "give_up_ms": 3000, "if_missing": "stop",
+                     "spots": [{ "x": 0.5, "y": 0.25, "color": "#FF0000" }, { "x": 0.75, "y": 0.25, "color": "#00ff00" }] }"##,
+            )
+            .unwrap(),
+            Step::click(),
+        ];
+        m.derive_permissions();
+        assert_eq!(m.permissions, ["input", "screen"]);
+        let code = generate(&m);
+        assert!(code.contains(
+            "local seen = wait_pixels({ { x = 0.5000, y = 0.2500, color = { r = 255, g = 0, b = 0 } }, { x = 0.7500, y = 0.2500, color = { r = 0, g = 255, b = 0 } } }, { tolerance = 16, any = true, ms = 3000 })\n    if not seen then stop() end\n"
+        ), "{code}");
+        if let Step::WatchPixels {
+            change, give_up_ms, ..
+        } = &mut m.steps[0]
+        {
+            *change = true;
+            *give_up_ms = 0;
+        }
+        assert!(generate(&m).contains(
+            "    wait_pixels({ { x = 0.5000, y = 0.2500 }, { x = 0.7500, y = 0.2500 } }, { tolerance = 16, any = true })\n    step(2)\n"
+        ), "{}", generate(&m));
     }
 
     #[test]

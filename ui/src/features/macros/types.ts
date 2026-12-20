@@ -81,7 +81,22 @@ export type Step =
   /** Back to card `go_to` (from 0) until the cards from there to here ran `times` times in all (ADR 0027). */
   | { kind: "repeat"; go_to: number; times: number }
   | TimingStep
+  | PixelsStep
   | { kind: "unsupported" };
+
+/** Waits frame by frame until a few pixels turn their colours, or change (ADR 0046). */
+export type PixelsStep = {
+  kind: "watch_pixels";
+  /** Window fractions and `#rrggbb`. */
+  spots: { x: number; y: number; color: string }[];
+  /** Wait until they look different from when the card started, not for their colours. */
+  change: boolean;
+  /** One spot is enough; else all of them. */
+  any: boolean;
+  tolerance: number;
+  /** 0 or missing = never give up. */
+  give_up_ms?: number;
+} & Jumps;
 
 /** Clicks when a moving marker will stop on the zone's centre: skill checks (ADR 0040).
  * Colours are `#RRGGBB`; the areas are thin strips through the marker and the zone. */

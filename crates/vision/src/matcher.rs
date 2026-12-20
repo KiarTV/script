@@ -232,10 +232,53 @@ pub fn find_color(
     Some((x, y, w))
 }
 
+/// Whether watched spots match (ADR 0046). A spot with a colour matches when it is within
+/// `tolerance` of it; one without, when it is no longer within `tolerance` of how it
+/// looked at the start (`was`). `any`: one spot is enough, else all of them.
+pub fn spots_match(
+    now: &[[u8; 3]],
+    want: &[Option<[u8; 3]>],
+    was: &[[u8; 3]],
+    tolerance: u8,
+    any: bool,
+) -> bool {
+    let close = |a: [u8; 3], b: [u8; 3]| (0..3).all(|i| a[i].abs_diff(b[i]) <= tolerance);
+    let mut hits = now
+        .iter()
+        .zip(want.iter().zip(was))
+        .map(|(&c, (w, &old))| w.map_or(!close(c, old), |w| close(c, w)));
+    if any {
+        hits.any(|h| h)
+    } else {
+        hits.all(|h| h)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::Area;
+
+    #[test]
+    fn spots_match_by_colour_or_by_change() {
+        let (red, dark) = ([200, 30, 30], [10, 10, 10]);
+        // A set colour, within tolerance.
+        assert!(spots_match(
+            &[[210, 25, 40]],
+            &[Some(red)],
+            &[dark],
+            16,
+            false
+        ));
+        assert!(!spots_match(&[dark], &[Some(red)], &[dark], 16, false));
+        // No colour: fires once it differs from the start.
+        assert!(!spots_match(&[[15, 12, 9]], &[None], &[dark], 16, false));
+        assert!(spots_match(&[red], &[None], &[dark], 16, false));
+        // All or any.
+        let two = [red, dark];
+        assert!(!spots_match(&two, &[Some(red), Some(red)], &two, 16, false));
+        assert!(spots_match(&two, &[Some(red), Some(red)], &two, 16, true));
+    }
 
     #[test]
     fn find_color_takes_the_first_close_pixel_inside_the_area() {

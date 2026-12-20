@@ -13,7 +13,7 @@ use std::{
 };
 use vision::{
     Area, Captured, Target, Template,
-    matcher::{best_match, find_color},
+    matcher::{best_match, find_color, spots_match},
 };
 
 /// `run_macro` may call other macros this deep (stops endless self-calls).
@@ -70,6 +70,8 @@ struct At {
 /// A fast loop changes card every few ms; the editor hears at most this often, and again
 /// whenever the script waits, so a card it stays on is always shown.
 const STEP_EVERY: Duration = Duration::from_millis(50);
+/// Longest a pixel watch waits for a new frame before it checks Stop and its time limit.
+const FRAME_WAIT: Duration = Duration::from_millis(50);
 /// How often a look tries again while the window can't be seen.
 const CAPTURE_RETRY: Duration = Duration::from_millis(250);
 
@@ -254,6 +256,55 @@ impl script::Host for MacroHost {
                 )
             }),
         )
+    }
+
+    fn wait_pixels(
+        &self,
+        spots: &[(f32, f32, Option<[u8; 3]>)],
+        tolerance: u8,
+        any: bool,
+        give_up_ms: u64,
+    ) -> Result<bool, String> {
+        self.show_step(true);
+        let points: Vec<(f32, f32)> = spots.iter().map(|s| (s.0, s.1)).collect();
+        let want: Vec<Option<[u8; 3]>> = spots.iter().map(|s| s.2).collect();
+        let target = target_of(&self.m);
+        let start = Instant::now();
+        let (mut frame, mut was) = (0, None);
+        loop {
+            if self.flag.is_stopped() {
+                return Err(script::STOPPED.to_owned());
+            }
+            if give_up_ms > 0 && start.elapsed() >= Duration::from_millis(give_up_ms) {
+                self.trace("the pixels didn't match in time".into());
+                return Ok(false);
+            }
+            let s = match self
+                .inner
+                .backends
+                .capture
+                .sample(&target, &points, frame, FRAME_WAIT)
+            {
+                Ok(Some(s)) => s,
+                Ok(None) => continue,
+                Err(_) => {
+                    // Waits (and says so) until the window can be seen again.
+                    self.grab()?;
+                    frame = 0;
+                    continue;
+                }
+            };
+            frame = s.frame;
+            *lock(&self.geometry) = Some((s.size.0, s.size.1, s.origin.0, s.origin.1));
+            let was = was.get_or_insert_with(|| s.colors.clone());
+            if spots_match(&s.colors, &want, was, tolerance, any) {
+                self.trace(format!(
+                    "pixels matched after {} ms",
+                    start.elapsed().as_millis()
+                ));
+                return Ok(true);
+            }
+        }
     }
 
     fn mouse_move(&self, x: f32, y: f32) -> Result<(), String> {

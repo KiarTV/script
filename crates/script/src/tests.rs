@@ -52,6 +52,16 @@ impl Host for Fake {
         self.push(format!("color {rgb:?} {tol} {:?}", area.fractions()));
         Ok((rgb == [213, 175, 83]).then_some((0.5, 0.25, 0.01)))
     }
+    fn wait_pixels(
+        &self,
+        spots: &[(f32, f32, Option<[u8; 3]>)],
+        tol: u8,
+        any: bool,
+        ms: u64,
+    ) -> Result<bool, String> {
+        self.push(format!("pixels {spots:?} {tol} {any} {ms}"));
+        Ok(ms == 0)
+    }
     fn mouse_move(&self, x: f32, y: f32) -> Result<(), String> {
         self.push(format!("move {x:.2} {y:.2}"));
         Ok(())
@@ -351,6 +361,27 @@ fn find_color_gives_a_spot_or_nil() {
     r.unwrap();
     assert_eq!(log[0], "color [213, 175, 83] 20 (0.1, 0.5, 0.5, 0.25)");
     assert!(log[1].starts_with("color [1, 2, 3] 16 "), "{}", log[1]);
+}
+
+#[test]
+fn wait_pixels_passes_spots_and_options() {
+    let (r, log) = go(
+        r#"
+        assert(wait_pixels({ { x = 0.5, y = 0.25, color = { r = 255, g = 0, b = 9 } }, { x = 0.1, y = 0.2 } }))
+        assert(wait_pixels({ { x = 0.5, y = 0.5 } }, { tolerance = 4, any = true, ms = 300 }) == false)
+        "#,
+        Fake::default(),
+    );
+    r.unwrap();
+    assert_eq!(
+        log,
+        [
+            "pixels [(0.5, 0.25, Some([255, 0, 9])), (0.1, 0.2, None)] 16 false 0",
+            "pixels [(0.5, 0.5, None)] 4 true 300"
+        ]
+    );
+    let (r, _) = go("wait_pixels({})", Fake::default());
+    assert!(r.unwrap_err().message.contains("at least one spot"));
 }
 
 #[test]

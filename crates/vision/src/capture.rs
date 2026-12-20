@@ -1,10 +1,10 @@
 //! Window capture with Windows Graphics Capture (ADR 0004): one session per window keeps
 //! its latest frame; `grab` returns that frame cropped to the client area.
-use crate::{Error, Result};
+use crate::{Error, PxRect, Result};
 use image::RgbaImage;
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex, PoisonError},
+    sync::{Arc, Condvar, Mutex, PoisonError},
     time::{Duration, Instant},
 };
 use windows::Win32::{
@@ -41,11 +41,60 @@ pub struct Captured {
     pub origin: (i32, i32),
 }
 
-pub trait CaptureBackend: Send + Sync + 'static {
-    fn grab(&self, target: &Target) -> Result<Captured>;
+/// The colours at a few spots of one frame (ADR 0046).
+pub struct Sample {
+    /// Grows with every new frame; pass it back to wait for the next one.
+    pub frame: u64,
+    pub colors: Vec<[u8; 3]>,
+    /// Client area size and screen origin, for clicks.
+    pub size: (u32, u32),
+    pub origin: (i32, i32),
 }
 
-type Latest = Arc<Mutex<Option<RgbaImage>>>;
+pub trait CaptureBackend: Send + Sync + 'static {
+    fn grab(&self, target: &Target) -> Result<Captured>;
+
+    /// The colours at `spots` (window fractions) in the first frame newer than `after`,
+    /// without copying the frame. Waits up to `timeout` for one; `None` if none came.
+    /// The default takes a whole `grab` and counts every call as a new frame.
+    fn sample(
+        &self,
+        target: &Target,
+        spots: &[(f32, f32)],
+        after: u64,
+        _timeout: Duration,
+    ) -> Result<Option<Sample>> {
+        let c = self.grab(target)?;
+        let (w, h) = c.image.dimensions();
+        let colors = spots
+            .iter()
+            .map(|&(x, y)| {
+                let p = c.image.get_pixel(px(x, w), px(y, h)).0;
+                [p[0], p[1], p[2]]
+            })
+            .collect();
+        Ok(Some(Sample {
+            frame: after + 1,
+            colors,
+            size: (w, h),
+            origin: c.origin,
+        }))
+    }
+}
+
+/// A window fraction → the pixel it falls on.
+pub fn px(f: f32, size: u32) -> u32 {
+    ((f.clamp(0.0, 1.0) * size as f32) as u32).min(size.saturating_sub(1))
+}
+
+/// The newest frame and its number; `new` wakes `sample` when one arrives.
+#[derive(Default)]
+struct Frames {
+    latest: Mutex<(u64, Option<RgbaImage>)>,
+    new: Condvar,
+}
+
+type Latest = Arc<Frames>;
 type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
 struct Session {
@@ -63,6 +112,72 @@ const FIRST_FRAME: Duration = Duration::from_millis(1500);
 
 impl CaptureBackend for WgcCapture {
     fn grab(&self, target: &Target) -> Result<Captured> {
+        let (hwnd, latest) = self.session(target)?;
+        let start = Instant::now();
+        let frame = loop {
+            if let Some(f) = lock(&latest.latest).1.clone() {
+                break f;
+            }
+            if start.elapsed() > FIRST_FRAME {
+                return Err(no_picture());
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        crop_to_client(hwnd, frame)
+    }
+
+    fn sample(
+        &self,
+        target: &Target,
+        spots: &[(f32, f32)],
+        after: u64,
+        timeout: Duration,
+    ) -> Result<Option<Sample>> {
+        let (hwnd, latest) = self.session(target)?;
+        let guard = lock(&latest.latest);
+        let (guard, _) = latest
+            .new
+            .wait_timeout_while(guard, timeout, |(n, f)| *n <= after || f.is_none())
+            .unwrap_or_else(PoisonError::into_inner);
+        let (n, Some(frame)) = &*guard else {
+            return if after == 0 {
+                Err(no_picture())
+            } else {
+                Ok(None)
+            };
+        };
+        if *n <= after {
+            return Ok(None);
+        }
+        let (PxRect { x: dx, y: dy, w, h }, origin) =
+            client_box(hwnd, frame.width(), frame.height())?;
+        let colors = spots
+            .iter()
+            .map(|&(x, y)| {
+                let p = frame.get_pixel(dx + px(x, w), dy + px(y, h)).0;
+                [p[0], p[1], p[2]]
+            })
+            .collect();
+        Ok(Some(Sample {
+            frame: *n,
+            colors,
+            size: (w, h),
+            origin,
+        }))
+    }
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn no_picture() -> Error {
+    Error::Capture("the window sent no picture (is it minimized?)".into())
+}
+
+impl WgcCapture {
+    /// The target's window and its capture session's frames, starting one if needed.
+    fn session(&self, target: &Target) -> Result<(HWND, Latest)> {
         let window = find_window(target)?;
         let hwnd = HWND(window.as_raw_hwnd());
         let latest = {
@@ -76,24 +191,7 @@ impl CaptureBackend for WgcCapture {
                 .map(|s| s.latest.clone())
                 .ok_or_else(|| Error::Capture("session lost".into()))?
         };
-
-        let start = Instant::now();
-        let frame = loop {
-            if let Some(f) = latest
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .clone()
-            {
-                break f;
-            }
-            if start.elapsed() > FIRST_FRAME {
-                return Err(Error::Capture(
-                    "the window sent no picture (is it minimized?)".into(),
-                ));
-            }
-            std::thread::sleep(Duration::from_millis(5));
-        };
-        crop_to_client(hwnd, frame)
+        Ok((hwnd, latest))
     }
 }
 
@@ -193,18 +291,24 @@ pub fn window_programs() -> Result<Vec<Program>> {
 
 fn start_session(window: Window) -> Result<Session> {
     let latest: Latest = Arc::default();
-    let settings = Settings::new(
-        window,
-        CursorCaptureSettings::WithoutCursor,
-        DrawBorderSettings::WithoutBorder,
-        SecondaryWindowSettings::Default,
-        MinimumUpdateIntervalSettings::Default,
-        DirtyRegionSettings::Default,
-        ColorFormat::Rgba8,
-        latest.clone(),
-    );
-    let control =
-        Handler::start_free_threaded(settings).map_err(|e| Error::Capture(e.to_string()))?;
+    let settings = |interval| {
+        Settings::new(
+            window,
+            CursorCaptureSettings::WithoutCursor,
+            DrawBorderSettings::WithoutBorder,
+            SecondaryWindowSettings::Default,
+            interval,
+            DirtyRegionSettings::Default,
+            ColorFormat::Rgba8,
+            latest.clone(),
+        )
+    };
+    // Every frame the game draws, not Windows' default pace, so pixel watches react a
+    // frame sooner (ADR 0046). Older Windows can't set it: the default then.
+    let fast = MinimumUpdateIntervalSettings::Custom(Duration::from_millis(1));
+    let control = Handler::start_free_threaded(settings(fast))
+        .or_else(|_| Handler::start_free_threaded(settings(MinimumUpdateIntervalSettings::Default)))
+        .map_err(|e| Error::Capture(e.to_string()))?;
     Ok(Session { latest, control })
 }
 
@@ -233,7 +337,9 @@ impl GraphicsCaptureApiHandler for Handler {
         let (w, h) = (buffer.width(), buffer.height());
         let bytes = buffer.as_nopadding_buffer(&mut self.packed).to_vec();
         if let Some(img) = RgbaImage::from_raw(w, h, bytes) {
-            *self.latest.lock().unwrap_or_else(PoisonError::into_inner) = Some(img);
+            let mut latest = lock(&self.latest.latest);
+            *latest = (latest.0 + 1, Some(img));
+            self.latest.new.notify_all();
         }
         Ok(())
     }
@@ -242,6 +348,14 @@ impl GraphicsCaptureApiHandler for Handler {
 /// WGC captures the whole window (title bar and borders). Areas are fractions of the
 /// client area, so cut the frame down to it.
 fn crop_to_client(hwnd: HWND, frame: RgbaImage) -> Result<Captured> {
+    let (PxRect { x: dx, y: dy, w, h }, origin) = client_box(hwnd, frame.width(), frame.height())?;
+    let image = image::imageops::crop_imm(&frame, dx, dy, w, h).to_image();
+    Ok(Captured { image, origin })
+}
+
+/// Where the client area sits in a `fw`×`fh` window frame, and its top-left corner on
+/// screen.
+fn client_box(hwnd: HWND, fw: u32, fh: u32) -> Result<(PxRect, (i32, i32))> {
     let mut bounds = RECT::default();
     let mut client = RECT::default();
     let mut origin = POINT::default();
@@ -261,16 +375,12 @@ fn crop_to_client(hwnd: HWND, frame: RgbaImage) -> Result<Captured> {
     }
     let dx = (origin.x - bounds.left).max(0) as u32;
     let dy = (origin.y - bounds.top).max(0) as u32;
-    let w = (client.right as u32).min(frame.width().saturating_sub(dx));
-    let h = (client.bottom as u32).min(frame.height().saturating_sub(dy));
+    let w = (client.right as u32).min(fw.saturating_sub(dx));
+    let h = (client.bottom as u32).min(fh.saturating_sub(dy));
     if w == 0 || h == 0 {
         return Err(Error::Capture(
             "the window has no visible area (is it minimized?)".into(),
         ));
     }
-    let image = image::imageops::crop_imm(&frame, dx, dy, w, h).to_image();
-    Ok(Captured {
-        image,
-        origin: (origin.x, origin.y),
-    })
+    Ok((PxRect { x: dx, y: dy, w, h }, (origin.x, origin.y)))
 }

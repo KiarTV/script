@@ -76,6 +76,18 @@ pub trait Host: Send + Sync {
         tolerance: u8,
         area: Area,
     ) -> Result<Option<(f32, f32, f32)>, String>;
+    /// Waits frame by frame until the spots `(x, y, colour)` match: within `tolerance` of
+    /// their colour, or, with no colour, changed from the start (ADR 0046). `any`: one
+    /// spot is enough. False once `give_up_ms` (0 = never) have passed.
+    fn wait_pixels(
+        &self,
+        _spots: &[(f32, f32, Option<[u8; 3]>)],
+        _tolerance: u8,
+        _any: bool,
+        _give_up_ms: u64,
+    ) -> Result<bool, String> {
+        Err("wait_pixels isn't available here".into())
+    }
     fn mouse_move(&self, x: f32, y: f32) -> Result<(), String>;
     fn mouse_button(&self, button: Button, press: Press) -> Result<(), String>;
     fn key(&self, name: &str, press: Press) -> Result<(), String>;
@@ -507,6 +519,37 @@ fn register_api(lua: &Lua, g: &Table, host: Arc<dyn Host>, opts: Options) -> mlu
                 }
                 None => Ok(None),
             }
+        })?,
+    )?;
+
+    let h = host.clone();
+    g.set(
+        "wait_pixels",
+        lua.create_function(move |lua, (list, o): (Table, Option<Table>)| {
+            let mut spots = Vec::new();
+            for t in list.sequence_values::<Table>() {
+                let t = t?;
+                let (x, y) = point_from(&t)?;
+                let color = match t.get::<Option<Table>>("color")? {
+                    Some(c) => Some([c.get("r")?, c.get("g")?, c.get("b")?]),
+                    None => None,
+                };
+                spots.push((x, y, color));
+            }
+            if spots.is_empty() {
+                return Err(host_err("wait_pixels: give it at least one spot".into()));
+            }
+            let opt = |k: &str| -> mlua::Result<Option<f64>> {
+                o.as_ref().map_or(Ok(None), |t| t.get(k))
+            };
+            let tol = opt("tolerance")?.unwrap_or(16.0).clamp(0.0, 255.0) as u8;
+            let ms = opt("ms")?.unwrap_or(0.0).clamp(0.0, MAX_WAIT_MS) as u64;
+            let any = o
+                .as_ref()
+                .map_or(Ok(None), |t| t.get::<Option<bool>>("any"))?
+                .unwrap_or(false);
+            reset_budget(lua);
+            h.wait_pixels(&spots, tol, any, ms).map_err(host_err)
         })?,
     )?;
 

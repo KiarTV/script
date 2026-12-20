@@ -1,12 +1,13 @@
 // "Capture from screen": freeze one frame of the macro's window, then drag a box on it.
 // Mode "picture" saves the box as a template; mode "area" returns it as window fractions;
 // mode "timing" takes a box along a skill-check bar, then a click on the marker and one on
-// the zone, and returns their colours and a strip through each (ADR 0040).
+// the zone, and returns their colours and a strip through each (ADR 0040); mode "pixels"
+// takes clicks on single pixels and returns each spot and its colour (ADR 0046).
 // Zoom (Ctrl+wheel, + / −), pan (middle drag), and a box you move and resize by its
 // handles or with the arrow keys (ADR 0031). The box is kept in frame pixels.
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { api, type Frozen, type PxBox } from "../api";
-import type { Macro, Rect, TimingStep } from "../types";
+import type { Macro, PixelsStep, Rect, TimingStep } from "../types";
 import { ErrorNote, outlineBtn, primaryBtn } from "../parts";
 
 type Pt = { x: number; y: number };
@@ -48,7 +49,8 @@ export function toFractions(box: PxBox, frame: Size): Rect {
 type Props =
   | { mode: "picture"; macroId: string; hasWindow: boolean; onSaved: (name: string, m: Macro) => void; onClose: () => void }
   | { mode: "area"; macroId: string; hasWindow: boolean; onArea: (r: Rect) => void; onClose: () => void }
-  | { mode: "timing"; macroId: string; hasWindow: boolean; onTiming: (t: Timing) => void; onClose: () => void };
+  | { mode: "timing"; macroId: string; hasWindow: boolean; onTiming: (t: Timing) => void; onClose: () => void }
+  | { mode: "pixels"; macroId: string; hasWindow: boolean; onPixels: (spots: PixelsStep["spots"]) => void; onClose: () => void };
 
 export type Timing = Pick<TimingStep, "marker" | "zone"> & { marker_area: Rect; zone_area: Rect };
 
@@ -95,7 +97,7 @@ export function CaptureModal(props: Props) {
   const [name, setName] = useState("picture.png");
   const [round, setRound] = useState(false);
   /** Timing mode: the box is set, now the marker and then the zone get a click each. */
-  const [picks, setPicks] = useState<{ x: number; y: number; hex: string }[] | null>(null);
+  const [picks, setPicks] = useState<{ x: number; y: number; hex: string }[] | null>(props.mode === "pixels" ? [] : null);
   const scroller = useRef<HTMLDivElement>(null);
   const img = useRef<HTMLImageElement>(null);
   const zoomNow = useRef(1);
@@ -220,9 +222,12 @@ export function CaptureModal(props: Props) {
   const usable = box && box.w >= 4 && box.h >= 4 ? box : null;
 
   const pick = (p: Pt) => {
-    if (!picks || !usable || !frame || props.mode !== "timing" || !img.current) return;
+    if (!picks || !frame || !img.current) return;
     const hex = colourAt(img.current, p);
     if (!hex) return setError("Couldn't read the colour there. Try again.");
+    // The pixel's centre, so the engine reads that very pixel.
+    if (props.mode === "pixels") return setPicks([...picks, { x: Math.floor(p.x) + 0.5, y: Math.floor(p.y) + 0.5, hex }]);
+    if (!usable || props.mode !== "timing") return;
     const next = [...picks, { ...p, hex }];
     const [marker, zone] = next;
     if (!marker || !zone) return setPicks(next);
@@ -243,6 +248,7 @@ export function CaptureModal(props: Props) {
       props.onClose();
       return;
     }
+    if (props.mode !== "picture") return;
     try {
       const m = await api.saveTemplate(props.macroId, name, usable, round);
       const saved = m.assets.find((a) => a === (name.endsWith(".png") ? name : `${name}.png`)) ?? name;
@@ -262,7 +268,9 @@ export function CaptureModal(props: Props) {
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={props.mode === "picture" ? "Capture a picture" : props.mode === "timing" ? "Set up a timing click" : "Mark an area"}
+      aria-label={
+        { picture: "Capture a picture", timing: "Set up a timing click", area: "Mark an area", pixels: "Pick pixels to watch" }[props.mode]
+      }
       className="fixed inset-0 z-50 flex flex-col gap-3 bg-shade/80 p-6"
     >
       <div className="flex flex-wrap items-center gap-3 rounded-[6px] bg-surface px-4 py-3">
@@ -276,14 +284,19 @@ export function CaptureModal(props: Props) {
                 ? "Drag a box around the picture to look for."
                 : props.mode === "area"
                   ? "Drag a box around the area to watch."
-                  : !picks
+                  : props.mode === "pixels"
+                    ? "Click each pixel to watch, on a frame where it looks as it should when the macro fires."
+                    : !picks
                     ? "Drag a box along the whole bar, from one end to the other."
                     : picks.length === 0
                       ? "Now click the moving marker on a solid part whose colour is unlike the zone's (on a needle, its knob)."
                       : "Last, click the middle of the zone it has to stop in."}
           </p>
           {frozen && picks && (
-            <p className="m-0 text-xs text-muted">Pick a frame where the marker isn't over the zone · Ctrl+wheel zooms</p>
+            <p className="m-0 text-xs text-muted">
+              {props.mode === "pixels" ? "Zoom in to hit the exact pixel" : "Pick a frame where the marker isn't over the zone"} · Ctrl+wheel
+              zooms, middle drag pans
+            </p>
           )}
           {frozen && !picks && (
             <p className="m-0 text-xs text-muted">
@@ -343,9 +356,29 @@ export function CaptureModal(props: Props) {
         {picks?.map((p, i) => (
           <span key={i} className="flex items-center gap-1.5 font-mono text-xs text-muted">
             <span aria-hidden="true" className="size-4 border border-ink" style={{ background: p.hex }} />
-            {i === 0 ? "marker" : "zone"} {p.hex}
+            {props.mode === "pixels" ? i + 1 : i === 0 ? "marker" : "zone"} {p.hex}
           </span>
         ))}
+        {props.mode === "pixels" && picks && (
+          <>
+            <button type="button" disabled={picks.length === 0} onClick={() => setPicks(picks.slice(0, -1))} className={outlineBtn}>
+              Undo
+            </button>
+            <button
+              type="button"
+              disabled={!frame || picks.length === 0}
+              onClick={() => {
+                if (!frame) return;
+                const r = (v: number) => Math.round(v * 1e6) / 1e6;
+                props.onPixels(picks.map((p) => ({ x: r(p.x / frame.w), y: r(p.y / frame.h), color: p.hex })));
+                props.onClose();
+              }}
+              className={primaryBtn}
+            >
+              {picks.length === 1 ? "Watch this pixel" : `Watch ${picks.length} pixels`}
+            </button>
+          </>
+        )}
         {!picks && (
           <button type="button" disabled={!usable} onClick={() => void confirm()} className={primaryBtn}>
             {props.mode === "picture" ? "Save picture" : props.mode === "timing" ? "Next" : "Use this area"}

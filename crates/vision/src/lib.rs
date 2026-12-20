@@ -8,7 +8,7 @@ pub mod matcher;
 pub mod ocr;
 
 pub use area::{Area, PxRect};
-pub use capture::{CaptureBackend, Captured, Target, WgcCapture};
+pub use capture::{CaptureBackend, Captured, Sample, Target, WgcCapture};
 pub use matcher::{Match, Template};
 pub use ocr::{OcrBackend, WindowsOcr};
 

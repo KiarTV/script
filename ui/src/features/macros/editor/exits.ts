@@ -11,11 +11,11 @@ export interface Exit {
 /** Where an exit leads: a card (from 0), or what it does. */
 export type Lead = { then: IfMissing; to?: number };
 
-type Look = Extract<Step, { kind: "find_image" | "read_text" }>;
-const looks = (s: Step): s is Look => s.kind === "find_image" || s.kind === "read_text";
+type Look = Extract<Step, { kind: "find_image" | "read_text" | "watch_pixels" }>;
+const looks = (s: Step): s is Look => s.kind === "find_image" || s.kind === "read_text" || s.kind === "watch_pixels";
 
 /** Waiting with no time limit always finds it: then there is no "not there". */
-export const canMiss = (s: Look) => !s.keep_looking || (s.give_up_ms ?? 0) > 0;
+export const canMiss = (s: Look) => (s.kind !== "watch_pixels" && !s.keep_looking) || (s.give_up_ms ?? 0) > 0;
 
 export function exitsOf(s: Step): Which[] {
   if (s.kind === "repeat") return ["repeat"];

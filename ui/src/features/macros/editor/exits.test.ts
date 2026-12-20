@@ -10,6 +10,10 @@ test("a look-once card has two exits; waiting forever only 'there'; a Repeat goe
   expect(exitsOf({ ...find, keep_looking: true, give_up_ms: 3000 })).toEqual(["found", "missing"]);
   expect(exitsOf({ kind: "repeat", go_to: 0, times: 2 })).toEqual(["repeat"]);
   expect(exitsOf({ kind: "wait", ms: 5 })).toEqual([]);
+  // A pixel watch always waits: it can only miss with a time limit.
+  const px: Step = { kind: "watch_pixels", spots: [], change: false, any: false, tolerance: 16, if_missing: "restart", if_found: "continue" };
+  expect(exitsOf(px)).toEqual(["found"]);
+  expect(exitsOf({ ...px, give_up_ms: 500 })).toEqual(["found", "missing"]);
 });
 
 test("dropping an exit on a card connects it like n8n", () => {

@@ -765,6 +765,8 @@ function cardTitle(s: Step): string {
       return "Repeat";
     case "timing_click":
       return "Timing click";
+    case "watch_pixels":
+      return s.spots.length === 1 ? "Watch a pixel" : "Watch pixels";
     default:
       return "Not supported yet";
   }
@@ -813,6 +815,8 @@ function cardDetail(s: Step): string {
       return `${s.times}× in all`;
     case "timing_click":
       return s.marker && s.zone ? `${s.marker} → ${s.zone}` : "not set up yet";
+    case "watch_pixels":
+      return s.spots.length === 0 ? "no spots yet" : s.change ? "until it changes" : s.spots.map((p) => p.color).join(" ");
     default:
       return "";
   }

@@ -136,6 +136,27 @@ const macros: Macro[] = [
     ],
     assets: ["claim.png"],
   },
+  {
+    ...base,
+    id: "bite",
+    name: "Reel on bite",
+    enabled: false,
+    trigger: { kind: "hotkey", keys: "F8", mode: "toggle" },
+    steps: [
+      {
+        kind: "watch_pixels",
+        spots: [{ x: 0.5, y: 0.42, color: "#e8c33a" }, { x: 0.52, y: 0.42, color: "#e8c33a" }],
+        change: false,
+        any: false,
+        tolerance: 16,
+        give_up_ms: 20000,
+        if_missing: "restart",
+        if_found: "continue",
+      },
+      { kind: "click", at: "mouse", x: 0.5, y: 0.5, button: "left", hold_ms: 0, times: 1, gap_ms: 0 },
+    ],
+    permissions: ["input", "screen"],
+  },
 ];
 
 const params = new URLSearchParams(location.search);
@@ -389,7 +410,7 @@ if (menuParam)
     if (r) row?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: r.left + 60, clientY: r.top + 30 }));
   }, 1500);
 // ?capture opens "Capture from screen" on the picked card (for screenshots).
-if (params.has("capture")) setTimeout(() => [...document.querySelectorAll("button")].find((b) => ["Capture from screen", "Set up again"].includes(b.textContent ?? ""))?.click(), 1900);
+if (params.has("capture")) setTimeout(() => [...document.querySelectorAll("button")].find((b) => ["Capture from screen", "Set up again", "Pick again"].includes(b.textContent ?? ""))?.click(), 1900);
 // …and drags a box on it, so the handles and the cut-out show.
 if (params.has("capture"))
   setTimeout(() => {

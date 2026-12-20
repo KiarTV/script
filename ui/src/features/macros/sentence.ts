@@ -74,6 +74,10 @@ function stepParts(s: Step, watch: Area | null, extra = 0): Part[] {
       return [T(`repeat from step ${s.go_to + 2}, ${s.times} times in all`)];
     case "timing_click":
       return [T(`${s.button === "right" ? "right-click" : "click"} when the marker is on the zone`)];
+    case "watch_pixels": {
+      const which = s.spots.length === 1 ? "a pixel" : s.any ? "any of " + s.spots.length + " pixels" : s.spots.length + " pixels";
+      return [T(`wait until ${which} ${s.change ? "change" + (s.spots.length === 1 ? "s" : "") : s.spots.length === 1 ? "turns its colour" : "turn their colours"}`)];
+    }
     default:
       return [];
   }

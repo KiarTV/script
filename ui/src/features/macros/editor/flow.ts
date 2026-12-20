@@ -40,7 +40,7 @@ export const setCard = (f: Flow, k: number, s: Step): Flow => ({ ...f, cards: f.
 const retarget = (cards: Step[], where: (old: number) => number): Step[] =>
   cards.map((c) => {
     if (c.kind === "repeat") return { ...c, go_to: where(c.go_to) };
-    if (c.kind !== "find_image" && c.kind !== "read_text") return c;
+    if (c.kind !== "find_image" && c.kind !== "read_text" && c.kind !== "watch_pixels") return c;
     const to = (n: number | undefined) => (n === undefined ? n : where(n));
     return { ...c, go_to: to(c.go_to), found_go_to: to(c.found_go_to) };
   });

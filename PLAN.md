@@ -126,6 +126,8 @@ find_image(template, { area = Area, similarity = 0.85 }) -> Match? -- {x, y, w, 
 read_text(area) -> Text            -- Text:contains(s), Text:equals(s), tostring(text)
 pixel(x, y) -> {r, g, b}
 find_color({r, g, b}, { area = Area, tolerance = 16 }) -> {x, y, w}?  -- one capture; w = run width
+wait_pixels({ {x, y, color = {r, g, b}?}, ... }, { tolerance = 16, any = false, ms = 0 }) -> bool
+  -- frame by frame until each spot is its colour (no colour: changed); false after ms (ADR 0046)
 timing_click({ marker, marker_area, zone, zone_area, tolerance, button }) -> bool  -- skill checks (ADR 0040)
 click(match_or_xy, button?)        -- default left
 mouse.move(x, y) / mouse.left_click() / mouse.right_click()

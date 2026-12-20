@@ -1,6 +1,7 @@
 use super::*;
 use crate::model::{
-    Action, AssetInfo, ClickAt, IfMissing, MouseButton, Step, TextMatch, WindowFilter, WindowMatch,
+    Action, AssetInfo, ClickAt, IfMissing, MouseButton, PixelSpot, Step, TextMatch, WindowFilter,
+    WindowMatch,
 };
 use image::RgbaImage;
 use std::{
@@ -1066,4 +1067,47 @@ fn a_rebound_key_holds_its_key_while_held_and_two_rebinds_never_loop() {
     );
     r.engine.send_keys("F23").unwrap();
     assert_eq!(log(), ["key 0x86 Tap"]);
+}
+
+#[test]
+fn watch_pixels_goes_on_when_they_match_and_gives_up_when_not() {
+    let r = rig("pixels");
+    let img = fixture("chat_no_background.png");
+    let p = img.get_pixel(img.width() / 2, img.height() / 4).0;
+    let run = |color: String, change: bool| {
+        let mut m = macro_with(HotkeyMode::Once, None);
+        m.steps.insert(
+            0,
+            Step::WatchPixels {
+                spots: vec![PixelSpot {
+                    x: 0.5,
+                    y: 0.25,
+                    color,
+                }],
+                change,
+                any: false,
+                tolerance: 4,
+                give_up_ms: 100,
+                if_missing: IfMissing::Stop,
+                back_steps: 1,
+                go_to: 0,
+                if_found: IfMissing::Continue,
+                found_go_to: 0,
+            },
+        );
+        let id = m.id.clone();
+        r.engine.upsert(m).unwrap();
+        r.engine.start(&id, true).unwrap();
+        wait_until("finish", || stopped(&r, &id));
+        assert!(errors(&r).is_empty(), "{:?}", errors(&r));
+        r.input.clicks.swap(0, Ordering::SeqCst)
+    };
+    assert_eq!(
+        run(format!("#{:02x}{:02x}{:02x}", p[0], p[1], p[2]), false),
+        1
+    );
+    let off = format!("#{:02x}{:02x}{:02x}", p[0] ^ 0x80, p[1], p[2]);
+    assert_eq!(run(off.clone(), false), 0);
+    // The frame never changes: a change watch gives up too.
+    assert_eq!(run(off, true), 0);
 }

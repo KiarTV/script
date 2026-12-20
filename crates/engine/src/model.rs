@@ -339,6 +339,32 @@ pub enum Step {
         #[serde(default)]
         button: MouseButton,
     },
+    /// Waits frame by frame until a few pixels turn their colours, or change, then goes
+    /// on: the quickest look there is (ADR 0046). Exits like a picture step.
+    WatchPixels {
+        spots: Vec<PixelSpot>,
+        /// Wait until they look different from when the card started, not for `color`.
+        #[serde(default)]
+        change: bool,
+        /// One spot is enough; else all of them.
+        #[serde(default)]
+        any: bool,
+        #[serde(default = "sixteen")]
+        tolerance: u8,
+        /// Give up after this long and do `if_missing`; 0 = never.
+        #[serde(default)]
+        give_up_ms: u64,
+        #[serde(default)]
+        if_missing: IfMissing,
+        #[serde(default = "one")]
+        back_steps: u32,
+        #[serde(default)]
+        go_to: u32,
+        #[serde(default = "carry_on")]
+        if_found: IfMissing,
+        #[serde(default)]
+        found_go_to: u32,
+    },
     /// Step kinds from a newer version. Not runnable.
     #[serde(other)]
     Unsupported,
@@ -346,6 +372,15 @@ pub enum Step {
 
 fn default_similarity() -> f32 {
     0.85
+}
+
+/// One pixel a Watch pixels step watches, in window fractions, and its colour (`#RRGGBB`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PixelSpot {
+    pub x: f32,
+    pub y: f32,
+    #[serde(default)]
+    pub color: String,
 }
 
 fn sixteen() -> u8 {
@@ -576,6 +611,7 @@ impl Macro {
                         | Step::ReadText { .. }
                         | Step::Luau { .. }
                         | Step::TimingClick { .. }
+                        | Step::WatchPixels { .. }
                 )
             })
         {

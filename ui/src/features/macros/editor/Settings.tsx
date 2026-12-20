@@ -4,7 +4,7 @@ import { api } from "../api";
 import { placeName, pluginDo } from "../sentence";
 import { block, cellsOf, firstCell, gridName } from "../areaGrid";
 import { Seg } from "../parts";
-import type { Action, ActionName, Area, ClickAt, ClickStep, DoStep, HotkeyMode, Macro, Step, StepKind, TimingStep } from "../types";
+import type { Action, ActionName, Area, ClickAt, ClickStep, DoStep, HotkeyMode, Macro, PixelsStep, Step, StepKind, TimingStep } from "../types";
 import { CaptureModal } from "./CaptureModal";
 import { PictureLibrary } from "./PictureLibrary";
 import { useBoardPrefs } from "../boardPrefs";
@@ -64,6 +64,13 @@ export const STEP_LOOK: Record<StepKind | "hotkey", { label: string; head: strin
     ink: white,
     line: "var(--color-step-do)",
   },
+  // A look, like Find picture.
+  watch_pixels: {
+    label: "PIXELS",
+    head: "var(--color-step-find)",
+    ink: white,
+    line: "var(--color-step-find)",
+  },
   unsupported: {
     label: "UNKNOWN",
     head: white,
@@ -103,6 +110,11 @@ export const NEW_STEPS: { kind: StepKind; label: string; make: () => Step }[] = 
       if_missing: "restart",
       if_found: "continue",
     }),
+  },
+  {
+    kind: "watch_pixels",
+    label: "Watch pixels (fastest)",
+    make: () => ({ kind: "watch_pixels", spots: [], change: false, any: false, tolerance: 16, if_missing: "restart", if_found: "continue" }),
   },
   {
     kind: "click",
@@ -371,6 +383,7 @@ export function StepSettings(props: StepProps) {
       )}
       {step.kind === "repeat" && <RepeatSettings {...props} step={step} />}
       {step.kind === "timing_click" && <TimingSettings {...props} step={step} />}
+      {step.kind === "watch_pixels" && <PixelsSettings {...props} step={step} />}
       {step.kind === "unsupported" && <p className="m-0 text-sm text-muted">This step needs a newer version of Macro tool.</p>}
     </>
   );
@@ -832,6 +845,77 @@ function TimingSettings(props: StepProps & { step: TimingStep }) {
   );
 }
 
+function PixelsSettings(props: StepProps & { step: PixelsStep }) {
+  const { step } = props;
+  const [picking, setPicking] = useState(false);
+  const set = (p: Partial<PixelsStep>) => props.onChange({ ...step, ...p });
+  const giveUp = step.give_up_ms ?? 0;
+  return (
+    <>
+      <div className="flex flex-wrap items-center gap-3.5">
+        <button
+          type="button"
+          onClick={() => setPicking(true)}
+          className="min-h-11 cursor-pointer rounded-[6px] border-2 border-lens bg-surface px-3.5 font-ui text-sm font-semibold text-lens-ink"
+        >
+          {step.spots.length > 0 ? "Pick again" : "Pick on screen"}
+        </button>
+        {step.spots.length === 0 && <span className="text-[13px] text-muted">Click each pixel to watch, as it looks when it should fire.</span>}
+        {step.spots.map((p, i) => (
+          <span key={i} className="flex items-center gap-1.5 font-mono text-xs text-muted">
+            <span aria-hidden="true" className="size-4 border border-ink" style={{ background: p.color }} />
+            {p.color} · {Math.round(p.x * 100)}%, {Math.round(p.y * 100)}%
+          </span>
+        ))}
+      </div>
+      <Grid>
+        <Field label="Wait until">
+          <Seg<"color" | "change">
+            value={step.change ? "change" : "color"}
+            options={[
+              { value: "color", label: "It turns this colour" },
+              { value: "change", label: "It changes" },
+            ]}
+            onPick={(v) => set({ change: v === "change" })}
+          />
+          <Hint>
+            {step.change
+              ? "Fires as soon as it looks different from when this step started."
+              : "Fires when it looks like the colours you picked."}
+          </Hint>
+        </Field>
+        <Field label="With several pixels">
+          <Seg<"all" | "any">
+            value={step.any ? "any" : "all"}
+            options={[
+              { value: "all", label: "All of them" },
+              { value: "any", label: "Any one" },
+            ]}
+            onPick={(v) => set({ any: v === "any" })}
+          />
+        </Field>
+        <Field label="Colour tolerance">
+          <TextInput label="Colour tolerance" value={String(step.tolerance)} onChange={(v) => set({ tolerance: Math.min(255, num(v, 16)) })} />
+          <Hint>How far each of red, green and blue may be off.</Hint>
+        </Field>
+        <Field label="Give up after (ms)">
+          <TextInput label="Give up after" value={giveUp > 0 ? String(giveUp) : ""} placeholder="never" onChange={(v) => set({ give_up_ms: num(v) })} />
+          <Hint>It checks every frame the game draws, so it reacts within a frame. Where it goes next is on the card's exits.</Hint>
+        </Field>
+      </Grid>
+      {picking && (
+        <CaptureModal
+          mode="pixels"
+          macroId={props.draft.id}
+          hasWindow={props.draft.window !== null}
+          onPixels={(spots) => set({ spots })}
+          onClose={() => setPicking(false)}
+        />
+      )}
+    </>
+  );
+}
+
 /** The most tolerance that keeps the two colours from matching each other; mirrors
  * timing_click.luau. null if a colour isn't `#rrggbb`. */
 export function toleranceCap(a: string, b: string): number | null {
@@ -954,7 +1038,8 @@ function AreaPicker(props: { area: Area | null; draft: Macro; allowWatched?: boo
 
 /** A card that sends the run to another card (ADR 0026, 0027). */
 const jumps = (s: Step) =>
-  s.kind === "repeat" || ((s.kind === "find_image" || s.kind === "read_text") && (s.if_missing === "go_to" || s.if_found === "go_to"));
+  s.kind === "repeat" ||
+  ((s.kind === "find_image" || s.kind === "read_text" || s.kind === "watch_pixels") && (s.if_missing === "go_to" || s.if_found === "go_to"));
 
 /** Quiet actions: underlined words, not boxes. */
 const linkBtn =
