@@ -1,7 +1,7 @@
 {
   "id": "discord",
   "name": "Discord",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "description": "Discord on a key or in a macro: mute, push to talk, deafen, volumes, noise suppression, join a voice channel, share the game and more. Press Connect once and allow it in Discord.",
   "lighting": false,
   "bank": false,
