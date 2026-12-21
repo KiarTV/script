@@ -3326,7 +3326,7 @@ dependencies = [
 
 [[package]]
 name = "plugin-logitech"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "engine",
  "plugin-sdk",

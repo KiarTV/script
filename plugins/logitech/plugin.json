@@ -1,7 +1,7 @@
 {
   "id": "logitech",
   "name": "Logitech",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "G-keys and key lights on Logitech keyboards, through G HUB.",
   "lighting": true,
   "bank": true,
