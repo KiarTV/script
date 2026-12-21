@@ -13,8 +13,8 @@ pub mod storage;
 
 pub use model::Macro;
 pub use runner::{
-    Backends, Button, Engine, EngineEvent, Foreground, InputBackend, LightingBackend, NoPlugins,
-    PluginBackend, Press, code_of,
+    Backends, Button, Engine, EngineEvent, Foreground, InputBackend, KeyBlocker, LightingBackend,
+    NoBlocker, NoPlugins, PluginBackend, Press, code_of,
 };
 
 #[derive(Debug, thiserror::Error)]

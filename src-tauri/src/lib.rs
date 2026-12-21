@@ -180,6 +180,7 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
             ocr,
             lighting: Arc::new(plugins::PluginLighting(plugins.clone())),
             plugins: Arc::new(plugins.clone()),
+            blocker: Arc::new(input::KeyHook),
             assets: storage.assets_dir(),
         },
         move |event| on_engine_event(&handle, event),

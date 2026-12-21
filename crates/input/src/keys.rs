@@ -8,17 +8,23 @@
 //! (safety rule: nothing can block it), and every other key event goes into a channel that
 //! a second thread drains.
 //!
+//! While a folder is open (ADR 0047) a `WH_KEYBOARD_LL` hook on the same thread swallows
+//! its keys so the game doesn't get them, and hands them to the engine itself. It exists
+//! only while there's something to swallow, so ADR 0017's troubles with hooks stay small.
+//!
 //! Keys other programs send count like physical ones (G HUB turns G-keys into F13+, ADR
 //! 0007); only our own input, marked with `OUR_MARKER`, is skipped.
-use engine::{Error, Result, hotkey::VK_PAUSE};
+use engine::{Error, KeyBlocker, Result, hotkey::VK_PAUSE};
 use std::sync::{
     OnceLock,
+    atomic::{AtomicU32, AtomicU64, Ordering},
     mpsc::{Sender, channel},
 };
 use windows::{
     Win32::{
+        Foundation::{LPARAM, LRESULT, WPARAM},
         System::Threading::{
-            GetCurrentProcess, PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+            GetCurrentProcess, GetCurrentThreadId, PROCESS_POWER_THROTTLING_CURRENT_VERSION,
             PROCESS_POWER_THROTTLING_EXECUTION_SPEED, PROCESS_POWER_THROTTLING_STATE,
             ProcessPowerThrottling, SetProcessInformation,
         },
@@ -29,8 +35,10 @@ use windows::{
                 RIM_TYPEKEYBOARD, RegisterRawInputDevices,
             },
             WindowsAndMessaging::{
-                CreateWindowExW, DispatchMessageW, GetMessageW, HWND_MESSAGE, MSG, RI_KEY_BREAK,
-                RI_KEY_E0, WINDOW_EX_STYLE, WINDOW_STYLE, WM_INPUT,
+                CallNextHookEx, CreateWindowExW, DispatchMessageW, GetMessageW, HC_ACTION, HHOOK,
+                HWND_MESSAGE, KBDLLHOOKSTRUCT, MSG, PostThreadMessageW, RI_KEY_BREAK, RI_KEY_E0,
+                SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL, WINDOW_EX_STYLE,
+                WINDOW_STYLE, WM_APP, WM_INPUT, WM_KEYDOWN, WM_SYSKEYDOWN,
             },
         },
     },
@@ -46,6 +54,66 @@ struct Handlers {
 }
 
 static HANDLERS: OnceLock<Handlers> = OnceLock::new();
+
+/// Keys to swallow, one bit per VK code; read by the hook, so atomics, no locks.
+static BLOCKED: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
+/// The key input thread, which installs and removes the hook.
+static INPUT_THREAD: AtomicU32 = AtomicU32::new(0);
+/// Asks the key input thread to install the hook (wParam 1) or remove it (0).
+const WM_HOOK: u32 = WM_APP + 1;
+
+fn blocked(vk: u16) -> bool {
+    let vk = usize::from(vk);
+    vk < 256 && BLOCKED[vk / 64].load(Ordering::Relaxed) & (1 << (vk % 64)) != 0
+}
+
+/// Swallows the keys the engine names (`engine::KeyBlocker`), with a keyboard hook that
+/// exists only while there are any. Needs `start_key_listener` to have run.
+pub struct KeyHook;
+
+impl KeyBlocker for KeyHook {
+    fn set(&self, vks: &[u16]) {
+        let mut bits = [0u64; 4];
+        for &vk in vks.iter().filter(|&&vk| vk < 256 && vk != VK_PAUSE) {
+            bits[usize::from(vk) / 64] |= 1 << (vk % 64);
+        }
+        for (slot, b) in BLOCKED.iter().zip(bits) {
+            slot.store(b, Ordering::Relaxed);
+        }
+        let on = bits.iter().any(|&b| b != 0);
+        // SAFETY: posts a plain message to our own thread; it may have ended (app closing).
+        if let Err(e) = unsafe {
+            PostThreadMessageW(
+                INPUT_THREAD.load(Ordering::Relaxed),
+                WM_HOOK,
+                WPARAM(usize::from(on)),
+                LPARAM(0),
+            )
+        } {
+            tracing::warn!("key hook: {e}");
+        }
+    }
+}
+
+/// Swallows a blocked key and reports it to the engine itself: a key a hook swallows never
+/// reaches Raw Input. Must answer fast, or Windows removes the hook (ADR 0017).
+unsafe extern "system" fn hook_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if code == HC_ACTION as i32 {
+        // SAFETY: for HC_ACTION, lParam points at the event's KBDLLHOOKSTRUCT.
+        let k = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
+        let vk = k.vkCode as u16;
+        if k.dwExtraInfo != crate::send::OUR_MARKER && vk != VK_PAUSE && blocked(vk) {
+            let msg = wparam.0 as u32;
+            let down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
+            if let Some(h) = HANDLERS.get() {
+                let _ = h.keys.send((vk, down));
+            }
+            return LRESULT(1);
+        }
+    }
+    // SAFETY: passes the event on unchanged, as hooks must.
+    unsafe { CallNextHookEx(None, code, wparam, lparam) }
+}
 
 /// Starts listening. `on_key(vk, down)` gets key events, physical or from other programs,
 /// never our own. `on_panic` runs on the input thread the moment `Pause` goes down.
@@ -79,16 +147,33 @@ pub fn start_key_listener(
             // SAFETY: a message-only window owned by this thread; its messages (WM_INPUT
             // among them) are pumped by the loop below.
             unsafe {
+                INPUT_THREAD.store(GetCurrentThreadId(), Ordering::Relaxed);
                 let started = listen_window();
                 let ok = started.is_ok();
                 let _ = ready_tx.send(started);
                 if !ok {
                     return;
                 }
+                let mut hook: Option<HHOOK> = None;
                 let mut msg = MSG::default();
                 while GetMessageW(&mut msg, None, 0, 0).as_bool() {
                     if msg.message == WM_INPUT {
                         on_raw_input(HRAWINPUT(msg.lParam.0 as _));
+                    }
+                    if msg.message == WM_HOOK {
+                        match (msg.wParam.0 != 0, hook) {
+                            (true, None) => {
+                                match SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook_proc), None, 0) {
+                                    Ok(h) => hook = Some(h),
+                                    Err(e) => tracing::warn!("key hook not installed: {e}"),
+                                }
+                            }
+                            (false, Some(h)) => {
+                                let _ = UnhookWindowsHookEx(h);
+                                hook = None;
+                            }
+                            _ => {}
+                        }
                     }
                     // Lets the window's default procedure free the input (Raw Input docs).
                     DispatchMessageW(&msg);

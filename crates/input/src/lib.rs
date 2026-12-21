@@ -5,5 +5,5 @@ mod keys;
 mod send;
 
 pub use foreground::ForegroundWindow;
-pub use keys::start_key_listener;
+pub use keys::{KeyHook, start_key_listener};
 pub use send::EnigoInput;

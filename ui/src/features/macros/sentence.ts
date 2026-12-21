@@ -3,6 +3,7 @@
 import { keyLabel } from "./keyboard";
 import { gridName } from "./areaGrid";
 import type { Action, Area, ClickStep, Macro, Step } from "./types";
+import { useMacros } from "./store";
 
 export type Part = { kind: "text" | "key" | "image" | "read" | "place"; t: string };
 
@@ -83,6 +84,14 @@ function stepParts(s: Step, watch: Area | null, extra = 0): Part[] {
   }
 }
 
+/** A macro's key as people say it: "F6", or "F8 › 1" for a slot in F8's folder (ADR 0047). */
+export function placeLabel(m: Macro): string {
+  const keys = m.trigger.kind === "hotkey" ? m.trigger.keys : "";
+  const f = m.in_folder ? useMacros.getState().macros.find((x) => x.id === m.in_folder) : undefined;
+  const at = f?.trigger.kind === "hotkey" ? `${keyLabel(f.trigger.keys)} › ` : "";
+  return at + keyLabel(keys);
+}
+
 export function sentence(m: Macro): Part[] {
   const t = m.trigger;
   const lead: Part[] =
@@ -91,10 +100,10 @@ export function sentence(m: Macro): Part[] {
       : !t.keys.trim()
         ? [T("Once it's on a key, ")]
         : t.mode === "toggle"
-          ? [T("While "), K(keyLabel(t.keys)), T(" is on, ")]
+          ? [T("While "), K(placeLabel(m)), T(" is on, ")]
           : t.mode === "hold"
-            ? [T("While you hold "), K(keyLabel(t.keys)), T(", ")]
-            : [T("When you press "), K(keyLabel(t.keys)), T(", ")];
+            ? [T("While you hold "), K(placeLabel(m)), T(", ")]
+            : [T("When you press "), K(placeLabel(m)), T(", ")];
 
   if (m.code_manual) return [...lead, T("run code edited by hand.")];
 
@@ -121,7 +130,7 @@ export function triggerLabel(m: Macro): string {
   const t = m.trigger;
   if (t.kind !== "hotkey") return "Always on";
   if (!t.keys.trim()) return "Not on a key";
-  const key = keyLabel(t.keys);
+  const key = placeLabel(m);
   if (t.mode === "toggle") return `${key} starts and stops it`;
   if (t.mode === "hold") return `Hold ${key} to run it`;
   return `${key} runs it once`;

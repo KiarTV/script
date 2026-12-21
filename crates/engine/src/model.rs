@@ -32,6 +32,14 @@ pub struct Macro {
     /// held as long as the key is held. No steps, no editor. The key itself still goes through.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sends: Option<String>,
+    /// A folder key (ADR 0047): pressing it opens a layer where its slots' keys (1–0) do
+    /// something else, until one is picked. No steps, no editor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<Folder>,
+    /// A slot: the folder macro (by id) whose layer this macro's key sits in. It only
+    /// fires while that folder is open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub in_folder: Option<String>,
     /// Every wait of the steps lasts up to this many ms longer, at random (ADR 0037).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub wait_random_ms: u64,
@@ -39,6 +47,11 @@ pub struct Macro {
 
 fn is_zero(n: &u64) -> bool {
     *n == 0
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Folder {
+    pub name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -84,6 +97,10 @@ struct MacroFile {
     #[serde(default)]
     sends: Option<String>,
     #[serde(default)]
+    folder: Option<Folder>,
+    #[serde(default)]
+    in_folder: Option<String>,
+    #[serde(default)]
     wait_random_ms: u64,
 }
 
@@ -118,6 +135,8 @@ impl From<MacroFile> for Macro {
             light: f.light,
             plugin_key: f.plugin_key,
             sends: f.sends,
+            folder: f.folder,
+            in_folder: f.in_folder,
             wait_random_ms: f.wait_random_ms,
         }
     }
@@ -579,6 +598,8 @@ impl Macro {
             light: None,
             plugin_key: None,
             sends: None,
+            folder: None,
+            in_folder: None,
             wait_random_ms: 0,
         };
         m.derive_permissions();
@@ -591,6 +612,7 @@ impl Macro {
         let any = |f: fn(&Step) -> bool| self.steps.iter().any(f);
         if self.code_manual
             || self.sends.is_some()
+            || self.folder.is_some()
             || any(|s| {
                 matches!(
                     s,
@@ -855,6 +877,25 @@ mod tests {
         // Card 2 (from 0) going back 2 lands on card 0; too far back stops at the first.
         assert_eq!(to(3), (IfMissing::GoTo, 0, IfMissing::Continue));
         assert_eq!(to(4), (IfMissing::GoTo, 0, IfMissing::Continue));
+    }
+
+    #[test]
+    fn folders_and_slots_round_trip_and_old_files_have_none() {
+        let old: Macro = serde_json::from_str(
+            r#"{ "id": "a", "name": "A", "trigger": { "kind": "hotkey", "keys": "F6", "mode": "toggle" } }"#,
+        )
+        .unwrap();
+        assert_eq!((old.folder.as_ref(), old.in_folder.as_ref()), (None, None));
+        assert!(!serde_json::to_string(&old).unwrap().contains("folder"));
+        let mut m = Macro::new("Stream");
+        m.folder = Some(Folder {
+            name: "Stream".into(),
+        });
+        m.in_folder = Some("f".into());
+        let back: Macro = serde_json::from_str(&serde_json::to_string(&m).unwrap()).unwrap();
+        assert_eq!(back, m);
+        m.derive_permissions();
+        assert_eq!(m.permissions, ["input"]);
     }
 
     #[test]

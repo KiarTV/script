@@ -10,14 +10,14 @@ import { Menu, type MenuItem } from "../shell/ContextMenu";
 import { usePlugins } from "../plugins/store";
 import { KeyPage } from "../plugins/KeyPage";
 import { RebindPage } from "./RebindPage";
-import { useMacros } from "./store";
-import { sentence } from "./sentence";
-import { Dialog, ErrorNote, InfoNote, Switch, field, outlineBtn, headerRow, pageHeader, pageTitle, primaryBtn } from "./parts";
+import { onLayerKey, useMacros } from "./store";
+import { placeLabel, sentence } from "./sentence";
+import { Dialog, ErrorNote, InfoNote, Pills, Switch, field, outlineBtn, headerRow, pageHeader, pageTitle, primaryBtn } from "./parts";
 import { WindowControls } from "../shell/WindowControls";
 import { KeyboardMap } from "./KeyboardMap";
 import { hotkeyFor, keyLabel, parseHotkey } from "./keyboard";
 import { api, type Backlight } from "./api";
-import { keyOnly, type Macro } from "./types";
+import { keyOnly, plainSlot, type Macro } from "./types";
 import { ago, span } from "./time";
 import { copyClip, macroClip, readClip } from "./clip";
 
@@ -39,8 +39,7 @@ interface Pending {
 const keyAt = (x: number, y: number) =>
   (document.elementFromPoint(x, y)?.closest("[data-key]") as HTMLElement | null)?.dataset.key ?? null;
 
-const sameKeys = (m: Macro, keys: string) =>
-  m.trigger.kind === "hotkey" && m.trigger.keys.trim() !== "" && m.trigger.keys.toLowerCase() === keys.toLowerCase();
+const sameKeys = onLayerKey;
 
 export function MacroList() {
   const macros = useMacros((s) => s.macros);
@@ -86,6 +85,15 @@ export function MacroList() {
   const [drag, setDrag] = useState<Drag | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
+  /** The folder layer shown (ADR 0047); null = the main board. */
+  const layer = useMacros((s) => s.layer);
+  const folders = macros.filter((m) => m.folder && m.trigger.kind === "hotkey");
+  const folderOf = folders.find((f) => f.id === layer);
+  /** Naming a new folder on `keys`, or renaming folder `id`. */
+  const [naming, setNaming] = useState<{ keys: string; id?: string; name: string } | null>(null);
+  /** Putting something on a key outside 1–0 in a folder: asks first. */
+  const [warn, setWarn] = useState<{ keys: string; then: () => void } | null>(null);
+  const guard = (keys: string, then: () => void) => (layer && !plainSlot(keys) ? setWarn({ keys, then }) : then());
   /** True for the click that ends a drag, so dropping doesn't also open the editor. */
   const dragged = useRef(false);
 
@@ -117,8 +125,7 @@ export function MacroList() {
     const m = macros.find((x) => x.id === id);
     if (!m || sameKeys(m, keys)) return;
     const others = macros.filter((x) => x.id !== id && sameKeys(x, keys));
-    if (others.length) setPending({ id, keys, others });
-    else place(id, keys, false);
+    guard(keys, () => (others.length ? setPending({ id, keys, others }) : place(id, keys, false)));
   };
 
   const takeOff = (id: string) => void unassign(id).catch((e) => fail(id, e));
@@ -201,8 +208,9 @@ export function MacroList() {
   const openUnlessDragged = (id: string) => {
     if (dragged.current) return;
     const m = macros.find((x) => x.id === id);
-    // A plugin key opens its plugin's page, a rebound key its own page, not the editor.
-    if (m?.plugin_key && m.trigger.kind === "hotkey") setKeyPage({ plugin: m.plugin_key.plugin, keys: m.trigger.keys });
+    // A folder opens its layer; a plugin key its plugin's page, a rebound key its own page.
+    if (m?.folder) useMacros.getState().setLayer(m.id === layer ? null : m.id);
+    else if (m?.plugin_key && m.trigger.kind === "hotkey") setKeyPage({ plugin: m.plugin_key.plugin, keys: m.trigger.keys });
     else if (m?.sends && m.trigger.kind === "hotkey") setRebind(m.trigger.keys);
     else open(id);
   };
@@ -218,6 +226,19 @@ export function MacroList() {
           m.plugin_key ? setKeyPage({ plugin: m.plugin_key.plugin, keys }) : m.sends ? setRebind(keys) : open(m.id),
       }),
     );
+    const folder = here.find((m) => m.folder);
+    if (folder) {
+      return [
+        { label: `Open folder ${folder.name}`, onPick: () => useMacros.getState().setLayer(folder.id) },
+        { label: "Rename folder…", onPick: () => setNaming({ keys, id: folder.id, name: folder.folder?.name ?? folder.name }) },
+        {
+          label: "Remove folder",
+          gap: true,
+          confirm: "Click again: its keys go off the board",
+          onPick: () => void useMacros.getState().removeFolder(folder.id).catch(oops),
+        },
+      ];
+    }
     const clear: MenuItem[] = here.length
       ? [
           {
@@ -228,10 +249,15 @@ export function MacroList() {
         ]
       : [];
     const add: MenuItem[] = [
-      { label: "New macro on this key", onPick: () => void create(keys).catch(oops) },
-      { label: "Paste a macro here", onPick: () => pasteMacro(keys) },
-      { label: "Send another key…", onPick: () => setRebind(keys) },
-      ...withActions.map((p) => ({ label: `${p.manifest?.name ?? p.id}…`, onPick: () => setKeyPage({ plugin: p.id, keys }) })),
+      { label: "New macro on this key", onPick: () => guard(keys, () => void create(keys).catch(oops)) },
+      { label: "Paste a macro here", onPick: () => guard(keys, () => pasteMacro(keys)) },
+      { label: "Send another key…", onPick: () => guard(keys, () => setRebind(keys)) },
+      ...withActions.map((p) => ({
+        label: `${p.manifest?.name ?? p.id}…`,
+        onPick: () => guard(keys, () => setKeyPage({ plugin: p.id, keys })),
+      })),
+      // Folders sit on the main board only: no folders in folders.
+      ...(layer ? [] : [{ label: "Make it a folder…", onPick: () => setNaming({ keys, name: "" }) }]),
     ];
     if (here.length) add[0] = { ...add[0], gap: true };
     return [...edit, ...clear, ...add];
@@ -344,9 +370,27 @@ export function MacroList() {
         </section>
 
         <section aria-label="Keyboard" className="flex min-w-0 flex-1 flex-col justify-center gap-6 px-6 py-8">
+          {folders.length > 0 && (
+            <div role="group" aria-label="Board layer" className="flex flex-wrap items-center gap-3">
+              <Pills
+                value={layer ?? ""}
+                options={[
+                  { value: "", label: "Main board" },
+                  ...folders.map((f) => ({ value: f.id, label: `${placeLabel(f)} ▸ ${f.folder?.name ?? f.name}` })),
+                ]}
+                onPick={(v) => useMacros.getState().setLayer(v || null)}
+              />
+              {folderOf && (
+                <span className="text-sm text-muted">
+                  Press {placeLabel(folderOf)}, then one of these keys. Esc or {placeLabel(folderOf)} closes it.
+                </span>
+              )}
+            </div>
+          )}
           <KeyboardMap
-            macros={macros}
-            running={running}
+            // A folder shows its key and its slots; the main board shows a running slot on its folder's key.
+            macros={layer ? macros.filter((m) => m.id === layer || m.in_folder === layer) : macros.filter((m) => !m.in_folder)}
+            running={layer ? running : running.map((id) => macros.find((m) => m.id === id)?.in_folder ?? id)}
             hot={drag ? drag.id : hot}
             setHot={setHot}
             onOpen={openUnlessDragged}
@@ -413,6 +457,77 @@ export function MacroList() {
           close={closeKeyMenu}
           items={keyItems(keyMenu.key)}
         />
+      )}
+
+      {naming && (
+        <Dialog label={naming.id ? "Rename folder" : "Make a folder"} onClose={() => setNaming(null)}>
+          <p className="m-0 text-[15px] text-ink">
+            Press <b className="font-pixel font-normal">{keyLabel(naming.keys)}</b> and the keys you put in this folder light up;
+            press one of them to run what's on it. Esc or <b className="font-pixel font-normal">{keyLabel(naming.keys)}</b> closes
+            it.
+          </p>
+          <input
+            aria-label="Folder name"
+            autoFocus
+            value={naming.name}
+            placeholder="Stream"
+            onChange={(e) => setNaming({ ...naming, name: e.target.value })}
+            className={field}
+          />
+          <div className="flex flex-wrap justify-end gap-2">
+            <button type="button" onClick={() => setNaming(null)} className={outlineBtn}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={!naming.name.trim()}
+              onClick={() => {
+                const name = naming.name.trim();
+                const f = naming.id && macros.find((m) => m.id === naming.id);
+                const done = f
+                  ? useMacros.getState().save({ ...f, name, folder: { name } }).then(() => undefined)
+                  : useMacros
+                      .getState()
+                      .addFolder(naming.keys, name)
+                      .then(() => {
+                        const made = useMacros.getState().macros.find((m) => m.folder && onLayerKey(m, naming.keys));
+                        if (made) useMacros.getState().setLayer(made.id);
+                      });
+                setNaming(null);
+                void done.catch(oops);
+              }}
+              className={primaryBtn}
+            >
+              {naming.id ? "Rename" : "Make folder"}
+            </button>
+          </div>
+        </Dialog>
+      )}
+
+      {warn && folderOf && (
+        <Dialog label="Not a number key" onClose={() => setWarn(null)}>
+          <p className="m-0 text-[15px] text-ink">
+            <b className="font-pixel font-normal">{keyLabel(warn.keys)}</b> will only do this while the{" "}
+            <b className="font-pixel font-normal">{placeLabel(folderOf)}</b> folder is open, and the game won't get{" "}
+            <b className="font-pixel font-normal">{keyLabel(warn.keys)}</b> then.
+          </p>
+          <div className="flex flex-wrap justify-end gap-2">
+            <button type="button" onClick={() => setWarn(null)} className={outlineBtn}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              autoFocus
+              onClick={() => {
+                setWarn(null);
+                warn.then();
+              }}
+              className={primaryBtn}
+            >
+              Use {keyLabel(warn.keys)}
+            </button>
+          </div>
+        </Dialog>
       )}
 
       {pending && (
@@ -546,7 +661,7 @@ function MacroRow({
                 isRunning ? "text-hot-ink" : m.enabled ? "text-ink" : "text-muted"
               }`}
             >
-              {keyLabel(keys)}
+              {placeLabel(m)}
             </span>
           )
         )}

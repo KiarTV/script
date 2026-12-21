@@ -7,7 +7,7 @@ import { HotkeyRecorder } from "./editor/Settings";
 import { api } from "./api";
 import { freeKey, keyLabel } from "./keyboard";
 import { Page, Row, Section, outlineBtn, primaryBtn } from "./parts";
-import { useMacros } from "./store";
+import { onLayerKey, useMacros } from "./store";
 import type { Macro } from "./types";
 
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -15,7 +15,7 @@ const onKey = (m: Macro) => (m.trigger.kind === "hotkey" ? m.trigger.keys : "");
 
 export function RebindPage({ keys, onBack }: { keys: string; onBack: () => void }) {
   const macros = useMacros((s) => s.macros);
-  const existing = macros.find((m) => m.sends && same(onKey(m), keys));
+  const existing = macros.find((m) => m.sends && onLayerKey(m, keys));
   const [sends, setSends] = useState(existing?.sends ?? "");
   const [count, setCount] = useState(0);
   const [busy, setBusy] = useState(false);

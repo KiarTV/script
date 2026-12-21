@@ -84,6 +84,15 @@ impl LightingBackend for FakeLighting {
     }
 }
 
+/// The keys the engine last asked to swallow.
+#[derive(Default)]
+struct FakeBlocker(Mutex<Vec<u16>>);
+impl crate::KeyBlocker for FakeBlocker {
+    fn set(&self, vks: &[u16]) {
+        *lock(&self.0) = vks.to_vec();
+    }
+}
+
 struct FakeOcr(Mutex<String>);
 impl vision::OcrBackend for FakeOcr {
     fn read(&self, _: &RgbaImage) -> vision::Result<String> {
@@ -108,6 +117,7 @@ struct Rig {
     ocr: Arc<FakeOcr>,
     lights: Arc<FakeLighting>,
     capture: Arc<FakeCapture>,
+    blocker: Arc<FakeBlocker>,
     events: Arc<Mutex<Vec<EngineEvent>>>,
     assets: PathBuf,
 }
@@ -125,6 +135,7 @@ fn rig_with(name: &str, plugins: Arc<dyn crate::PluginBackend>) -> Rig {
         fixture("chat_no_background.png"),
         AtomicUsize::new(0),
     ));
+    let blocker = Arc::new(FakeBlocker::default());
     let events = Arc::new(Mutex::new(Vec::new()));
     let assets =
         std::env::temp_dir().join(format!("macro-tool-assets-{name}-{}", std::process::id()));
@@ -137,6 +148,7 @@ fn rig_with(name: &str, plugins: Arc<dyn crate::PluginBackend>) -> Rig {
             ocr: ocr.clone(),
             lighting: lights.clone(),
             plugins,
+            blocker: blocker.clone(),
             assets: assets.clone(),
         },
         move |e| lock(&ev).push(e),
@@ -148,6 +160,7 @@ fn rig_with(name: &str, plugins: Arc<dyn crate::PluginBackend>) -> Rig {
         ocr,
         lights,
         capture,
+        blocker,
         events,
         assets,
     }
@@ -632,7 +645,7 @@ fn without_a_light_the_key_a_macro_is_on_pulses() {
             keys: keys.into(),
             mode: HotkeyMode::Toggle,
         };
-        run_light(&m, 0, crate::light::RUN_COLOR).map(|(k, ..)| k)
+        run_light(&m.trigger, m.light.as_ref(), 0, crate::light::RUN_COLOR).map(|(k, ..)| k)
     };
     assert_eq!(on("Ctrl+F16").as_deref(), Some("G4")); // G HUB's keystroke for G4 · M2
     assert_eq!(on("Ctrl+Alt+C").as_deref(), Some("C"));
@@ -1110,4 +1123,112 @@ fn watch_pixels_goes_on_when_they_match_and_gives_up_when_not() {
     assert_eq!(run(off.clone(), false), 0);
     // The frame never changes: a change watch gives up too.
     assert_eq!(run(off, true), 0);
+}
+
+const F8: u16 = 0x77;
+const ONE: u16 = 0x31;
+const TWO: u16 = 0x32;
+const ESC: u16 = 0x1B;
+
+fn tap(e: &Engine, vk: u16) {
+    e.key_event(vk, true);
+    e.key_event(vk, false);
+}
+
+/// A "Stream" folder on F8; slot 1 toggles a clicking macro, slot 2 runs one while held.
+fn folder_rig(name: &str) -> (Rig, String, String) {
+    let r = rig(name);
+    let mut folder = Macro::new("Stream");
+    folder.enabled = true;
+    folder.folder = Some(crate::model::Folder {
+        name: "Stream".into(),
+    });
+    folder.trigger = Trigger::Hotkey {
+        keys: "F8".into(),
+        mode: HotkeyMode::Toggle,
+    };
+    let slot = |keys: &str, mode, color: &str| {
+        let mut m = macro_with(mode, Some(20));
+        m.trigger = Trigger::Hotkey {
+            keys: keys.into(),
+            mode,
+        };
+        m.in_folder = Some(folder.id.clone());
+        m.light = Some(crate::model::Light {
+            color: color.into(),
+            pulse: None,
+        });
+        m
+    };
+    let (one, two) = (
+        slot("1", HotkeyMode::Toggle, "#FF0000"),
+        slot("2", HotkeyMode::Hold, "#00FF00"),
+    );
+    let ids = (one.id.clone(), two.id.clone());
+    r.engine.upsert(folder).unwrap();
+    r.engine.upsert(one).unwrap();
+    r.engine.upsert(two).unwrap();
+    (r, ids.0, ids.1)
+}
+
+#[test]
+fn a_folder_opens_lights_its_slots_and_closes_after_one_pick() {
+    let (r, one, _) = folder_rig("folder-pick");
+    // Closed: its slot keys do nothing and nothing is swallowed.
+    tap(&r.engine, ONE);
+    assert!(!r.engine.is_running(&one));
+    assert!(lock(&r.blocker.0).is_empty());
+
+    tap(&r.engine, F8);
+    assert_eq!(*lock(&r.blocker.0), [ESC, ONE, TWO, F8]);
+    let lights = lock(&r.lights.0).clone();
+    for want in ["set 1 255,0,0", "set 2 0,255,0", "pulse F8 43,89,255"] {
+        assert!(lights.iter().any(|l| l == want), "{want} in {lights:?}");
+    }
+
+    r.engine.key_event(ONE, true);
+    assert!(r.engine.is_running(&one));
+    // Closed on the pick; 1 stays swallowed until it's let go.
+    assert_eq!(*lock(&r.blocker.0), [ONE]);
+    r.engine.key_event(ONE, false);
+    assert!(lock(&r.blocker.0).is_empty());
+    // Running with its folder closed: the folder key pulses in its colour.
+    wait_until("folder key lit", || {
+        lock(&r.lights.0)
+            .last()
+            .is_some_and(|l| l == "pulse F8 255,0,0")
+    });
+
+    // F8, 1 again stops it.
+    tap(&r.engine, F8);
+    tap(&r.engine, ONE);
+    assert!(!r.engine.is_running(&one));
+}
+
+#[test]
+fn esc_or_the_folder_key_close_it_with_nothing_run() {
+    let (r, one, _) = folder_rig("folder-esc");
+    for close in [ESC, F8] {
+        tap(&r.engine, F8);
+        tap(&r.engine, close);
+        assert!(lock(&r.blocker.0).is_empty());
+        tap(&r.engine, ONE);
+        assert!(!r.engine.is_running(&one));
+    }
+}
+
+#[test]
+fn a_hold_slot_runs_while_held_and_pause_clears_the_folder() {
+    let (r, _, two) = folder_rig("folder-hold");
+    tap(&r.engine, F8);
+    r.engine.key_event(TWO, true);
+    assert!(r.engine.is_running(&two));
+    r.engine.key_event(TWO, false);
+    wait_until("hold slot stops", || !r.engine.is_running(&two));
+
+    tap(&r.engine, F8);
+    r.engine.stop_all();
+    assert!(lock(&r.blocker.0).is_empty());
+    tap(&r.engine, TWO);
+    assert!(!r.engine.is_running(&two));
 }

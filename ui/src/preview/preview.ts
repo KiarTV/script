@@ -140,8 +140,9 @@ const macros: Macro[] = [
     ...base,
     id: "bite",
     name: "Reel on bite",
-    enabled: false,
-    trigger: { kind: "hotkey", keys: "F8", mode: "toggle" },
+    enabled: true,
+    trigger: { kind: "hotkey", keys: "1", mode: "toggle" },
+    in_folder: "stream",
     steps: [
       {
         kind: "watch_pixels",
@@ -156,6 +157,26 @@ const macros: Macro[] = [
       { kind: "click", at: "mouse", x: 0.5, y: 0.5, button: "left", hold_ms: 0, times: 1, gap_ms: 0 },
     ],
     permissions: ["input", "screen"],
+  },
+  // A folder on F8 (ADR 0047): slot 1 above, slot 2 a rebind for a clip key.
+  {
+    ...base,
+    id: "stream",
+    name: "Stream",
+    enabled: true,
+    trigger: { kind: "hotkey", keys: "F8", mode: "toggle" },
+    folder: { name: "Stream" },
+    steps: [],
+  },
+  {
+    ...base,
+    id: "clip",
+    name: "Sends F22",
+    enabled: true,
+    trigger: { kind: "hotkey", keys: "2", mode: "hold" },
+    sends: "F22",
+    in_folder: "stream",
+    steps: [],
   },
 ];
 
@@ -372,6 +393,10 @@ if (page) {
 const { useMacros } = await import("../features/macros/store");
 // A macro that stopped while you were in the game: flagged until you point at it.
 setTimeout(() => useMacros.setState({ changed: { click: { running: false, at: Date.now() - 60000, ran: 754000 } } }), 300);
+
+// ?layer=<folder id> shows that folder's keys on the board (ADR 0047).
+const layerParam = params.get("layer");
+if (layerParam) useMacros.setState({ layer: layerParam });
 
 const open = params.get("open");
 if (open) {

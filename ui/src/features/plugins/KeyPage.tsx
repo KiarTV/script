@@ -3,7 +3,7 @@
 // drawn like the board's caps, lit in its colour when "Try it" turns the action on.
 import { useEffect, useState } from "react";
 import { ErrorNote, InfoNote, Page, Seg, outlineBtn, primaryBtn, sectionTitle } from "../macros/parts";
-import { useMacros } from "../macros/store";
+import { onLayerKey, useMacros } from "../macros/store";
 import { keyLabel, parseHotkey } from "../macros/keyboard";
 import type { HotkeyMode } from "../macros/types";
 import { pluginApi, usePlugins, type PluginAction } from "./store";
@@ -22,12 +22,7 @@ const amount = (a: PluginAction, v: number) => `${a.value && a.value.min < 0 && 
 export function KeyPage({ plugin, keys, onBack }: { plugin: string; keys: string; onBack: () => void }) {
   const info = usePlugins((s) => s.plugins.find((p) => p.id === plugin));
   const existing = useMacros((s) =>
-    s.macros.find(
-      (m) =>
-        m.plugin_key?.plugin === plugin &&
-        m.trigger.kind === "hotkey" &&
-        m.trigger.keys.toLowerCase() === keys.toLowerCase(),
-    ),
+    s.macros.find((m) => m.plugin_key?.plugin === plugin && onLayerKey(m, keys)),
   );
   useEffect(() => void usePlugins.getState().load(), []);
   const manifest = info?.manifest;

@@ -2,7 +2,7 @@ import { create } from "zustand";
 import { listen } from "@tauri-apps/api/event";
 import { api, type MacroEvent } from "./api";
 import { addLine, type LogLine } from "./log";
-import { keyOnly, type HotkeyMode, type Macro, type PluginKey } from "./types";
+import { keyOnly, layerOf, type HotkeyMode, type Macro, type PluginKey } from "./types";
 import { useBoardPrefs, type PluginLight } from "./boardPrefs";
 import { fromBase64, type MacroClip } from "./clip";
 
@@ -42,6 +42,13 @@ interface MacrosState {
   /** Runs `then` now, or once the editor's unsaved edits are saved or dropped. */
   leave: (then: () => void) => void;
   open: (id: string | null) => void;
+  /** The board layer shown and put on: a folder's id, or null for the main board (ADR 0047). */
+  layer: string | null;
+  setLayer: (layer: string | null) => void;
+  /** Makes `keys` a folder named `name`; whatever key-only macro was there goes. */
+  addFolder: (keys: string, name: string) => Promise<void>;
+  /** Removes a folder: its slots go off their keys, nothing else is deleted. */
+  removeFolder: (id: string) => Promise<void>;
   /** A new macro, opened in the editor; with `keys`, already on that key. */
   create: (keys?: string) => Promise<void>;
   save: (m: Macro) => Promise<Macro>;
@@ -71,17 +78,26 @@ interface MacrosState {
 
 const swap = (list: Macro[], m: Macro) => list.map((x) => (x.id === m.id ? m : x));
 
-/** Off its key: no hotkey (empty keys) and off. */
+/** On `keys` of the board layer shown. */
+export const onLayerKey = (m: Macro, keys: string) =>
+  m.trigger.kind === "hotkey" &&
+  m.trigger.keys.trim() !== "" &&
+  m.trigger.keys.toLowerCase() === keys.toLowerCase() &&
+  layerOf(m) === useMacros.getState().layer;
+
+/** Off its key: no hotkey (empty keys) and off, out of any folder. */
 const offKey = (m: Macro): Macro => ({
   ...m,
   enabled: false,
+  in_folder: null,
   trigger: m.trigger.kind === "hotkey" ? { ...m.trigger, keys: "" } : m.trigger,
 });
 
-/** On a key, which turns it on (ADR 0008); a hotkey macro keeps its mode. */
+/** On a key of the board layer shown, which turns it on (ADR 0008); a hotkey macro keeps its mode. */
 const onKey = (m: Macro, keys: string): Macro => ({
   ...m,
   enabled: true,
+  in_folder: useMacros.getState().layer,
   trigger: { kind: "hotkey", keys, mode: m.trigger.kind === "hotkey" ? m.trigger.mode : "toggle" },
 });
 
@@ -91,7 +107,7 @@ const startedAt = new Map<string, number>();
 /** A new macro for a key-only use of `keys`: whatever key-only macro was there goes. */
 async function freshKey(keys: string, name: string): Promise<Macro> {
   const { macros, remove } = useMacros.getState();
-  const there = (m: Macro) => m.trigger.kind === "hotkey" && m.trigger.keys.toLowerCase() === keys.toLowerCase();
+  const there = (m: Macro) => onLayerKey(m, keys);
   for (const m of macros.filter((m) => keyOnly(m) && there(m))) await remove(m.id);
   const m = await api.createMacro(name);
   useMacros.setState((s) => ({ macros: [...s.macros, m] }));
@@ -176,6 +192,19 @@ export const useMacros = create<MacrosState>()((set, get) => ({
   leaving: null,
   leave: (then) => (get().unsaved ? set({ leaving: then }) : then()),
   open: (id) => get().leave(() => set({ openId: id, lastError: null, leaving: null })),
+  layer: null,
+  setLayer: (layer) => set({ layer }),
+
+  addFolder: async (keys, name) => {
+    const m = await freshKey(keys, name);
+    await get().save({ ...m, enabled: true, trigger: { kind: "hotkey", keys, mode: "toggle" }, folder: { name }, in_folder: null });
+  },
+
+  removeFolder: async (id) => {
+    for (const m of get().macros.filter((m) => m.in_folder === id)) await get().unassign(m.id);
+    await get().remove(id);
+    if (get().layer === id) set({ layer: null });
+  },
 
   create: async (keys) => {
     const fresh = await api.createMacro("New macro");
@@ -204,7 +233,7 @@ export const useMacros = create<MacrosState>()((set, get) => ({
 
   assignKey: async (id, keys, replace) => {
     const { macros, save } = useMacros.getState();
-    const same = (m: Macro) => m.trigger.kind === "hotkey" && m.trigger.keys.toLowerCase() === keys.toLowerCase();
+    const same = (m: Macro) => onLayerKey(m, keys);
     const changes = macros.flatMap((m): Macro[] => {
       if (m.id === id) return [onKey(m, keys)];
       return replace && same(m) ? [offKey(m)] : [];
@@ -217,18 +246,19 @@ export const useMacros = create<MacrosState>()((set, get) => ({
   unassign: async (id) => {
     const { macros, save } = useMacros.getState();
     const m = macros.find((x) => x.id === id);
-    if (m && keyOnly(m)) await useMacros.getState().remove(id);
+    if (m?.folder) await useMacros.getState().removeFolder(id);
+    else if (m && keyOnly(m)) await useMacros.getState().remove(id);
     else if (m) await save(offKey(m));
   },
 
   addPluginKey: async (keys, mode, key, name, light) => {
     const m = await freshKey(keys, name);
-    await useMacros.getState().save({ ...m, enabled: true, trigger: { kind: "hotkey", keys, mode }, plugin_key: key, light });
+    await useMacros.getState().save({ ...m, enabled: true, trigger: { kind: "hotkey", keys, mode }, plugin_key: key, light, in_folder: get().layer });
   },
 
   addRebind: async (keys, sends, name) => {
     const m = await freshKey(keys, name);
-    await useMacros.getState().save({ ...m, enabled: true, trigger: { kind: "hotkey", keys, mode: "hold" }, sends });
+    await useMacros.getState().save({ ...m, enabled: true, trigger: { kind: "hotkey", keys, mode: "hold" }, sends, in_folder: get().layer });
   },
 
   paste: async ({ macro, pictures }, keys) => {

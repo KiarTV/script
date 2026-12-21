@@ -21,6 +21,9 @@ use std::{
 
 pub use script::{Button, Press};
 
+/// Esc closes an open folder (ADR 0047).
+const VK_ESC: u16 = 0x1B;
+
 /// Sends input to the OS. Windows implementation: `input::EnigoInput`.
 pub trait InputBackend: Send + Sync + 'static {
     /// Moves the cursor to absolute screen pixels.
@@ -64,6 +67,20 @@ pub trait PluginBackend: Send + Sync + 'static {
     ) -> std::result::Result<Option<bool>, String>;
 }
 
+/// Swallows keys so the game doesn't get them: an open folder's keys (ADR 0047). Windows
+/// implementation: `input::KeyHook`. Swallowed keys still reach `Engine::key_event`.
+pub trait KeyBlocker: Send + Sync + 'static {
+    /// The keys to swallow from now on; empty = none.
+    fn set(&self, vks: &[u16]);
+}
+
+/// Blocks nothing (tests, and where there's no hook).
+pub struct NoBlocker;
+
+impl KeyBlocker for NoBlocker {
+    fn set(&self, _: &[u16]) {}
+}
+
 /// No plugins installed (tests, and before the plugin host is up).
 pub struct NoPlugins;
 
@@ -90,6 +107,7 @@ pub struct Backends {
     pub ocr: Arc<dyn vision::OcrBackend>,
     pub lighting: Arc<dyn LightingBackend>,
     pub plugins: Arc<dyn PluginBackend>,
+    pub blocker: Arc<dyn KeyBlocker>,
     /// Where templates live: `<assets>/<macro id>/<name>.png`.
     pub assets: PathBuf,
 }
@@ -169,6 +187,11 @@ pub(crate) struct Inner {
     plugin_on: Mutex<HashSet<String>>,
     /// Each plugin's light for its keys that are on, from Settings → Plugins.
     plugin_light: Mutex<HashMap<String, Lit>>,
+    /// The folder macro whose layer is open, and its key (ADR 0047).
+    open: Mutex<Option<(String, u16)>>,
+    /// Slot keys picked from a folder and still down → their slot macro: they stay
+    /// swallowed and still reach that macro until let go (hold, rebinds).
+    held: Mutex<HashMap<u16, String>>,
     /// Plugin-key presses, done one after another off the key hook's thread.
     plugin_jobs: mpsc::Sender<PluginJob>,
     /// What each macro's scripts `remember`, by macro id, until the app closes (ADR 0028).
@@ -204,6 +227,8 @@ impl Engine {
             run_lit: Mutex::default(),
             plugin_on: Mutex::default(),
             plugin_light: Mutex::default(),
+            open: Mutex::default(),
+            held: Mutex::default(),
             plugin_jobs,
             memory: Mutex::default(),
             backends,
@@ -242,6 +267,12 @@ impl Engine {
     pub fn remove(&self, id: &str) {
         self.stop(id);
         lock(&self.inner.macros).remove(id);
+        if lock(&self.inner.open)
+            .as_ref()
+            .is_some_and(|(f, _)| f == id)
+        {
+            self.set_open(None);
+        }
         if lock(&self.inner.plugin_on).remove(id) {
             refresh_lights(&self.inner);
         }
@@ -293,6 +324,9 @@ impl Engine {
         if down && lock(&self.inner.hotkeys_paused).is_some_and(|t| std::time::Instant::now() < t) {
             return;
         }
+        let Some(slot) = self.folder_event(vk, down, mods) else {
+            return; // a folder opened or closed: the key does nothing else
+        };
         let mut todo = Vec::new();
         let mut rebinds = Vec::new();
         let (mut bound, mut hits) = (false, Vec::new());
@@ -303,6 +337,15 @@ impl Engine {
             .filter_map(|a| Hotkey::parse(a.m.sends.as_deref()?).ok())
             .collect();
         for armed in macros.values() {
+            // A slot only answers through its open folder (or while still held from it);
+            // folder keys themselves run nothing.
+            let in_play = match &slot {
+                Some(id) => &armed.m.id == id,
+                None => armed.m.in_folder.is_none() && armed.m.folder.is_none(),
+            };
+            if !in_play {
+                continue;
+            }
             let (Some(hk), Trigger::Hotkey { mode, .. }) = (armed.hotkey, &armed.m.trigger) else {
                 continue;
             };
@@ -384,6 +427,85 @@ impl Engine {
         }
     }
 
+    /// Folders (ADR 0047), before ordinary hotkeys. `None`: the event opened or closed a
+    /// folder and does nothing else. `Some(Some(id))`: it belongs to that slot macro only.
+    /// `Some(None)`: match it as usual.
+    fn folder_event(
+        &self,
+        vk: u16,
+        down: bool,
+        mods: crate::hotkey::Mods,
+    ) -> Option<Option<String>> {
+        if !down {
+            let slot = lock(&self.inner.held).remove(&vk);
+            if slot.is_some() {
+                self.block();
+            }
+            return Some(slot);
+        }
+        let open = lock(&self.inner.open).clone();
+        let (folder, slot) = {
+            let macros = lock(&self.inner.macros);
+            let hit = |a: &&Armed| a.m.enabled && a.hotkey == Some(Hotkey { mods, vk });
+            let folder = macros
+                .values()
+                .filter(|a| a.m.folder.is_some())
+                .find(hit)
+                .map(|a| a.m.id.clone());
+            let slot = open.as_ref().and_then(|(f, _)| {
+                macros
+                    .values()
+                    .filter(|a| a.m.in_folder.as_ref() == Some(f) && a.m.folder.is_none())
+                    .find(hit)
+                    .map(|a| a.m.id.clone())
+            });
+            (folder, slot)
+        };
+        match (folder, &open) {
+            // Its own key again closes it; another folder's key switches to that one.
+            (Some(f), Some((o, _))) if &f == o => self.set_open(None),
+            (Some(f), _) => self.set_open(Some((f, vk))),
+            (None, Some(_)) if vk == VK_ESC => self.set_open(None),
+            (None, Some(_)) => match slot {
+                Some(id) => {
+                    // Picked: the folder closes, the key stays this slot's until let go.
+                    lock(&self.inner.held).insert(vk, id.clone());
+                    self.set_open(None);
+                    return Some(Some(id));
+                }
+                None => return Some(None),
+            },
+            (None, None) => return Some(None),
+        }
+        None
+    }
+
+    fn set_open(&self, folder: Option<(String, u16)>) {
+        *lock(&self.inner.open) = folder;
+        self.block();
+        refresh_lights(&self.inner);
+    }
+
+    /// Tells the blocker which keys to swallow: the open folder's key, Esc and its slots'
+    /// keys, and slot keys still held. Never the panic key (no macro can bind it).
+    fn block(&self) {
+        let mut vks: Vec<u16> = lock(&self.inner.held).keys().copied().collect();
+        let open = lock(&self.inner.open).clone();
+        if let Some((f, vk)) = open {
+            vks.extend([vk, VK_ESC]);
+            vks.extend(
+                lock(&self.inner.macros)
+                    .values()
+                    .filter(|a| a.m.enabled && a.m.in_folder.as_ref() == Some(&f))
+                    .filter_map(|a| a.hotkey.map(|h| h.vk)),
+            );
+        }
+        vks.retain(|&v| v != crate::hotkey::VK_PAUSE);
+        vks.sort_unstable();
+        vks.dedup();
+        self.inner.backends.blocker.set(&vks);
+    }
+
     /// Starts a macro on its own thread. `one_pass` runs the loop body once ("once"
     /// hotkeys) and reports what it saw as trace events. Starting a running macro does
     /// nothing.
@@ -435,6 +557,12 @@ impl Engine {
         for (_, flag) in lock(&self.inner.running).drain() {
             flag.stop();
         }
+        // Nothing stays swallowed past the panic key.
+        lock(&self.inner.held).clear();
+        if lock(&self.inner.open).take().is_some() {
+            refresh_lights(&self.inner);
+        }
+        self.inner.backends.blocker.set(&[]);
     }
 
     /// G HUB switched G-key bank (M1–M3): running G-key macros change colour (ADR 0024).
@@ -544,8 +672,15 @@ pub fn code_of(m: &Macro) -> String {
 /// The key that pulses while `m` runs: the key it's on (a G-key's own LED for G HUB
 /// keystrokes), in its colour or `default`. A G-key on another bank than `bank` pulses
 /// yellow; the bool says it's on the current bank. None if that key can't light.
-fn run_light(m: &Macro, bank: u8, default: (u8, u8, u8)) -> Option<(String, (u8, u8, u8), bool)> {
-    let Trigger::Hotkey { keys, .. } = &m.trigger else {
+/// The key a macro on `trigger` lights in its `light` colour (else `default`), and whether
+/// that's the current bank.
+fn run_light(
+    trigger: &Trigger,
+    light: Option<&crate::model::Light>,
+    bank: u8,
+    default: (u8, u8, u8),
+) -> Option<(String, (u8, u8, u8), bool)> {
+    let Trigger::Hotkey { keys, .. } = trigger else {
         return None;
     };
     let (key, here) = match crate::gkeys::gkey_of(keys.trim()) {
@@ -556,8 +691,7 @@ fn run_light(m: &Macro, bank: u8, default: (u8, u8, u8)) -> Option<(String, (u8,
         return None;
     }
     let rgb = if here {
-        m.light
-            .as_ref()
+        light
             .and_then(|l| crate::light::parse_color(&l.color))
             .unwrap_or(default)
     } else {
@@ -579,8 +713,25 @@ fn refresh_lights(inner: &Inner) {
     let plugin_light = lock(&inner.plugin_light).clone();
     let mut want: HashMap<String, Lit> = HashMap::new();
     let mut current = HashSet::new();
+    let open = lock(&inner.open).clone().map(|(f, _)| f);
     {
         let macros = lock(&inner.macros);
+        // An open folder: its key pulses, its slots' keys show their colours (ADR 0047).
+        if let Some(f) = open.as_ref().and_then(|f| macros.get(f)) {
+            let slots = macros
+                .values()
+                .filter(|a| a.m.enabled && a.m.in_folder.as_ref() == Some(&f.m.id));
+            for a in slots {
+                if let Some((key, rgb, _)) = run_light(&a.m.trigger, a.m.light.as_ref(), 0, run) {
+                    current.insert(key.clone());
+                    want.insert(key, (rgb, false));
+                }
+            }
+            if let Some((key, rgb, _)) = run_light(&f.m.trigger, f.m.light.as_ref(), 0, run) {
+                current.insert(key.clone());
+                want.insert(key, (rgb, true));
+            }
+        }
         for a in ids.iter().filter_map(|id| macros.get(id)) {
             let (default, pulse) = match &a.m.plugin_key {
                 Some(k) => {
@@ -595,7 +746,13 @@ fn refresh_lights(inner: &Inner) {
                 }
                 None => (run, true),
             };
-            let Some((key, rgb, here)) = run_light(&a.m, bank, default) else {
+            // A slot whose folder is closed shows on the folder's key.
+            let on = match &a.m.in_folder {
+                Some(f) if open.as_ref() != Some(f) => macros.get(f).map_or(&a.m, |f| &f.m),
+                _ => &a.m,
+            };
+            let Some((key, rgb, here)) = run_light(&on.trigger, a.m.light.as_ref(), bank, default)
+            else {
                 continue;
             };
             if here {

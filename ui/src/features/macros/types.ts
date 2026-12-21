@@ -134,9 +134,19 @@ export interface Macro {
   sends?: string | null;
   /** Every wait lasts up to this many ms longer, at random (ADR 0037). Missing = 0. */
   wait_random_ms?: number;
+  /** A folder key (ADR 0047): pressing it opens a layer where its slots' keys work. */
+  folder?: { name: string } | null;
+  /** A slot: the folder macro (by id) whose layer this macro's key sits in. */
+  in_folder?: string | null;
 }
 
 export type PluginKey = { plugin: string; action: string; value?: number | string | null };
 
 /** Only a key: a plugin key or a rebound key. On the board, not in the list or the editor. */
-export const keyOnly = (m: Macro) => Boolean(m.plugin_key || m.sends);
+export const keyOnly = (m: Macro) => Boolean(m.plugin_key || m.sends || m.folder);
+
+/** The board layer a macro's key is on: a folder's id, or null for the main board. */
+export const layerOf = (m: Macro) => m.in_folder ?? null;
+
+/** Slot keys that need no warning: the number row (ADR 0047). */
+export const plainSlot = (keys: string) => /^[0-9]$/.test(keys.trim());

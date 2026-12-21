@@ -32,3 +32,4 @@ and keys games don't use; Kiar keeps it as possibly useful.
 - Rebinding F8 makes F8 do both: the game's F8 and the sent key. Said on the page.
 - A rebound key needs the `input` permission when shared.
 - Not tried in the real app or with Medal yet.
+- Since ADR 0047 the app can block keys (a hook while a folder is open); rebinds still don't.
