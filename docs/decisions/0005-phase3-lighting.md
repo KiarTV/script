@@ -18,9 +18,11 @@ Status: accepted (2026-11-29)
 4. **`light(key, color)` in Luau** also takes `"off"`. A bad key or colour is a script
    error with its line number. Keys a run lit are cleared when that run ends (the same
    goes for `run_macro` callees).
-5. **Giving keys back:** the first lit key starts the SDK. Each key is saved before it
-   is set and restored when cleared. When the last key is cleared, `LogiLedShutdown`
-   hands the whole keyboard back to G HUB's profile. Two macros that light the same key
+5. **Giving keys back:** the first lit key starts the SDK. Clearing a key calls
+   `LogiLedShutdown`, which hands the whole keyboard back to G HUB's profile, then starts
+   the SDK again and relights the keys still lit (a short flicker on those). Save/restore
+   per key was dropped (2026-12-21): the SDK can't read G HUB's colours, so "restore" set
+   the key to black whenever another key was still lit. Two macros that light the same key
    share it, and whichever stops first clears it.
 6. Key names map to SDK KeyName codes: G-keys `0xFFF1`+, Logo `0xFFFF1`, other keys use
    their scan code (`MapVirtualKeyW`), with the 0x100 extended bit for the

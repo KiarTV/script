@@ -4,7 +4,7 @@
 //! G HUB, no DLL or no device = every call does nothing (ADR 0005).
 use engine::{LightingBackend, hotkey::vk_from_name, light::g_key};
 use std::{
-    collections::HashSet,
+    collections::HashMap,
     ffi::{CStr, c_char},
     os::windows::ffi::OsStrExt,
     path::PathBuf,
@@ -27,21 +27,22 @@ const VK_PAUSE: u16 = 0x13;
 
 struct Sdk {
     init: unsafe extern "C" fn(*const c_char) -> bool,
-    save: unsafe extern "C" fn(i32) -> bool,
     set: unsafe extern "C" fn(i32, i32, i32, i32) -> bool,
     /// Key, start r/g/b %, end r/g/b %, ms per pulse, forever.
     pulse: unsafe extern "C" fn(i32, i32, i32, i32, i32, i32, i32, i32, bool) -> bool,
     stop_key: unsafe extern "C" fn(i32) -> bool,
-    restore: unsafe extern "C" fn(i32) -> bool,
     shutdown: unsafe extern "C" fn(),
 }
+
+/// What a key shows: SDK percentages, and whether it pulses.
+type Look = ((i32, i32, i32), bool);
 
 #[derive(Default)]
 struct State {
     /// None = not loaded yet; Some(None) = not on this PC.
     sdk: Option<Option<Sdk>>,
     /// Keys we lit. While empty the SDK is shut down, so G HUB shows its own lighting.
-    lit: HashSet<i32>,
+    lit: HashMap<i32, Look>,
 }
 
 #[derive(Default)]
@@ -51,27 +52,38 @@ fn pct(c: u8) -> i32 {
     (i32::from(c) * 100 + 127) / 255
 }
 
+/// SAFETY: `sdk` comes from the DLL, which stays loaded for the whole process.
+unsafe fn show(sdk: &Sdk, code: i32, ((r, g, b), pulse): Look) -> bool {
+    unsafe {
+        if pulse {
+            // Full colour down to a fifth and back, once a second, until cleared.
+            (sdk.pulse)(code, r, g, b, r / 5, g / 5, b / 5, 1000, true)
+        } else {
+            (sdk.set)(code, r, g, b)
+        }
+    }
+}
+
 impl Logitech {
-    /// Takes the key over (starting the SDK for the first one), then runs `light` on it.
-    fn take(&self, key: &str, light: impl FnOnce(&Sdk, i32) -> bool) {
+    /// Takes the key over (starting the SDK for the first one) and shows `look` on it.
+    fn take(&self, key: &str, (r, g, b): (u8, u8, u8), pulse: bool) {
         let Some(code) = key_code(key) else { return };
+        let look = ((pct(r), pct(g), pct(b)), pulse);
         let mut st = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let State { sdk, lit } = &mut *st;
         let Some(sdk) = sdk.get_or_insert_with(load) else {
             return;
         };
-        // SAFETY: pointers come from the SDK DLL, which stays loaded for the whole process.
+        // SAFETY: as in `show`.
         unsafe {
             if lit.is_empty() && !(sdk.init)(c"Macro tool".as_ptr()) {
                 tracing::debug!("Logitech LED SDK did not start (is G HUB running?)");
                 return;
             }
-            if lit.insert(code) {
-                (sdk.save)(code);
-            } else {
+            if lit.insert(code, look).is_some() {
                 (sdk.stop_key)(code); // a pulse would keep overriding the new colour
             }
-            if !light(sdk, code) {
+            if !show(sdk, code, look) {
                 tracing::debug!("Logitech LED SDK did not light {key}");
             }
         }
@@ -79,37 +91,39 @@ impl Logitech {
 }
 
 impl LightingBackend for Logitech {
-    fn set(&self, key: &str, (r, g, b): (u8, u8, u8)) {
-        // SAFETY: as in `take`.
-        self.take(key, |sdk, code| unsafe {
-            (sdk.set)(code, pct(r), pct(g), pct(b))
-        });
+    fn set(&self, key: &str, rgb: (u8, u8, u8)) {
+        self.take(key, rgb, false);
     }
 
-    /// Full colour down to a fifth and back, once a second, until `clear`.
-    fn pulse(&self, key: &str, (r, g, b): (u8, u8, u8)) {
-        let (r, g, b) = (pct(r), pct(g), pct(b));
-        // SAFETY: as in `take`.
-        self.take(key, |sdk, code| unsafe {
-            (sdk.pulse)(code, r, g, b, r / 5, g / 5, b / 5, 1000, true)
-        });
+    fn pulse(&self, key: &str, rgb: (u8, u8, u8)) {
+        self.take(key, rgb, true);
     }
 
+    /// The SDK can't give one key back: its "restore" only knows colours the SDK set, so
+    /// the key went dark. Shutting down hands every key back to G HUB's profile; the keys
+    /// still lit are then lit again.
     fn clear(&self, key: &str) {
         let Some(code) = key_code(key) else { return };
         let mut st = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let State { sdk, lit } = &mut *st;
         let Some(Some(sdk)) = sdk else { return };
-        if !lit.remove(&code) {
+        if lit.remove(&code).is_none() {
             return;
         }
-        // SAFETY: as in `take`.
+        // SAFETY: as in `show`.
         unsafe {
             (sdk.stop_key)(code);
+            (sdk.shutdown)();
             if lit.is_empty() {
-                (sdk.shutdown)();
-            } else {
-                (sdk.restore)(code);
+                return;
+            }
+            if !(sdk.init)(c"Macro tool".as_ptr()) {
+                tracing::debug!("Logitech LED SDK did not restart");
+                lit.clear();
+                return;
+            }
+            for (&code, &look) in lit.iter() {
+                show(sdk, code, look);
             }
         }
     }
@@ -167,11 +181,9 @@ fn load() -> Option<Sdk> {
     let sdk = unsafe {
         Sdk {
             init: proc(lib, c"LogiLedInitWithName")?,
-            save: proc(lib, c"LogiLedSaveLightingForKey")?,
             set: proc(lib, c"LogiLedSetLightingForKeyWithKeyName")?,
             pulse: proc(lib, c"LogiLedPulseSingleKey")?,
             stop_key: proc(lib, c"LogiLedStopEffectsOnKey")?,
-            restore: proc(lib, c"LogiLedRestoreLightingForKey")?,
             shutdown: proc(lib, c"LogiLedShutdown")?,
         }
     };
@@ -211,7 +223,7 @@ mod tests {
     fn missing_sdk_is_a_silent_no_op() {
         let l = Logitech(Mutex::new(State {
             sdk: Some(None),
-            lit: HashSet::new(),
+            lit: HashMap::new(),
         }));
         l.set("G1", (255, 0, 0));
         l.pulse("G2", (255, 0, 0));
