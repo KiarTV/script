@@ -8,7 +8,9 @@ use std::{
     ffi::{CStr, c_char},
     os::windows::ffi::OsStrExt,
     path::PathBuf,
-    sync::{Mutex, PoisonError},
+    sync::{Arc, Mutex, MutexGuard, PoisonError, Weak},
+    thread,
+    time::{Duration, Instant},
 };
 use windows::{
     Win32::{
@@ -24,13 +26,13 @@ const G_1: i32 = 0xFFF1;
 const G_LOGO: i32 = 0xFFFF1;
 const PAUSE_BREAK: i32 = 0x145;
 const VK_PAUSE: u16 = 0x13;
+/// One pulse: full colour down to a fifth and back.
+const PULSE: Duration = Duration::from_millis(1000);
+const FRAME: Duration = Duration::from_millis(33);
 
 struct Sdk {
     init: unsafe extern "C" fn(*const c_char) -> bool,
     set: unsafe extern "C" fn(i32, i32, i32, i32) -> bool,
-    /// Key, start r/g/b %, end r/g/b %, ms per pulse, forever.
-    pulse: unsafe extern "C" fn(i32, i32, i32, i32, i32, i32, i32, i32, bool) -> bool,
-    stop_key: unsafe extern "C" fn(i32) -> bool,
     shutdown: unsafe extern "C" fn(),
 }
 
@@ -43,23 +45,56 @@ struct State {
     sdk: Option<Option<Sdk>>,
     /// Keys we lit. While empty the SDK is shut down, so G HUB shows its own lighting.
     lit: HashMap<i32, Look>,
+    /// The pulse thread is running.
+    animating: bool,
 }
 
+/// Pulses are drawn here frame by frame, not with the SDK's pulse: its effect thread raced
+/// the shutdown in `clear` and left keys stuck at one shade.
 #[derive(Default)]
-pub struct Logitech(Mutex<State>);
+pub struct Logitech(Arc<Mutex<State>>);
 
 fn pct(c: u8) -> i32 {
     (i32::from(c) * 100 + 127) / 255
 }
 
+fn lock(m: &Mutex<State>) -> MutexGuard<'_, State> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// How bright a pulse is `t` into it: 1.0 at the start, a fifth halfway, 1.0 again.
+fn shade(t: Duration) -> f32 {
+    let x = (t.as_millis() % PULSE.as_millis()) as f32 / PULSE.as_millis() as f32;
+    0.2 + 0.8 * (1.0 - 2.0 * x).abs()
+}
+
 /// SAFETY: `sdk` comes from the DLL, which stays loaded for the whole process.
-unsafe fn show(sdk: &Sdk, code: i32, ((r, g, b), pulse): Look) -> bool {
-    unsafe {
-        if pulse {
-            // Full colour down to a fifth and back, once a second, until cleared.
-            (sdk.pulse)(code, r, g, b, r / 5, g / 5, b / 5, 1000, true)
-        } else {
-            (sdk.set)(code, r, g, b)
+unsafe fn show(sdk: &Sdk, code: i32, (r, g, b): (i32, i32, i32), f: f32) -> bool {
+    let at = |c: i32| (c as f32 * f).round() as i32;
+    unsafe { (sdk.set)(code, at(r), at(g), at(b)) }
+}
+
+/// Redraws every pulsing key each frame; ends when none is left or the plugin is gone.
+fn animate(state: &Weak<Mutex<State>>) {
+    let start = Instant::now();
+    loop {
+        thread::sleep(FRAME);
+        let Some(state) = state.upgrade() else { return };
+        let mut st = lock(&state);
+        let State {
+            sdk,
+            lit,
+            animating,
+        } = &mut *st;
+        let pulsing: Vec<_> = lit.iter().filter(|(_, l)| l.1).collect();
+        let (Some(Some(sdk)), false) = (sdk, pulsing.is_empty()) else {
+            *animating = false;
+            return;
+        };
+        let f = shade(start.elapsed());
+        for (&code, &(rgb, _)) in pulsing {
+            // SAFETY: as in `show`.
+            unsafe { show(sdk, code, rgb, f) };
         }
     }
 }
@@ -68,9 +103,13 @@ impl Logitech {
     /// Takes the key over (starting the SDK for the first one) and shows `look` on it.
     fn take(&self, key: &str, (r, g, b): (u8, u8, u8), pulse: bool) {
         let Some(code) = key_code(key) else { return };
-        let look = ((pct(r), pct(g), pct(b)), pulse);
-        let mut st = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let State { sdk, lit } = &mut *st;
+        let rgb = (pct(r), pct(g), pct(b));
+        let mut st = lock(&self.0);
+        let State {
+            sdk,
+            lit,
+            animating,
+        } = &mut *st;
         let Some(sdk) = sdk.get_or_insert_with(load) else {
             return;
         };
@@ -80,12 +119,17 @@ impl Logitech {
                 tracing::debug!("Logitech LED SDK did not start (is G HUB running?)");
                 return;
             }
-            if lit.insert(code, look).is_some() {
-                (sdk.stop_key)(code); // a pulse would keep overriding the new colour
-            }
-            if !show(sdk, code, look) {
+            lit.insert(code, (rgb, pulse));
+            if !show(sdk, code, rgb, 1.0) {
                 tracing::debug!("Logitech LED SDK did not light {key}");
             }
+        }
+        if pulse && !*animating {
+            let state = Arc::downgrade(&self.0);
+            *animating = thread::Builder::new()
+                .name("key pulse".into())
+                .spawn(move || animate(&state))
+                .is_ok();
         }
     }
 }
@@ -104,15 +148,14 @@ impl LightingBackend for Logitech {
     /// still lit are then lit again.
     fn clear(&self, key: &str) {
         let Some(code) = key_code(key) else { return };
-        let mut st = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let State { sdk, lit } = &mut *st;
+        let mut st = lock(&self.0);
+        let State { sdk, lit, .. } = &mut *st;
         let Some(Some(sdk)) = sdk else { return };
         if lit.remove(&code).is_none() {
             return;
         }
         // SAFETY: as in `show`.
         unsafe {
-            (sdk.stop_key)(code);
             (sdk.shutdown)();
             if lit.is_empty() {
                 return;
@@ -122,8 +165,8 @@ impl LightingBackend for Logitech {
                 lit.clear();
                 return;
             }
-            for (&code, &look) in lit.iter() {
-                show(sdk, code, look);
+            for (&code, &(rgb, _)) in lit.iter() {
+                show(sdk, code, rgb, 1.0);
             }
         }
     }
@@ -131,11 +174,11 @@ impl LightingBackend for Logitech {
 
 impl Drop for Logitech {
     fn drop(&mut self) {
-        let st = self.0.get_mut().unwrap_or_else(PoisonError::into_inner);
+        let st = lock(&self.0);
         if let Some(Some(sdk)) = &st.sdk
             && !st.lit.is_empty()
         {
-            // SAFETY: as in `take`.
+            // SAFETY: as in `show`.
             unsafe { (sdk.shutdown)() };
         }
     }
@@ -182,8 +225,6 @@ fn load() -> Option<Sdk> {
         Sdk {
             init: proc(lib, c"LogiLedInitWithName")?,
             set: proc(lib, c"LogiLedSetLightingForKeyWithKeyName")?,
-            pulse: proc(lib, c"LogiLedPulseSingleKey")?,
-            stop_key: proc(lib, c"LogiLedStopEffectsOnKey")?,
             shutdown: proc(lib, c"LogiLedShutdown")?,
         }
     };
@@ -220,11 +261,19 @@ mod tests {
     }
 
     #[test]
+    fn a_pulse_dims_to_a_fifth_halfway_and_comes_back() {
+        assert!((shade(Duration::ZERO) - 1.0).abs() < 1e-6);
+        assert!((shade(PULSE / 2) - 0.2).abs() < 1e-6);
+        assert!((shade(PULSE / 4) - 0.6).abs() < 1e-6);
+        assert!((shade(PULSE) - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
     fn missing_sdk_is_a_silent_no_op() {
-        let l = Logitech(Mutex::new(State {
+        let l = Logitech(Arc::new(Mutex::new(State {
             sdk: Some(None),
-            lit: HashMap::new(),
-        }));
+            ..State::default()
+        })));
         l.set("G1", (255, 0, 0));
         l.pulse("G2", (255, 0, 0));
         l.clear("G1");
@@ -241,9 +290,6 @@ mod tests {
         l.clear("F8");
         std::thread::sleep(std::time::Duration::from_secs(2));
         l.clear("G1");
-        assert!(
-            matches!(l.0.lock().unwrap().sdk, Some(Some(_))),
-            "SDK not found"
-        );
+        assert!(matches!(lock(&l.0).sdk, Some(Some(_))), "SDK not found");
     }
 }
