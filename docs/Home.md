@@ -4,7 +4,7 @@ type: index
 # Macro tool — project vault
 
 This folder (`docs/`) is an Obsidian vault and the long-term memory for Claude Code.
-Open `D:\Coding\script-tool\docs` as a vault in Obsidian to browse it.
+Open `D:\Coding\.Tools\Macro - Tool\docs` (before: `D:\Coding\script-tool\docs`) as a vault in Obsidian to browse it.
 
 At the start of every Claude Code session a hook (`scripts/vault.mjs context`) loads the
 notes marked `inject: always`, the last session logs and the list of decisions into
