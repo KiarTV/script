@@ -283,7 +283,8 @@ export const useMacros = create<MacrosState>()((set, get) => ({
   },
 
   paste: async ({ macro, pictures }, keys) => {
-    const m = offKey({ ...macro, id: crypto.randomUUID(), name: `${macro.name} (copy)` });
+    // A pasted macro is on no key, so it has to show in the list: no key-only flag.
+    const m = offKey({ ...macro, id: crypto.randomUUID(), name: `${macro.name} (copy)`, clicker: false });
     const put = await api.putMacro(
       m,
       pictures.map((p) => [p.name, fromBase64(p.png)]),

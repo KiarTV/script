@@ -125,6 +125,13 @@ impl From<MacroFile> for Macro {
         if pause > 0 && !once {
             steps.push(Step::Wait { ms: pause });
         }
+        // Only a lone Autoclick step on a key may hide from the list and editor (ADR 0050):
+        // a shared or edited file can't hide other steps or code behind the flag.
+        let clicker = f.clicker
+            && !f.code_manual
+            && f.code.is_none()
+            && matches!(f.trigger, Trigger::Hotkey { .. })
+            && matches!(steps.as_slice(), [Step::Spam { .. }]);
         Self {
             id: f.id,
             name: f.name,
@@ -144,7 +151,7 @@ impl From<MacroFile> for Macro {
             folder: f.folder,
             in_folder: f.in_folder,
             wait_random_ms: f.wait_random_ms,
-            clicker: f.clicker,
+            clicker,
         }
     }
 }
@@ -698,6 +705,26 @@ impl Macro {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn only_a_lone_autoclick_step_can_hide_as_an_autoclicker() {
+        let file = |steps: &str, code: &str| {
+            serde_json::from_str::<Macro>(&format!(
+                r#"{{ "id": "c", "name": "c", "trigger": {{ "kind": "hotkey", "keys": "F7", "mode": "toggle" }},
+                     "clicker": true, "steps": [{steps}]{code} }}"#
+            ))
+            .unwrap()
+            .clicker
+        };
+        let spam = r#"{ "kind": "spam", "target": "left" }"#;
+        assert!(file(spam, ""));
+        assert!(!file(
+            &format!(r#"{spam}, {{ "kind": "luau", "code": "x()" }}"#),
+            ""
+        ));
+        assert!(!file(spam, r#", "code": "x()", "code_manual": true"#));
+        assert!(!file(r#"{ "kind": "luau", "code": "x()" }"#, ""));
+    }
     use super::*;
     use vision::area::Preset;
 
