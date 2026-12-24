@@ -624,6 +624,8 @@ export function SpamSettings({ step, onChange }: { step: SpamStep; onChange: (s:
   const set = (p: Partial<SpamStep>) => onChange({ ...step, ...p });
   const mouse = isMouse(step.target);
   const per = mouse ? "Clicks" : "Presses";
+  // Mouse clicks stop at 200 a second (Kiar), keys at 1000; the sandbox caps them too.
+  const max = mouse ? 200 : 1000;
   return (
     <Grid>
       <Field label="What">
@@ -634,7 +636,7 @@ export function SpamSettings({ step, onChange }: { step: SpamStep; onChange: (s:
             { value: "right", label: "Right button" },
             { value: "key", label: "A key" },
           ]}
-          onPick={(v) => set({ target: v !== "key" ? v : mouse ? "E" : step.target })}
+          onPick={(v) => set(v !== "key" ? { target: v, cps: Math.min(step.cps, 200) } : { target: mouse ? "E" : step.target })}
         />
         {!mouse && <HotkeyRecorder keys={step.target} onChange={(target) => set({ target })} />}
       </Field>
@@ -651,23 +653,23 @@ export function SpamSettings({ step, onChange }: { step: SpamStep; onChange: (s:
       </Field>
       {!step.hold && (
         <>
-          <Field label={`${per} a second (1–1000)`}>
+          <Field label={`${per} a second (1–${max})`}>
             <div className="flex items-center gap-3">
               <input
                 type="range"
                 min={0}
-                max={300}
+                max={toSlider(max)}
                 aria-label={`${per} a second`}
-                value={toSlider(step.cps)}
-                onChange={(e) => set({ cps: fromSlider(Number(e.target.value)) })}
+                value={toSlider(Math.min(step.cps, max))}
+                onChange={(e) => set({ cps: Math.min(max, fromSlider(Number(e.target.value))) })}
                 className="min-w-0 flex-1 accent-ink"
               />
               <input
                 type="text"
                 inputMode="numeric"
                 aria-label={`${per} a second, exact`}
-                value={String(step.cps)}
-                onChange={(e) => set({ cps: Math.min(1000, Math.max(1, num(e.target.value, 1))) })}
+                value={String(Math.min(step.cps, max))}
+                onChange={(e) => set({ cps: Math.min(max, Math.max(1, num(e.target.value, 1))) })}
                 className="box-border min-h-11 w-20 rounded-[6px] border-2 border-off bg-surface px-3 font-mono text-sm text-ink tabular-nums"
               />
             </div>

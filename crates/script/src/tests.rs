@@ -184,6 +184,7 @@ fn spam_and_hold_reach_the_host_with_safe_numbers() {
     let (r, log) = go(
         r#"spam("left", { cps = 500, jitter = 10, times = 3 }); spam("E")
            spam("right", { cps = 99999, jitter = -5, times = -1 }); spam("left", { cps = 0/0 })
+           spam("F", { cps = 99999 })
            hold("Space")"#,
         Fake::default(),
     );
@@ -191,10 +192,11 @@ fn spam_and_hold_reach_the_host_with_safe_numbers() {
     assert_eq!(
         log,
         [
-            "spam left 500 10 3",
+            "spam left 200 10 3",
             "spam E 1 0 0",
-            "spam right 1000 0 0",
+            "spam right 200 0 0",
             "spam left 1 0 0",
+            "spam F 1000 0 0",
             "hold Space"
         ]
     );

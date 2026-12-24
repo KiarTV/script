@@ -33,7 +33,8 @@ gets one line per click.
   minimized or hidden app, and Macro tool sits in the tray while the game is in front.
   `EnigoInput::new` opts out with
   `SetProcessInformation(ProcessPowerThrottling, IGNORE_TIMER_RESOLUTION)`.
-- **Limits** are checked in the sandbox: cps 1–1000, jitter 0–90 %, NaN goes to the floor.
+- **Limits** are checked in the sandbox: mouse clicks 1–200 a second (Kiar, 2026-12-24: no
+  more than 200), key presses 1–1000, jitter 0–90 %, NaN goes to the floor.
 - **Hold** presses down while the window is in front, lets go while it isn't, and always
   lets go at the end.
 - **Its own page:** a hotkey macro whose only step is a spam step, not edited as code,
@@ -45,8 +46,8 @@ gets one line per click.
 
 ## Consequences
 
-- Past ~60 a second many games drop clicks; the page says so. 1000 a second is reachable
-  for Windows itself, not promised for every game.
+- Past ~60 a second many games drop clicks; the page says so. 1000 key presses a second
+  is reachable for Windows itself, not promised for every game.
 - `spam`/`hold` are new sandbox API, with tests in `script/tests.rs`. The runner tests show
   it keeps ~1000 a second even on the coarse timer, and stops after exactly N.
 - Not tried in the real app yet: the 1 ms timer on AtlasOS, and real clicks per second.

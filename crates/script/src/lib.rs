@@ -16,8 +16,10 @@ const BUDGET: u32 = 2_000_000;
 const MEMORY_LIMIT: usize = 64 * 1024 * 1024;
 /// Longest single `wait` (and jitter): 10 minutes.
 const MAX_WAIT_MS: f64 = 600_000.0;
-/// `spam`: fastest clicks a second (Windows' 1 ms timer), and most random gap change in percent.
+/// `spam`: fastest presses a second (Windows' 1 ms timer), fastest mouse clicks (Kiar's
+/// cap), and most random gap change in percent.
 pub const MAX_CPS: f64 = 1000.0;
+pub const MAX_MOUSE_CPS: f64 = 200.0;
 pub const MAX_JITTER: f64 = 90.0;
 /// `click(at)`: hover this long before clicking (~2 frames at 60 fps).
 const AIM_SETTLE_MS: u64 = 30;
@@ -707,7 +709,12 @@ fn register_api(lua: &Lua, g: &Table, host: Arc<dyn Host>, opts: Options) -> mlu
                     .unwrap_or(0.0))
             };
             // `max` first: it turns a NaN into the floor (clamp keeps NaN).
-            let cps = get("cps")?.max(1.0).clamp(1.0, MAX_CPS);
+            let max = if matches!(target.as_str(), "left" | "right") {
+                MAX_MOUSE_CPS
+            } else {
+                MAX_CPS
+            };
+            let cps = get("cps")?.max(1.0).clamp(1.0, max);
             let jitter = get("jitter")?.max(0.0).clamp(0.0, MAX_JITTER);
             let times = get("times")?.max(0.0).min(f64::from(u32::MAX)) as u64;
             let r = h.spam(&target, cps, jitter, times).map_err(host_err);

@@ -24,7 +24,7 @@ export const LUA_API: Completion[] = [
   fn("key.up", "(key)", "Lets a key go."),
   fn("type_text", '(text, "keys" or "text"?)', 'Types text. "keys" (default) presses real keys, for games; "text" types any character.'),
   fn("wait", "(ms, {jitter = ms}?)", "Pauses. jitter adds up to that many random ms."),
-  fn("spam", '("left"|"right"|key, {cps, jitter = %, times}?)', "Clicks a mouse button or presses a key cps times a second (1–1000) until the macro stops, or times times. jitter makes each gap up to that many percent shorter or longer."),
+  fn("spam", '("left"|"right"|key, {cps, jitter = %, times}?)', "Clicks a mouse button or presses a key cps times a second (clicks up to 200, keys up to 1000) until the macro stops, or times times. jitter makes each gap up to that many percent shorter or longer."),
   fn("hold", '("left"|"right"|key)', "Holds a mouse button or key down until the macro stops; lets go while its window isn't in front."),
   fn("every", "(seconds, function)", "Runs the function again every so many seconds, until stopped."),
   fn("every_ms", "(ms, function)", "Runs the function again every so many ms, until stopped."),

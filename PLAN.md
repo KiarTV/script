@@ -135,7 +135,7 @@ mouse.move(x, y) / mouse.left_click() / mouse.right_click()
 key.press(k) / key.down(k) / key.up(k)   -- k: a key ("E") or a combo ("Ctrl+A")
 type_text(s[, "keys"|"text"]) (default real key presses; "text" = Unicode text)
 wait(ms, { jitter = 0 })
-spam(target, { cps = 20, jitter = 0, times = 0 }) -- "left"|"right"|key, 1–1000 a second until stopped (ADR 0048)
+spam(target, { cps = 20, jitter = 0, times = 0 }) -- "left"|"right" up to 200, a key up to 1000 a second, until stopped (ADR 0048)
 hold(target)                        -- down until stopped; up while its window isn't in front
 every(seconds, fn) / every_ms(ms, fn)
 forever(fn)                         -- fn again each time it ends (10 ms floor), until stopped

@@ -1242,17 +1242,17 @@ fn spammer(step: &str) -> Macro {
 #[test]
 fn spam_keeps_its_speed_on_a_coarse_timer() {
     let r = rig("spam-speed");
-    let m = spammer(r#"{ "kind": "spam", "target": "left", "cps": 1000 }"#);
+    let m = spammer(r#"{ "kind": "spam", "target": "E", "cps": 1000 }"#);
     let id = m.id.clone();
     r.engine.upsert(m).unwrap();
     r.engine.start(&id, false).unwrap();
     thread::sleep(Duration::from_millis(200));
     r.engine.stop(&id);
     wait_until("finish", || stopped(&r, &id));
-    let clicks = r.input.clicks.load(Ordering::SeqCst);
+    let clicks = lock(&r.input.log).len();
     // The fake has no 1 ms timer, so Windows wakes it every ~15 ms: it still sends all
     // that's due each time, so it stays near 1000 a second (200 in 200 ms), never above.
-    assert!((120..=210).contains(&clicks), "{clicks} clicks");
+    assert!((120..=210).contains(&clicks), "{clicks} presses");
 }
 
 #[test]
