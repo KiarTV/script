@@ -586,16 +586,25 @@ pub fn open_log_folder(app: tauri::AppHandle) -> CmdResult<()> {
 #[derive(Default)]
 pub struct PendingUpdate(std::sync::Mutex<Option<tauri_plugin_updater::Update>>);
 
-/// The newer version on GitHub Releases, if there is one (ADR 0041).
+/// Beta builds between releases (ADR 0049): one rolling GitHub prerelease, tag `beta`.
+const BETA_UPDATES: &str = "https://github.com/KiarTV/script/releases/download/beta/latest.json";
+
+/// The newer version on GitHub Releases, if there is one (ADR 0041). `beta`: from the beta
+/// release instead (admin accounts, ADR 0049).
 #[tauri::command]
 pub async fn update_check(
     app: tauri::AppHandle,
     pending: State<'_, PendingUpdate>,
+    beta: bool,
 ) -> CmdResult<Option<String>> {
     use tauri::Manager;
     use tauri_plugin_updater::UpdaterExt;
-    let update = app
-        .updater_builder()
+    let mut builder = app.updater_builder();
+    if beta {
+        let url = tauri::Url::parse(BETA_UPDATES).map_err(msg)?;
+        builder = builder.endpoints(vec![url]).map_err(msg)?;
+    }
+    let update = builder
         // Windows quits the app to run the installer: let plugins give the keyboard back first.
         .on_before_exit(move || {
             if let Some(state) = app.try_state::<AppState>() {

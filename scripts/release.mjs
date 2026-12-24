@@ -1,6 +1,10 @@
 #!/usr/bin/env node
 /* global process */
-// App releases (ADR 0041): pnpm release <version>
+// App releases (ADR 0041): pnpm release <version>, or pnpm release beta (ADR 0049)
+//
+// beta: the next x.y.z-beta.N, published on the one rolling prerelease `beta` (its files are
+// replaced each time). Only admin accounts' apps look there. A full release also points the
+// beta channel at itself, so beta users move on to it.
 //
 // Builds the NSIS installer signed with the update key (%USERPROFILE%\.macro-tool\updater.key,
 // never in the repo), commits the version, pushes, and publishes a GitHub release on this repo
@@ -12,7 +16,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { execSync } from "node:child_process";
+import { execSync, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -27,14 +31,25 @@ function die(msg) {
 const run = (cmd, env) => execSync(cmd, { cwd: ROOT, stdio: "inherit", env: { ...process.env, ...env } });
 const out = (cmd) => execSync(cmd, { cwd: ROOT, encoding: "utf8" }).trim();
 
-const version = process.argv[2];
-if (!/^\d+\.\d+\.\d+$/.test(version ?? "")) die("Usage: pnpm release <version>, e.g. pnpm release 0.2.0");
+const arg = process.argv[2];
+const beta = arg === "beta";
+if (!beta && !/^\d+\.\d+\.\d+$/.test(arg ?? "")) die("Usage: pnpm release beta, or pnpm release <version>, e.g. 0.2.0");
 if (!fs.existsSync(KEY)) die(`No update key at ${KEY}. Without it no installed app accepts an update.`);
 if (out("git status --porcelain")) die("Commit or stash your changes first: a release is built from a clean tree.");
 
 const conf = JSON.parse(fs.readFileSync(CONF, "utf8"));
-const parts = (v) => v.split(".").map(Number);
-const newer = (x, y) => x.map((n, i) => n - y[i]).find((d) => d !== 0) > 0;
+/** [x, y, z, beta number]; a full release counts as beta Infinity, so it beats its betas (like semver). */
+function parts(v) {
+  const m = /^(\d+)\.(\d+)\.(\d+)(?:-beta\.(\d+))?$/.exec(v);
+  if (!m) die(`Can't read version ${v}`);
+  return [+m[1], +m[2], +m[3], m[4] === undefined ? Infinity : +m[4]];
+}
+const newer = (x, y) => {
+  const i = x.findIndex((n, k) => n !== y[k]);
+  return i >= 0 && x[i] > y[i];
+};
+const [a, b, c, n] = parts(conf.version);
+const version = !beta ? arg : n === Infinity ? `${a}.${b}.${c + 1}-beta.1` : `${a}.${b}.${c}-beta.${n + 1}`;
 if (!newer(parts(version), parts(conf.version)))
   die(`${version} isn't newer than ${conf.version}: installed apps would never take it.`);
 conf.version = version;
@@ -57,18 +72,48 @@ const latest = {
   platforms: {
     "windows-x86_64": {
       signature: fs.readFileSync(path.join(dir, `${built}.sig`), "utf8").trim(),
-      url: `https://github.com/${REPO}/releases/download/v${version}/${asset}`,
+      url: `https://github.com/${REPO}/releases/download/${beta ? "beta" : `v${version}`}/${asset}`,
     },
   },
 };
 fs.writeFileSync(path.join(dist, "latest.json"), JSON.stringify(latest, null, 2) + "\n");
 
-run(`git commit -m "Release ${version}" -- src-tauri/tauri.conf.json`);
+run(`git commit -m "${beta ? "Beta" : "Release"} ${version}" -- src-tauri/tauri.conf.json`);
 run("git push origin HEAD");
 const sha = out("git rev-parse HEAD");
-run(
-  `gh release create v${version} --repo ${REPO} --target ${sha} --latest --title "Macro tool ${version}" ` +
-    `--notes "Installed apps update themselves. First install: run ${asset}." ` +
-    `"${path.join(dist, asset)}" "${path.join(dist, "latest.json")}"`,
-);
-console.log(`\nReleased ${version}. Friends' first install: https://github.com/${REPO}/releases/latest`);
+const exe = `"${path.join(dist, asset)}"`;
+const json = `"${path.join(dist, "latest.json")}"`;
+const hasBeta = spawnSync("gh", ["release", "view", "beta", "--repo", REPO], { cwd: ROOT, stdio: "ignore" }).status === 0;
+
+/** The beta release's installers other than `keep`: a beta has one, the newest. */
+const oldBetaInstallers = (keep) =>
+  JSON.parse(out(`gh release view beta --repo ${REPO} --json assets`))
+    .assets.map((x) => x.name)
+    .filter((name) => name.endsWith("-setup.exe") && name !== keep);
+
+if (beta) {
+  if (!hasBeta)
+    run(
+      `gh release create beta --repo ${REPO} --target ${sha} --prerelease --latest=false --title "Macro tool ${version} (beta)" ` +
+        `--notes "Builds between releases, for admin accounts. Replaced by each new beta." ${exe} ${json}`,
+    );
+  else {
+    // New files first, so the channel always points at an installer that's there.
+    run(`gh release upload beta --repo ${REPO} --clobber ${exe} ${json}`);
+    for (const old of oldBetaInstallers(asset)) run(`gh release delete-asset beta "${old}" --repo ${REPO} -y`);
+    run(`gh release edit beta --repo ${REPO} --title "Macro tool ${version} (beta)"`);
+  }
+  console.log(`\nBeta ${version} is out: admin accounts' apps offer it.`);
+} else {
+  run(
+    `gh release create v${version} --repo ${REPO} --target ${sha} --latest --title "Macro tool ${version}" ` +
+      `--notes "Installed apps update themselves. First install: run ${asset}." ${exe} ${json}`,
+  );
+  if (hasBeta) {
+    // Beta users move on to this release: same latest.json, its installer is on v<version>.
+    run(`gh release upload beta --repo ${REPO} --clobber ${json}`);
+    for (const old of oldBetaInstallers("")) run(`gh release delete-asset beta "${old}" --repo ${REPO} -y`);
+    run(`gh release edit beta --repo ${REPO} --title "Macro tool ${version} (beta: same as the release)"`);
+  }
+  console.log(`\nReleased ${version}. Friends' first install: https://github.com/${REPO}/releases/latest`);
+}
