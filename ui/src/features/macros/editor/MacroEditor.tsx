@@ -625,11 +625,7 @@ export function MacroEditor({ saved }: { saved: Macro }) {
           <div className="flex flex-col gap-3">
             {draft.code_manual ? (
               <ManualBanner onReset={() => update(resetToSteps(draft))} />
-            ) : (
-              <p className="m-0 text-sm text-muted">
-                Built from the steps. Edit it to take full control; your steps then stay as they are.
-              </p>
-            )}
+            ) : null}
             {lastError?.line && (
               <p role="alert" className="m-0 rounded-[6px] bg-danger-soft px-4 py-2 font-mono text-sm font-semibold text-danger">
                 Line {lastError.line}: {lastError.message}
@@ -641,9 +637,6 @@ export function MacroEditor({ saved }: { saved: Macro }) {
               errorLine={lastError?.line ?? null}
               onChange={(text) => setDraft((d) => editCode(d, text))}
             />
-            <span className="text-[13px] text-muted">
-              Lua · sandboxed: input, screen, pictures, text and lighting only. No files, network or other programs.
-            </span>
           </div>
         )}
 
@@ -708,7 +701,6 @@ export function MacroEditor({ saved }: { saved: Macro }) {
 
       {leaving && (
         <Dialog label={`Save changes to ${draft.name}?`} onClose={() => void answerLeave(null)}>
-          <p className="m-0 text-[15px] text-ink">You changed this macro. Save it before you leave, or leave without the changes?</p>
           <div className="flex flex-wrap justify-end gap-2">
             <button type="button" onClick={() => void answerLeave(null)} className={dialogBtn}>
               Cancel
@@ -729,7 +721,7 @@ export function MacroEditor({ saved }: { saved: Macro }) {
 function ManualBanner({ onReset }: { onReset: () => void }) {
   return (
     <div className="flex flex-wrap items-center gap-3 text-sm text-muted">
-      <span>You edited this code by hand, so changes to the steps won't overwrite it.</span>
+      <span>Edited by hand: the steps don't change it.</span>
       <button
         type="button"
         onClick={onReset}

@@ -153,12 +153,14 @@ export interface Macro {
   folder?: { name: string } | null;
   /** A slot: the folder macro (by id) whose layer this macro's key sits in. */
   in_folder?: string | null;
+  /** An autoclicker on its key (ADR 0050): one Autoclick step, not in the list, no editor. */
+  clicker?: boolean;
 }
 
 export type PluginKey = { plugin: string; action: string; value?: number | string | null };
 
-/** Only a key: a plugin key or a rebound key. On the board, not in the list or the editor. */
-export const keyOnly = (m: Macro) => Boolean(m.plugin_key || m.sends || m.folder);
+/** Only a key: a plugin key, a rebound key, a folder or an autoclicker. On the board, not in the list or the editor. */
+export const keyOnly = (m: Macro) => Boolean(m.plugin_key || m.sends || m.folder || m.clicker);
 
 /** The board layer a macro's key is on: a folder's id, or null for the main board. */
 export const layerOf = (m: Macro) => m.in_folder ?? null;

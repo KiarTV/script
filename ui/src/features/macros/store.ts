@@ -2,10 +2,10 @@ import { create } from "zustand";
 import { listen } from "@tauri-apps/api/event";
 import { api, type MacroEvent } from "./api";
 import { addLine, type LogLine } from "./log";
-import { keyOnly, layerOf, type HotkeyMode, type Macro, type PluginKey } from "./types";
+import { keyOnly, layerOf, type HotkeyMode, type Macro, type PluginKey, type SpamStep } from "./types";
 import { useBoardPrefs, type PluginLight } from "./boardPrefs";
 import { fromBase64, type MacroClip } from "./clip";
-import { CLICKERS, CLICKERS_ADDED } from "./clicker";
+import { OLD_DEFAULTS, clickerName } from "./clicker";
 
 export interface MacroError {
   id: string;
@@ -20,10 +20,6 @@ interface MacrosState {
   macros: Macro[];
   running: string[];
   openId: string | null;
-  /** The open autoclicker shows in the full editor, not its own page. */
-  full: boolean;
-  /** Opens `id` in the full editor, even an autoclicker. */
-  openFull: (id: string) => void;
   lastError: MacroError | null;
   /** What the last Test run saw and did, per macro ("found x.png (94% similar)"). */
   traces: Record<string, LogLine[]>;
@@ -73,6 +69,8 @@ interface MacrosState {
   addPluginKey: (keys: string, mode: HotkeyMode, key: PluginKey, name: string, light: Macro["light"]) => Promise<void>;
   /** Rebinds `keys`: it presses `sends` instead, held while held. */
   addRebind: (keys: string, sends: string, name: string) => Promise<void>;
+  /** Puts an autoclicker on `keys` (ADR 0050), or saves the one there. */
+  addClicker: (keys: string, step: SpamStep, mode: HotkeyMode, window: Macro["window"]) => Promise<void>;
   /** Adds a copied macro with its pictures (ADR 0032): a new id, off and on no key, so it
    * can't run until you put it on one. */
   /** A copied macro as a new one; with `keys`, on that key (sharing it). */
@@ -125,7 +123,6 @@ export const useMacros = create<MacrosState>()((set, get) => ({
   bank: 1,
   setBank: (bank) => set({ bank }),
   openId: null,
-  full: false,
   lastError: null,
   traces: {},
   changed: {},
@@ -139,16 +136,10 @@ export const useMacros = create<MacrosState>()((set, get) => ({
 
   load: async () => {
     const [macros, running] = await Promise.all([api.listMacros(), api.runningIds()]);
-    set({ macros, running });
-    if (localStorage.getItem(CLICKERS_ADDED)) return;
-    // Set before saving: a second load() at the same time (React's dev double run) adds none.
-    localStorage.setItem(CLICKERS_ADDED, "1");
-    const missing = CLICKERS.filter((c) => !macros.some((m) => m.id === c.id));
-    const added = await Promise.all(missing.map((c) => api.saveMacro(c))).catch((e: unknown) => {
-      localStorage.removeItem(CLICKERS_ADDED);
-      throw e;
-    });
-    set((s) => ({ macros: [...s.macros, ...added.filter((a) => !s.macros.some((m) => m.id === a.id))] }));
+    const old = macros.filter((m) => OLD_DEFAULTS.includes(m.id));
+    set({ macros: macros.filter((m) => !old.includes(m)), running });
+    // Autoclickers are on keys now (ADR 0050); sync deletes them on other PCs too.
+    await Promise.all(old.map((m) => api.deleteMacro(m.id)));
   },
 
   listen: async () => {
@@ -206,8 +197,7 @@ export const useMacros = create<MacrosState>()((set, get) => ({
   unsaved: false,
   leaving: null,
   leave: (then) => (get().unsaved ? set({ leaving: then }) : then()),
-  open: (id) => get().leave(() => set({ openId: id, full: false, lastError: null, leaving: null })),
-  openFull: (id) => set({ openId: id, full: true, lastError: null }),
+  open: (id) => get().leave(() => set({ openId: id, lastError: null, leaving: null })),
   layer: null,
   setLayer: (layer) => set({ layer }),
 
@@ -275,6 +265,21 @@ export const useMacros = create<MacrosState>()((set, get) => ({
   addRebind: async (keys, sends, name) => {
     const m = await freshKey(keys, name);
     await useMacros.getState().save({ ...m, enabled: true, trigger: { kind: "hotkey", keys, mode: "hold" }, sends, in_folder: get().layer });
+  },
+
+  addClicker: async (keys, step, mode, window) => {
+    const there = get().macros.find((m) => m.clicker && onLayerKey(m, keys));
+    const m = there ?? (await freshKey(keys, clickerName(step)));
+    await get().save({
+      ...m,
+      name: clickerName(step),
+      enabled: true,
+      clicker: true,
+      trigger: { kind: "hotkey", keys, mode },
+      window,
+      steps: [step],
+      in_folder: get().layer,
+    });
   },
 
   paste: async ({ macro, pictures }, keys) => {

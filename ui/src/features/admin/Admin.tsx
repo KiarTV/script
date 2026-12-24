@@ -55,7 +55,7 @@ function Send() {
   };
 
   return (
-    <Section title="Send a macro" hint="It waits in their Inbox. Nothing runs until they look at it and install it.">
+    <Section title="Send a macro" hint="Nothing runs until they install it.">
       <label className="flex w-full max-w-[400px] flex-col gap-1.5 text-sm font-semibold">
         Macro
         <select
@@ -77,7 +77,7 @@ function Send() {
       <fieldset className="m-0 flex flex-col gap-1 border-none p-0">
         <legend className="mb-1.5 p-0 text-sm font-semibold">To</legend>
         {recipients.length === 0 ? (
-          <p className="m-0 text-[15px] text-muted">No one to send to yet. Approved friends show up here.</p>
+          <p className="m-0 text-[15px] text-muted">No one to send to yet.</p>
         ) : (
           recipients.map((p) => (
             <label key={p.id} className="flex min-h-11 cursor-pointer items-center gap-3 text-[15px]">
@@ -108,7 +108,7 @@ function Send() {
 function People({ me }: { me: string | null }) {
   const { people, setRole } = useAdmin();
   return (
-    <Section title="People" hint="New sign-ups wait here until you approve them. Only approved people can sync or get macros.">
+    <Section title="People">
       {people.length === 0 && <p className="m-0 text-[15px] text-muted">No one has signed up yet.</p>}
       <ul className="m-0 flex w-full list-none flex-col divide-y divide-border border-y border-border p-0 empty:hidden">
         {people.map((p) => (
@@ -209,7 +209,7 @@ function PublishPlugin() {
   };
 
   return (
-    <Section title="Publish a plugin" hint="Pick the folder pnpm plugin pack made (packed\<id>). Only packages your key signed go up.">
+    <Section title="Publish a plugin" hint="Pick packed\<id>.">
       {picked ? (
         <PublishPreview
           picked={picked}

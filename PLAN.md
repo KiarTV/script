@@ -101,7 +101,7 @@ Step kinds: `watch_area`, `find_image`, `read_text`, `check`, `click` (mouse | f
 picture | spot, left/right, quick or held, ADR 0019), `do` (press_key | type_text |
 run_macro), `repeat` (back to card `go_to` until it ran `times` times, ADR 0027), `hotkey`,
 `luau` (raw code block), `spam` (autoclicker: a key or button N times a second, or held;
-a macro with only this step opens on its own page, ADR 0048).
+on a key from its right-click menu it's an autoclicker, ADR 0048, 0050).
 `find_image`/`read_text` either look once or wait until it shows (`keep_looking`), optionally
 giving up after `give_up_ms`; then "if it's not there": restart | stop | continue | go_to
 (card `go_to`, e.g. to redo a missed click). "If it's there" (`if_found`, default continue)

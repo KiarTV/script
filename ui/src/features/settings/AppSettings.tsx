@@ -17,15 +17,15 @@ export function AppSettings() {
   if (sub === "plugins") return <Plugins onBack={() => goSub(null)} />;
   return (
     <Page title="Settings">
-      <Section title="Plugins" hint="Extras like Discord or keyboard lights.">
-        <Row label="Installed plugins" hint="Turn them on or off, connect them, and pick how their keys light up.">
+      <Section title="Plugins">
+        <Row label="Installed plugins">
           <button type="button" className={outlineBtn} onClick={() => goSub("plugins")}>
             Open plugins
           </button>
         </Row>
       </Section>
-      <Section title="App" hint="How it looks and starts, and keeping it up to date.">
-        <Row label="Look" hint="Like Windows follows Windows' app mode.">
+      <Section title="App">
+        <Row label="Look">
           <Pills<Theme>
             value={theme}
             options={[
@@ -36,30 +36,29 @@ export function AppSettings() {
             onPick={setTheme}
           />
         </Row>
-        <Row label="Start with Windows" hint="Starts in the tray, so your hotkeys work right away.">
+        <Row label="Start with Windows">
           <StartWithWindows />
         </Row>
         <UpdateSettings />
-        <Row label="Logs" hint="For when something went wrong. They stay on this PC.">
+        <Row label="Logs">
           <button type="button" className={outlineBtn} onClick={() => void invoke("open_log_folder").catch(() => {})}>
             Open log folder
           </button>
         </Row>
       </Section>
-      <Section title="Keyboard" hint="The keyboard on the Macros page, and how keys light up while a macro runs.">
-        <Row label="Language" hint="Sets its letters.">
+      <Section title="Keyboard">
+        <Row label="Language">
           <Pills<Lang | "auto">
             value={lang}
             options={[{ value: "auto", label: `Like Windows (${detectedName})` }, ...LANGS]}
             onPick={(v) => set({ lang: v })}
           />
         </Row>
-        <Row label="Size" hint="Which keys it has.">
+        <Row label="Size">
           <Pills<Size> value={size} options={SIZES} onPick={(v) => set({ size: v })} />
         </Row>
         <Row
           label="Key colour while a macro runs"
-          hint="Unless the macro picks its own. A G-key on another M bank pulses yellow."
         >
           <div className="flex items-center gap-3">
             {runColor !== RUN_COLOR && (
@@ -78,13 +77,13 @@ export function AppSettings() {
         </Row>
         {/* Only on a PC that has the photo: everyone else always gets the drawn keyboard. */}
         {PHOTO_FILE && (
-          <Row label="Your G910 photo" hint="Only on this PC. Shown instead of the drawn keyboard.">
+          <Row label="Your G910 photo">
             <Switch on={photo} label="Show my G910 photo" onToggle={() => set({ photo: !photo })} />
           </Row>
         )}
       </Section>
-      <Section title="Safety" hint="Always there, whatever a macro does.">
-        <Row label="Stop key" hint="Stops every macro at once, in any window. It can't be changed, so it always works.">
+      <Section title="Safety">
+        <Row label="Stop key" hint="Stops every macro, in any window.">
           <kbd className="rounded-[6px] border-[1.5px] border-b-4 border-ink bg-surface px-2.5 py-2 font-pixel text-[16px] leading-none">
             Pause
           </kbd>

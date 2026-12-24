@@ -72,9 +72,9 @@ export function RebindPage({ keys, onBack }: { keys: string; onBack: () => void 
     >
       <Section
         title={`What ${where} sends`}
-        hint={`Press ${where} and Macro tool presses this key instead, held as long as you hold ${where}. ${where} itself still reaches the game.`}
+        hint={`${where} itself still reaches the game.`}
       >
-        <Row label="Key it sends" hint="Click, then press a key. Or take one no keyboard has, so nothing else reacts to it.">
+        <Row label="Key it sends">
           <div className="flex flex-wrap items-start gap-2.5">
             <div className="flex flex-col gap-1.5">
               <HotkeyRecorder keys={sends} onChange={pick} />
@@ -98,8 +98,8 @@ export function RebindPage({ keys, onBack }: { keys: string; onBack: () => void 
           </p>
         )}
       </Section>
-      <Section title="Set it in another app" hint="Like Medal's hotkeys: the app's hotkey field has to see the key itself.">
-        <Row label="Send it in 3 seconds" hint="Click, then click the other app's hotkey field before the count runs out.">
+      <Section title="Set it in another app">
+        <Row label="Send it in 3 seconds" hint="Then click the other app's hotkey field.">
           <button type="button" className={outlineBtn} disabled={!sends || count > 0} onClick={() => setCount(3)}>
             {count > 0 ? `Sending in ${count}…` : sends ? `Send ${keyLabel(sends)} in 3 s` : "Pick a key first"}
           </button>

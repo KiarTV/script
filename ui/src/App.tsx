@@ -1,8 +1,6 @@
 import { useEffect } from "react";
 import { MacroList } from "./features/macros/MacroList";
 import { MacroEditor } from "./features/macros/editor/MacroEditor";
-import { ClickerPage } from "./features/macros/ClickerPage";
-import { isClicker } from "./features/macros/clicker";
 import { useMacros } from "./features/macros/store";
 import { Account } from "./features/account/Account";
 import { useAccount } from "./features/account/store";
@@ -17,7 +15,6 @@ import { AppContextMenu } from "./features/shell/ContextMenu";
 
 export function App() {
   const open = useMacros((s) => s.macros.find((m) => m.id === s.openId));
-  const full = useMacros((s) => s.full);
   const page = useNav((s) => s.page);
   const role = useAccount((s) => s.role);
   const canShare = useAccount((s) => s.canShare);
@@ -54,8 +51,6 @@ export function App() {
         <Admin />
       ) : shown === "settings" ? (
         <AppSettings />
-      ) : open && isClicker(open) && !full ? (
-        <ClickerPage key={open.id} saved={open} />
       ) : open ? (
         <MacroEditor key={open.id} saved={open} />
       ) : (

@@ -96,7 +96,7 @@ export function LookTest(props: { draft: Macro; step: Step; onSimilarity?: (simi
             ? `Switch to your game now. Looking in ${countdown} s…`
             : live || stats.looks
               ? `${live ? "Looking… " : ""}Found in ${stats.finds} of ${stats.looks} looks.`
-              : "Keeps looking at the game with these settings until you stop it. Nothing is clicked."}
+              : "Nothing is clicked."}
         </p>
       </div>
       {error && <ErrorNote>{error}</ErrorNote>}
@@ -127,7 +127,6 @@ export function LookTest(props: { draft: Macro; step: Step; onSimilarity?: (simi
               </button>
             )}
           </p>
-          {suggest !== null && <p className="m-0 text-[13px] leading-snug text-muted">Only if the box below is on the right thing.</p>}
           <div className="relative overflow-hidden rounded-[6px] border border-border">
             <img src={result.frame.data_url} alt="What the test saw" className="block h-auto w-full" />
             <div aria-hidden="true" className="absolute border-2 border-dashed border-highlight" style={at(result.area)} />
@@ -140,7 +139,7 @@ export function LookTest(props: { draft: Macro; step: Step; onSimilarity?: (simi
             )}
           </div>
           <p className="m-0 text-[13px] leading-snug text-muted">
-            Dashed: where it looks.{result.best ? ` Solid: the most similar spot${found ? "" : ", not similar enough"}.` : ""}
+            Dashed: area{result.best ? ` · Solid: best match${found ? "" : " (not enough)"}` : ""}
           </p>
         </div>
       )}

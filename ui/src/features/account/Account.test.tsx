@@ -37,7 +37,7 @@ test("email, then the 6-digit code, signs in", async () => {
 test("a pending account is told it waits for approval and sees no PCs", () => {
   useAccount.setState({ email: "friend@example.com", role: "pending", refresh: async () => {} });
   render(<Account />);
-  expect(screen.getByText(/Waiting for approval/)).toBeTruthy();
+  expect(screen.getByText(/Waiting for an admin/)).toBeTruthy();
   expect(screen.queryByRole("region", { name: "Your PCs" })).toBeNull();
 });
 
@@ -56,5 +56,5 @@ test("an approved account lists its PCs and marks this one", () => {
   const pcs = screen.getByRole("region", { name: "Your PCs" });
   expect(pcs.textContent).toContain("KIAR-PCthis PC");
   expect(pcs.textContent).toContain("LAPTOP");
-  expect(screen.queryByText(/Waiting for approval/)).toBeNull();
+  expect(screen.queryByText(/Waiting for an admin/)).toBeNull();
 });

@@ -44,10 +44,6 @@ export function Plugins({ onBack }: { onBack: () => void }) {
         </button>
       }
     >
-      <p className="mt-6 mb-6 max-w-[620px] text-[15px] leading-snug text-muted">
-        Extras like Discord or the lights of your keyboard. Each runs as its own small program, and Macro tool only
-        starts signed ones.
-      </p>
       {error && <ErrorNote>{error}</ErrorNote>}
       <div className="flex flex-col gap-4">
         {plugins.length === 0 && <InfoNote>No plugins installed yet.</InfoNote>}
@@ -205,10 +201,6 @@ function InstallFolder({ onDone }: { onDone: () => Promise<void> }) {
   return (
     <section aria-label="Install from a folder" className="mt-8 flex flex-col gap-3 border-t border-border pt-7">
       <h2 className={sectionTitle}>Install from a folder</h2>
-      <p className="m-0 text-sm leading-snug text-muted">
-        Only you see this. A folder made by <code>node scripts/plugin.mjs pack</code>, to try a plugin before you publish
-        it. It's checked like any download.
-      </p>
       <div className="flex w-full flex-wrap gap-2">
         <input
           className={`${field} min-w-0 flex-1`}

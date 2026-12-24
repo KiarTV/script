@@ -43,6 +43,10 @@ pub struct Macro {
     /// Every wait of the steps lasts up to this many ms longer, at random (ADR 0037).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub wait_random_ms: u64,
+    /// An autoclicker put on its key from the key's menu (ADR 0050): one Autoclick step, no
+    /// editor, not in the list.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub clicker: bool,
 }
 
 fn is_zero(n: &u64) -> bool {
@@ -102,6 +106,8 @@ struct MacroFile {
     in_folder: Option<String>,
     #[serde(default)]
     wait_random_ms: u64,
+    #[serde(default)]
+    clicker: bool,
 }
 
 impl From<MacroFile> for Macro {
@@ -138,6 +144,7 @@ impl From<MacroFile> for Macro {
             folder: f.folder,
             in_folder: f.in_folder,
             wait_random_ms: f.wait_random_ms,
+            clicker: f.clicker,
         }
     }
 }
@@ -628,6 +635,7 @@ impl Macro {
             folder: None,
             in_folder: None,
             wait_random_ms: 0,
+            clicker: false,
         };
         m.derive_permissions();
         m

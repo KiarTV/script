@@ -205,9 +205,9 @@ const num = (v: string, fallback = 0) => {
 };
 
 /** "Only in window": the program's exe, typed or picked from the ones with a window open. */
-export function WindowField({ draft, update }: { draft: Macro; update: (p: Partial<Macro>) => void }) {
+export function WindowField({ value, onChange }: { value: Macro["window"]; onChange: (w: Macro["window"]) => void }) {
   const [programs, setPrograms] = useState<{ x: number; y: number; keyboard: boolean; items: MenuItem[] } | null>(null);
-  const setWindow = (v: string) => update({ window: v.trim() ? { match: "process", value: v.trim() } : null });
+  const setWindow = (v: string) => onChange(v.trim() ? { match: "process", value: v.trim() } : null);
   const pickProgram = async (at: HTMLElement, keyboard: boolean) => {
     const r = at.getBoundingClientRect();
     const names = await api.windowPrograms().catch(() => []);
@@ -217,8 +217,8 @@ export function WindowField({ draft, update }: { draft: Macro; update: (p: Parti
     setPrograms({ x: r.left, y: r.bottom + 4, keyboard, items });
   };
   return (
-    <Field label="Only in window (program name, empty = any window)">
-      <TextInput label="Only in window" value={draft.window?.value ?? ""} placeholder="RobloxPlayerBeta.exe" onChange={setWindow} />
+    <Field label="Only in window">
+      <TextInput label="Only in window" value={value?.value ?? ""} placeholder="RobloxPlayerBeta.exe" onChange={setWindow} />
       <button
         type="button"
         aria-haspopup="menu"
@@ -254,11 +254,6 @@ export function TriggerSettings({ draft, update }: { draft: Macro; update: (p: P
                 ]}
                 onPick={(mode) => update({ trigger: { ...t, mode } })}
               />
-              <Hint>
-                {t.mode === "once"
-                  ? "Runs the steps once per press."
-                  : "Starts the steps again each time they end. For a pause, put a wait on the line after the last step."}
-              </Hint>
             </Field>
           </>
         )}
@@ -268,9 +263,8 @@ export function TriggerSettings({ draft, update }: { draft: Macro; update: (p: P
             value={String(draft.wait_random_ms ?? 0)}
             onChange={(v) => update({ wait_random_ms: num(v) })}
           />
-          <Hint>Each wait between steps lasts up to this much longer, a different amount each time. 0 keeps waits exact.</Hint>
         </Field>
-        <WindowField draft={draft} update={update} />
+        <WindowField value={draft.window} onChange={(window) => update({ window })} />
         <Field label="Key colour while it runs">
           <div className="flex items-center gap-3">
             <input
@@ -286,9 +280,6 @@ export function TriggerSettings({ draft, update }: { draft: Macro; update: (p: P
               </button>
             )}
           </div>
-          <Hint>
-            Its key pulses in this colour on your keyboard. The default is in Settings. A G-key running on another M bank pulses yellow.
-          </Hint>
         </Field>
       </Grid>
     </>
@@ -353,7 +344,7 @@ export function StepSettings(props: StepProps) {
       {step.kind === "read_text" && (
         <>
           <Grid>
-            <Field label="Area (empty = the watched area)">
+            <Field label="Area">
               <AreaPicker area={step.area} draft={props.draft} allowWatched onPick={(area) => props.onChange({ ...step, area })} />
             </Field>
             <Field label="Look for">
@@ -389,7 +380,7 @@ export function StepSettings(props: StepProps) {
       {step.kind === "click" && <ClickSettings {...props} step={step} />}
       {step.kind === "do" && <DoSettings {...props} step={step} />}
       {step.kind === "luau" && (
-        <Field label="Lua code (runs in the sandbox, like the Code tab)">
+        <Field label="Lua code">
           <CodeEditor
             label="Lua code"
             value={step.code}
@@ -397,13 +388,16 @@ export function StepSettings(props: StepProps) {
             minHeight="200px"
             onChange={(code) => props.onChange({ ...step, code })}
           />
-          <span className="text-[13px] text-muted">Start typing for the functions you can use; rest the pointer on one for help.</span>
         </Field>
       )}
       {step.kind === "repeat" && <RepeatSettings {...props} step={step} />}
       {step.kind === "timing_click" && <TimingSettings {...props} step={step} />}
       {step.kind === "watch_pixels" && <PixelsSettings {...props} step={step} />}
-      {step.kind === "spam" && <SpamSettings step={step} onChange={props.onChange} />}
+      {step.kind === "spam" && (
+        <Grid>
+          <SpamFields step={step} onChange={props.onChange} />
+        </Grid>
+      )}
       {step.kind === "unsupported" && <p className="m-0 text-sm text-muted">This step needs a newer version of Macro tool.</p>}
     </>
   );
@@ -513,7 +507,7 @@ function FindImageSettings(props: StepProps & { step: Extract<Step, { kind: "fin
         </Field>
         <LookFields step={step} onChange={(p) => props.onChange({ ...step, ...p })} />
         </div>
-        <Field label="Area (empty = the watched area)">
+        <Field label="Area">
           <AreaPicker area={step.area} draft={draft} allowWatched onPick={(area) => props.onChange({ ...step, area })} />
         </Field>
       </Grid>
@@ -556,7 +550,6 @@ function ClickSettings(props: StepProps & { step: ClickStep }) {
     <Grid>
       <Field label="Where">
         <Seg<ClickAt> value={step.at} options={CLICK_AT} onPick={(at) => set({ at })} />
-        {step.at === "picture" && <Hint>The middle of the picture an earlier Find step found. If it found nothing, there's no click.</Hint>}
         {step.at === "spot" && (
           <div className="flex flex-wrap items-center gap-3">
             <span className="font-mono text-sm">
@@ -619,15 +612,15 @@ const toSlider = (cps: number) => Math.round(Math.log10(Math.max(1, cps)) * 100)
 const fromSlider = (v: number) => Math.round(10 ** (v / 100));
 const isMouse = (target: string) => target === "left" || target === "right";
 
-/** An autoclick step: also the whole page of an autoclicker macro (ADR 0048). */
-export function SpamSettings({ step, onChange }: { step: SpamStep; onChange: (s: SpamStep) => void }) {
+/** An autoclick step's fields: also most of an autoclicker key's page (ADR 0050). */
+export function SpamFields({ step, onChange, after }: { step: SpamStep; onChange: (s: SpamStep) => void; after?: React.ReactNode }) {
   const set = (p: Partial<SpamStep>) => onChange({ ...step, ...p });
   const mouse = isMouse(step.target);
   const per = mouse ? "Clicks" : "Presses";
   // Mouse clicks stop at 200 a second (Kiar), keys at 1000; the sandbox caps them too.
   const max = mouse ? 200 : 1000;
   return (
-    <Grid>
+    <>
       <Field label="What">
         <Seg<"left" | "right" | "key">
           value={mouse ? (step.target as "left" | "right") : "key"}
@@ -649,11 +642,11 @@ export function SpamSettings({ step, onChange }: { step: SpamStep; onChange: (s:
           ]}
           onPick={(how) => set({ hold: how === "hold" })}
         />
-        <Hint>{step.hold ? "Held until it stops. It lets go while the game isn't in front." : "Over and over until it stops."}</Hint>
       </Field>
+      {after}
       {!step.hold && (
         <>
-          <Field label={`${per} a second (1–${max})`}>
+          <Field label={`${per} a second`}>
             <div className="flex items-center gap-3">
               <input
                 type="range"
@@ -673,18 +666,16 @@ export function SpamSettings({ step, onChange }: { step: SpamStep; onChange: (s:
                 className="box-border min-h-11 w-20 rounded-[6px] border-2 border-off bg-surface px-3 font-mono text-sm text-ink tabular-nums"
               />
             </div>
-            <Hint>Many games only count 20–60 a second; past that, clicks get dropped.</Hint>
           </Field>
-          <Field label="Speed varies by up to (%)">
-            <TextInput label="Speed varies by up to" value={String(step.jitter)} onChange={(v) => set({ jitter: Math.min(90, num(v)) })} />
-            <Hint>Each gap is up to this much shorter or longer, so it doesn't tick like a machine. 0 keeps it even.</Hint>
+          <Field label="Random variation (%)">
+            <TextInput label="Random variation" value={String(step.jitter)} onChange={(v) => set({ jitter: Math.min(90, num(v)) })} />
           </Field>
-          <Field label={`Stop after (${per.toLowerCase()}, 0 = never)`}>
+          <Field label="Stop after (0 = never)">
             <TextInput label="Stop after" value={String(step.stop_after)} onChange={(v) => set({ stop_after: num(v) })} />
           </Field>
         </>
       )}
-    </Grid>
+    </>
   );
 }
 
@@ -751,16 +742,11 @@ function DoSettings(props: StepProps & { step: DoStep }) {
                 })
               }
             />
-            <Hint>
-              {step.as_text
-                ? "Types any character, emoji too. Games that read keys directly, like ARK, can misread it."
-                : "Presses the real keys, like your fingers. Works in games; click into the text field first."}
-            </Hint>
           </Field>
         </>
       )}
       {step.action === "run_macro" && (
-        <Field label="Macro to run (its name)">
+        <Field label="Macro to run">
           <TextInput label="Macro to run" value={step.name} onChange={(name) => set({ action: "run_macro", name })} />
         </Field>
       )}
@@ -859,10 +845,6 @@ function RepeatSettings(props: StepProps & { step: Extract<Step, { kind: "repeat
           value={String(step.times)}
           onChange={(v) => props.onChange({ ...step, times: Math.max(1, num(v, 1)) })}
         />
-        <Hint>
-          {from + 2 === self + 1 ? `Runs step ${self + 1}` : `Runs steps ${from + 2} to ${self + 1}`}, {step.times} times in all, then
-          carries on.
-        </Hint>
       </Field>
     </Grid>
   );
@@ -895,7 +877,6 @@ function TimingSettings(props: StepProps & { step: TimingStep }) {
         >
           {step.marker && step.zone ? "Set up again" : "Set up from screen"}
         </button>
-        <span className="text-[13px] text-muted">With the bar on screen: box the bar, click the marker, then the middle of the zone.</span>
       </div>
       <Grid>
         {colour("Marker colour", step.marker, (marker) => set({ marker }))}
@@ -906,7 +887,6 @@ function TimingSettings(props: StepProps & { step: TimingStep }) {
             value={String(step.tolerance)}
             onChange={(v) => set({ tolerance: Math.min(255, num(v, 16)) })}
           />
-          <Hint>How far each of red, green and blue may be off. Raise it if it misses the marker.</Hint>
         </Field>
         <Field label="Button">
           <Seg<"left" | "right">
@@ -917,7 +897,6 @@ function TimingSettings(props: StepProps & { step: TimingStep }) {
             ]}
             onPick={(button) => set({ button })}
           />
-          <Hint>It measures the marker's speed, clicks just ahead of it, and learns the game's delay as it goes.</Hint>
         </Field>
       </Grid>
       {cap !== null && cap < step.tolerance && (
@@ -954,7 +933,6 @@ function PixelsSettings(props: StepProps & { step: PixelsStep }) {
         >
           {step.spots.length > 0 ? "Pick again" : "Pick on screen"}
         </button>
-        {step.spots.length === 0 && <span className="text-[13px] text-muted">Click each pixel to watch, as it looks when it should fire.</span>}
         {step.spots.map((p, i) => (
           <span key={i} className="flex items-center gap-1.5 font-mono text-xs text-muted">
             <span aria-hidden="true" className="size-4 border border-ink" style={{ background: p.color }} />
@@ -972,11 +950,6 @@ function PixelsSettings(props: StepProps & { step: PixelsStep }) {
             ]}
             onPick={(v) => set({ change: v === "change" })}
           />
-          <Hint>
-            {step.change
-              ? "Fires as soon as it looks different from when this step started."
-              : "Fires when it looks like the colours you picked."}
-          </Hint>
         </Field>
         <Field label="With several pixels">
           <Seg<"all" | "any">
@@ -990,11 +963,9 @@ function PixelsSettings(props: StepProps & { step: PixelsStep }) {
         </Field>
         <Field label="Colour tolerance">
           <TextInput label="Colour tolerance" value={String(step.tolerance)} onChange={(v) => set({ tolerance: Math.min(255, num(v, 16)) })} />
-          <Hint>How far each of red, green and blue may be off.</Hint>
         </Field>
         <Field label="Give up after (ms)">
           <TextInput label="Give up after" value={giveUp > 0 ? String(giveUp) : ""} placeholder="never" onChange={(v) => set({ give_up_ms: num(v) })} />
-          <Hint>It checks every frame the game draws, so it reacts within a frame. Where it goes next is on the card's exits.</Hint>
         </Field>
       </Grid>
       {picking && (
@@ -1052,11 +1023,6 @@ function LookFields(props: { step: Looking; onChange: (p: Partial<Looking>) => v
           </label>
         )}
       </div>
-      <Hint>
-        {step.keep_looking && giveUp === 0
-          ? "Stays on this step, however long it takes. Stop or Pause ends it."
-          : "Where it goes next, found or not, is on the card: drag its exits."}
-      </Hint>
     </Field>
   );
 }
@@ -1227,15 +1193,12 @@ export function HotkeyRecorder({ keys, onChange }: { keys: string; onChange: (ke
           {note}
         </p>
       ) : (
-        <Hint>{rec ? "Esc stops recording. Your hotkeys start nothing until you've pressed one." : "Click it, then press the key or combo you want."}</Hint>
+        rec && <p className="m-0 text-[13px] text-muted">Esc to cancel</p>
       )}
     </>
   );
 }
 
-function Hint({ children }: { children: React.ReactNode }) {
-  return <p className="m-0 hidden text-[13px] leading-snug text-muted group-focus-within/f:block">{children}</p>;
-}
 
 function TextInput(props: { label: string; value: string; placeholder?: string; onChange: (v: string) => void }) {
   return (

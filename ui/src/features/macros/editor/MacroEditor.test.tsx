@@ -218,7 +218,6 @@ test("a Repeat card goes back over earlier cards a number of times", () => {
   fireEvent.click(screen.getByRole("button", { name: "Repeat" }));
   fireEvent.change(screen.getByRole("textbox", { name: "Times in all" }), { target: { value: "5" } });
   expect(screen.getByRole("button", { name: "2 · Click" }).getAttribute("aria-pressed")).toBe("true");
-  expect(document.body.textContent).toContain("Runs step 2, 5 times in all, then carries on.");
   expect(screen.getByRole("button", { name: /^Step 3/ }).textContent).toBe("Repeat5× in all");
   expect(screen.getByRole("button", { name: "Exit of step 3, goes back: → step 2" })).toBeTruthy();
   expect(document.body.textContent).toContain("repeat from step 2, 5 times in all");

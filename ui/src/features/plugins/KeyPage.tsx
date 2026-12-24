@@ -198,23 +198,15 @@ export function KeyPage({ plugin, keys, onBack }: { plugin: string; keys: string
                 />
               )
             )}
-            <p className={`m-0 text-sm leading-snug ${valueOk || action.choose ? "text-muted" : "font-semibold text-danger"}`}>
-              {action.choose ? (
-                <>Each press of {K} goes to the one picked here.</>
-              ) : !valueOk && action.value ? (
-                `Pick a number from ${action.value.min} to ${action.value.max}.`
-              ) : action.value && action.value.min < 0 ? (
-                <>Each press of {K} changes it by this much. Use a minus to turn it down, like -10.</>
-              ) : action.value ? (
-                <>Each press of {K} sets it to this, from {action.value.min} to {action.value.max}{action.value.unit}.</>
-              ) : !action.switch ? (
-                <>Each press of {K} does it once.</>
-              ) : keyMode === "hold" ? (
-                <>On while you hold {K}, off when you let go. The key is lit while it's on.</>
-              ) : (
-                <>Press {K} to turn it on, again to turn it off. The key is lit while it's on.</>
-              )}
-            </p>
+            {!action.choose && !valueOk && action.value ? (
+              <p className="m-0 text-sm font-semibold text-danger">
+                Pick a number from {action.value.min} to {action.value.max}.
+              </p>
+            ) : (
+              !action.choose &&
+              action.value &&
+              action.value.min < 0 && <p className="m-0 text-sm text-muted">A minus turns it down, like -10.</p>
+            )}
           </div>
           <div className="flex flex-col items-start gap-2">
             <button type="button" className={outlineBtn} disabled={busy || !running || !valueOk} onClick={() => void tryIt()}>
@@ -225,7 +217,7 @@ export function KeyPage({ plugin, keys, onBack }: { plugin: string; keys: string
           <div className="flex flex-col items-start gap-2.5 border-t border-border pt-5">
             {running ? (
               <p className="m-0 text-sm leading-snug text-muted">
-                {manifest.name} has to be open on this PC. Connect once, then allow Macro tool in {manifest.name}.
+                {manifest.name} has to be open. Allow Macro tool in it once.
               </p>
             ) : (
               <ErrorNote>The {manifest.name} plugin isn't running. Turn it on in Settings → Plugins.</ErrorNote>

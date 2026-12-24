@@ -1,8 +1,8 @@
 import { expect, test } from "vitest";
 import { sentence, triggerLabel } from "./sentence";
 import { autoClick } from "./testMacro";
-import { CLICKERS, isClicker } from "./clicker";
-import type { Macro } from "./types";
+import { NEW_CLICKER, clickerName } from "./clicker";
+import type { Macro, SpamStep } from "./types";
 
 const text = (m: Macro) => sentence(m).map((p) => p.t).join("");
 
@@ -64,14 +64,14 @@ test("waits that vary read as a range", () => {
   expect(text({ ...autoClick, wait_random_ms: 40 })).toContain("then wait 80–120 ms");
 });
 
-test("autoclickers read as one sentence and open on their own page", () => {
-  const [left, , keys, hold] = CLICKERS;
-  const onKey = (m: typeof left) => ({ ...m, trigger: { kind: "hotkey" as const, keys: "F6", mode: "toggle" as const } });
-  expect(text(onKey(left))).toBe("While F6 is on, left-click 100 times a second, and start again.");
-  expect(text(onKey(hold))).toBe("While F6 is on, hold the left button down.");
-  const counted = { ...onKey(keys), steps: [{ kind: "spam" as const, target: "E", cps: 20, jitter: 0, stop_after: 50, hold: false }] };
-  expect(text(counted)).toBe("While F6 is on, press E 20 times a second, 50 times, then stop.");
-  expect(CLICKERS.every(isClicker)).toBe(true);
-  expect(isClicker({ ...left, code_manual: true })).toBe(false);
-  expect(isClicker({ ...left, steps: [...left.steps, { kind: "wait", ms: 10 }] })).toBe(false);
+test("autoclickers read as one sentence", () => {
+  const on = (step: Partial<SpamStep>): Macro => ({
+    ...autoClick,
+    trigger: { kind: "hotkey", keys: "F6", mode: "toggle" },
+    steps: [{ ...NEW_CLICKER, ...step }],
+  });
+  expect(text(on({ cps: 100 }))).toBe("While F6 is on, left-click 100 times a second, and start again.");
+  expect(text(on({ hold: true }))).toBe("While F6 is on, hold the left button down.");
+  expect(text(on({ target: "E", stop_after: 50 }))).toBe("While F6 is on, press E 20 times a second, 50 times, then stop.");
+  expect(clickerName({ ...NEW_CLICKER, target: "E", hold: true })).toBe("Hold E");
 });

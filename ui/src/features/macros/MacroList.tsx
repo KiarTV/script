@@ -10,6 +10,7 @@ import { Menu, type MenuItem } from "../shell/ContextMenu";
 import { usePlugins } from "../plugins/store";
 import { KeyPage } from "../plugins/KeyPage";
 import { RebindPage } from "./RebindPage";
+import { ClickerPage } from "./ClickerPage";
 import { onLayerKey, useMacros } from "./store";
 import { placeLabel, sentence } from "./sentence";
 import { Dialog, ErrorNote, InfoNote, Pills, Switch, field, outlineBtn, headerRow, pageHeader, pageTitle, primaryBtn } from "./parts";
@@ -55,6 +56,8 @@ export function MacroList() {
   const [keyPage, setKeyPage] = useState<{ plugin: string; keys: string } | null>(null);
   /** The key whose rebind page is open: it presses another key instead. */
   const [rebind, setRebind] = useState<string | null>(null);
+  /** The key whose autoclicker page is open (ADR 0050). */
+  const [clicker, setClicker] = useState<string | null>(null);
   const allPlugins = usePlugins((s) => s.plugins);
   const withActions = allPlugins.filter((p) => p.status.kind === "running" && p.manifest?.actions.length);
   useEffect(() => void usePlugins.getState().load(), []);
@@ -212,6 +215,7 @@ export function MacroList() {
     if (m?.folder) useMacros.getState().setLayer(m.id === layer ? null : m.id);
     else if (m?.plugin_key && m.trigger.kind === "hotkey") setKeyPage({ plugin: m.plugin_key.plugin, keys: m.trigger.keys });
     else if (m?.sends && m.trigger.kind === "hotkey") setRebind(m.trigger.keys);
+    else if (m?.clicker && m.trigger.kind === "hotkey") setClicker(m.trigger.keys);
     else open(id);
   };
 
@@ -223,7 +227,13 @@ export function MacroList() {
       (m): MenuItem => ({
         label: keyOnly(m) ? `Edit ${m.name}…` : `Edit ${m.name}`,
         onPick: () =>
-          m.plugin_key ? setKeyPage({ plugin: m.plugin_key.plugin, keys }) : m.sends ? setRebind(keys) : open(m.id),
+          m.plugin_key
+            ? setKeyPage({ plugin: m.plugin_key.plugin, keys })
+            : m.sends
+              ? setRebind(keys)
+              : m.clicker
+                ? setClicker(keys)
+                : open(m.id),
       }),
     );
     const folder = here.find((m) => m.folder);
@@ -250,7 +260,7 @@ export function MacroList() {
       : [];
     const add: MenuItem[] = [
       { label: "New macro on this key", onPick: () => guard(keys, () => void create(keys).catch(oops)) },
-      { label: "Paste a macro here", onPick: () => guard(keys, () => pasteMacro(keys)) },
+      { label: "Autoclicker…", onPick: () => guard(keys, () => setClicker(keys)) },
       { label: "Send another key…", onPick: () => guard(keys, () => setRebind(keys)) },
       ...withActions.map((p) => ({
         label: `${p.manifest?.name ?? p.id}…`,
@@ -265,6 +275,7 @@ export function MacroList() {
 
   if (keyPage) return <KeyPage {...keyPage} onBack={() => setKeyPage(null)} />;
   if (rebind) return <RebindPage keys={rebind} onBack={() => setRebind(null)} />;
+  if (clicker) return <ClickerPage keys={clicker} onBack={() => setClicker(null)} />;
 
   const draggedMacro = drag && macros.find((m) => m.id === drag.id);
   const menuMacro = menu && macros.find((m) => m.id === menu.id);
@@ -328,8 +339,7 @@ export function MacroList() {
             <div className="flex flex-col items-start gap-3 px-6 py-8">
               <p className="m-0 font-heading text-[17px] font-semibold">No macros yet</p>
               <p className="m-0 text-[15px] leading-snug text-muted">
-                A macro watches the screen and acts for you: find a picture, read some text, then click or press a
-                key. Start with New macro.
+                Start with New macro.
               </p>
             </div>
           ) : (
@@ -347,7 +357,7 @@ export function MacroList() {
               )}
               {sorted.length === 0 ? (
                 <p className="m-0 px-6 py-8 text-[15px] text-muted">
-                  {q ? `No macro matches “${query.trim()}”.` : `Nothing is on ${picked} yet. Drag a macro onto it.`}
+                  {q ? `No macro matches “${query.trim()}”.` : `Nothing on ${picked} yet.`}
                 </p>
               ) : (
                 <ul className="m-0 flex list-none flex-col p-0">
@@ -407,9 +417,7 @@ export function MacroList() {
             onKeyMenu={(key, x, y, keyboard) => setKeyMenu({ key, x, y, keyboard })}
           />
           <p className="m-0 max-w-[62ch] text-sm leading-snug text-muted">
-            Drag a macro onto a key to turn it on, and off the board to turn it off. Hold Ctrl, Alt or Shift while you
-            drop it for a combo. Right-click a key for a new macro on it
-            {withActions.length > 0 && `, or ${withActions.map((p) => p.manifest?.name ?? p.id).join(" or ")}`}.
+            Drag a macro onto a key. Hold Ctrl, Alt or Shift for a combo.
           </p>
         </section>
       </div>
@@ -437,8 +445,6 @@ export function MacroList() {
           label={`${menuMacro.name}: actions`}
           close={closeMenu}
           items={[
-            { label: "Copy", keys: "Ctrl+C", onPick: () => copyMacro(menuMacro) },
-            { label: "Paste", keys: "Ctrl+V", onPick: () => pasteMacro() },
             { label: "Duplicate", keys: "Ctrl+D", onPick: () => duplicate(menuMacro) },
             {
               label: "Delete",
@@ -461,11 +467,6 @@ export function MacroList() {
 
       {naming && (
         <Dialog label={naming.id ? "Rename folder" : "Make a folder"} onClose={() => setNaming(null)}>
-          <p className="m-0 text-[15px] text-ink">
-            Press <b className="font-pixel font-normal">{keyLabel(naming.keys)}</b> and the keys you put in this folder light up;
-            press one of them to run what's on it. Esc or <b className="font-pixel font-normal">{keyLabel(naming.keys)}</b> closes
-            it.
-          </p>
           <input
             aria-label="Folder name"
             autoFocus

@@ -120,9 +120,6 @@ export function PictureLibrary(props: {
 
   return (
     <Dialog label="Picture library" wide onClose={props.onClose}>
-      <p className="m-0 text-[15px] text-muted">
-        Every picture of every macro. Pick one for this step; one from another macro is copied into this one.
-      </p>
       <input
         type="search"
         aria-label="Search pictures"
@@ -139,7 +136,7 @@ export function PictureLibrary(props: {
 
       {total === 0 ? (
         <p className="m-0 py-6 text-[15px] text-muted">
-          No pictures yet. Capture one from the screen or upload a PNG, and every macro's pictures show up here.
+          No pictures yet.
         </p>
       ) : groups.length === 0 ? (
         <p className="m-0 py-6 text-[15px] text-muted">No picture or macro matches “{query.trim()}”.</p>

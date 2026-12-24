@@ -84,10 +84,10 @@ export function UpdateSettings() {
     : next
       ? `Version ${next} is ready.`
       : checked && !checking
-        ? "You have the newest version."
+        ? "Up to date"
         : "";
   return (
-    <Row label="Updates" hint={`This is version ${version}${beta ? ", and you get beta builds" : ""}. ${line || "New versions come on their own: a note shows when one is ready."}`}>
+    <Row label="Updates" hint={[`Version ${version}${beta ? " (beta)" : ""}`, line].filter(Boolean).join(" · ")}>
       {next ? (
         <button type="button" className={outlineBtn} disabled={installing} onClick={() => void install()}>
           {installing ? "Updating…" : "Update and restart"}

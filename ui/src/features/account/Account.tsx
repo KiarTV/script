@@ -40,7 +40,7 @@ function SignIn() {
   return (
     <Section
       title="Sign in"
-      hint="Keep your macros on all your PCs and get macros friends send you. No password: we email you a 6-digit code."
+      hint="No password: we email you a code."
     >
       {sentTo === null ? (
         <form onSubmit={(e) => void send(e)} className="flex w-full max-w-[400px] flex-col gap-3">
@@ -85,7 +85,7 @@ function SignedIn({ email, pending }: { email: string; pending: boolean }) {
       <Section title="Signed in" hint={email}>
         {pending && (
           <InfoNote>
-            Waiting for approval. An admin has to let your account in before you can sync or get shared macros.
+            Waiting for an admin to approve your account.
           </InfoNote>
         )}
         {error && <ErrorNote>{error}</ErrorNote>}
@@ -95,7 +95,7 @@ function SignedIn({ email, pending }: { email: string; pending: boolean }) {
         </button>
       </Section>
       {!pending && devices.length > 0 && (
-        <Section title="Your PCs" hint="Every PC signed in to this account. Your macros sync between them.">
+        <Section title="Your PCs">
           <ul className="m-0 flex w-full list-none flex-col divide-y divide-border border-y border-border p-0">
             {devices.map((d) => (
               <li key={d.id} className="flex min-h-12 items-center justify-between gap-3 text-[15px]">
@@ -121,7 +121,6 @@ function SyncStatus() {
     <div className="flex w-full flex-col gap-2">
       <div className="flex flex-wrap items-center gap-3">
         <p className="m-0 flex-1 text-[15px] text-muted">
-          Your macros sync to all your PCs.{" "}
           {syncing ? "Syncing…" : at ? `Last synced ${new Date(at).toLocaleTimeString()}.` : ""}
         </p>
         <button type="button" disabled={syncing} onClick={() => void syncNow()} className={outlineBtn}>
