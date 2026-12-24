@@ -100,7 +100,8 @@ A macro is data. Steps are the editable form, and Luau is what actually runs.
 Step kinds: `watch_area`, `find_image`, `read_text`, `check`, `click` (mouse | found
 picture | spot, left/right, quick or held, ADR 0019), `do` (press_key | type_text |
 run_macro), `repeat` (back to card `go_to` until it ran `times` times, ADR 0027), `hotkey`,
-`luau` (raw code block).
+`luau` (raw code block), `spam` (autoclicker: a key or button N times a second, or held;
+a macro with only this step opens on its own page, ADR 0048).
 `find_image`/`read_text` either look once or wait until it shows (`keep_looking`), optionally
 giving up after `give_up_ms`; then "if it's not there": restart | stop | continue | go_to
 (card `go_to`, e.g. to redo a missed click). "If it's there" (`if_found`, default continue)
@@ -134,6 +135,8 @@ mouse.move(x, y) / mouse.left_click() / mouse.right_click()
 key.press(k) / key.down(k) / key.up(k)   -- k: a key ("E") or a combo ("Ctrl+A")
 type_text(s[, "keys"|"text"]) (default real key presses; "text" = Unicode text)
 wait(ms, { jitter = 0 })
+spam(target, { cps = 20, jitter = 0, times = 0 }) -- "left"|"right"|key, 1–1000 a second until stopped (ADR 0048)
+hold(target)                        -- down until stopped; up while its window isn't in front
 every(seconds, fn) / every_ms(ms, fn)
 forever(fn)                         -- fn again each time it ends (10 ms floor), until stopped
 toggle_with(keys, fn)

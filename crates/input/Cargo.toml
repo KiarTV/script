@@ -9,4 +9,4 @@ engine = { path = "../engine" }
 vision = { path = "../vision" }
 enigo = "0.6.1"
 tracing = "0.1.44"
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Input"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Input", "Win32_Media"] }

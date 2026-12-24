@@ -477,6 +477,30 @@ fn step_code(step: &Step, to: Targets, out: &mut String) {
             }
             then(out, "seen", *if_found, to.found);
         }
+        Step::Spam {
+            target, hold: true, ..
+        } => {
+            let _ = writeln!(out, "hold({})", lua_str(target));
+        }
+        Step::Spam {
+            target,
+            cps,
+            jitter,
+            stop_after,
+            ..
+        } => {
+            let mut opts = format!("cps = {cps}");
+            if *jitter > 0 {
+                let _ = write!(opts, ", jitter = {jitter}");
+            }
+            if *stop_after > 0 {
+                let _ = write!(opts, ", times = {stop_after}");
+            }
+            let _ = writeln!(out, "spam({}, {{ {opts} }})", lua_str(target));
+            if *stop_after > 0 {
+                out.push_str("stop()\n");
+            }
+        }
         Step::Unsupported => out.push_str("-- (this step needs a newer version)\n"),
     }
 }
@@ -647,6 +671,31 @@ pub(crate) mod tests {
         // Saved files without it stay as they were.
         let json = serde_json::to_string(&Macro::new("Plain")).unwrap();
         assert!(!json.contains("wait_random_ms"));
+    }
+
+    #[test]
+    fn spam_is_one_call_and_its_limit_ends_the_macro() {
+        let mut m = Macro::new("Clicker");
+        m.steps = vec![
+            serde_json::from_str(
+                r#"{ "kind": "spam", "cps": 500, "jitter": 10, "stop_after": 3 }"#,
+            )
+            .unwrap(),
+        ];
+        m.derive_permissions();
+        assert_eq!(m.permissions, ["input"]);
+        let code = generate(&m);
+        assert!(
+            code.contains("spam(\"left\", { cps = 500, jitter = 10, times = 3 })\n"),
+            "{code}"
+        );
+        assert!(code.contains("stop()"));
+        m.steps = vec![serde_json::from_str(r#"{ "kind": "spam", "target": "E" }"#).unwrap()];
+        assert!(generate(&m).contains("spam(\"E\", { cps = 20 })\n"));
+        m.steps = vec![
+            serde_json::from_str(r#"{ "kind": "spam", "target": "right", "hold": true }"#).unwrap(),
+        ];
+        assert!(generate(&m).contains("hold(\"right\")\n"));
     }
 
     #[test]

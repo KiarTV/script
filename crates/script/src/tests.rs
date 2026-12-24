@@ -90,6 +90,14 @@ impl Host for Fake {
         }
         self.stopped.load(Ordering::SeqCst)
     }
+    fn spam(&self, t: &str, cps: f64, jitter: f64, times: u64) -> Result<(), String> {
+        self.push(format!("spam {t} {cps} {jitter} {times}"));
+        Ok(())
+    }
+    fn hold(&self, t: &str) -> Result<(), String> {
+        self.push(format!("hold {t}"));
+        Ok(())
+    }
     fn running(&self) -> bool {
         !self.stopped.load(Ordering::SeqCst)
     }
@@ -167,6 +175,27 @@ fn rust_side_api_is_reachable() {
             "mouse Right Up",
             "key W Down",
             "key W Up"
+        ]
+    );
+}
+
+#[test]
+fn spam_and_hold_reach_the_host_with_safe_numbers() {
+    let (r, log) = go(
+        r#"spam("left", { cps = 500, jitter = 10, times = 3 }); spam("E")
+           spam("right", { cps = 99999, jitter = -5, times = -1 }); spam("left", { cps = 0/0 })
+           hold("Space")"#,
+        Fake::default(),
+    );
+    r.unwrap();
+    assert_eq!(
+        log,
+        [
+            "spam left 500 10 3",
+            "spam E 1 0 0",
+            "spam right 1000 0 0",
+            "spam left 1 0 0",
+            "hold Space"
         ]
     );
 }

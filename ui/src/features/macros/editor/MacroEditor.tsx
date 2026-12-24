@@ -767,6 +767,8 @@ function cardTitle(s: Step): string {
       return "Timing click";
     case "watch_pixels":
       return s.spots.length === 1 ? "Watch a pixel" : "Watch pixels";
+    case "spam":
+      return s.hold ? "Hold down" : "Autoclick";
     default:
       return "Not supported yet";
   }
@@ -817,6 +819,10 @@ function cardDetail(s: Step): string {
       return s.marker && s.zone ? `${s.marker} → ${s.zone}` : "not set up yet";
     case "watch_pixels":
       return s.spots.length === 0 ? "no spots yet" : s.change ? "until it changes" : s.spots.map((p) => p.color).join(" ");
+    case "spam": {
+      const what = s.target === "left" || s.target === "right" ? `${s.target} button` : s.target;
+      return s.hold ? what : [what, `${s.cps}/s`, s.stop_after > 0 ? `${s.stop_after}×` : ""].filter(Boolean).join(" · ");
+    }
     default:
       return "";
   }

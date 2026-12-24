@@ -16,6 +16,9 @@ const BUDGET: u32 = 2_000_000;
 const MEMORY_LIMIT: usize = 64 * 1024 * 1024;
 /// Longest single `wait` (and jitter): 10 minutes.
 const MAX_WAIT_MS: f64 = 600_000.0;
+/// `spam`: fastest clicks a second (Windows' 1 ms timer), and most random gap change in percent.
+pub const MAX_CPS: f64 = 1000.0;
+pub const MAX_JITTER: f64 = 90.0;
 /// `click(at)`: hover this long before clicking (~2 frames at 60 fps).
 const AIM_SETTLE_MS: u64 = 30;
 /// Marker error that unwinds a script when it was stopped; not shown as an error.
@@ -95,6 +98,15 @@ pub trait Host: Send + Sync {
     fn type_text(&self, text: &str, as_text: bool) -> Result<(), String>;
     /// Sleeps up to `ms`. Returns true if the macro was stopped meanwhile.
     fn wait(&self, ms: u64) -> bool;
+    /// Clicks `target` ("left", "right" or a key) `cps` times a second, each gap up to
+    /// `jitter` percent off, until stopped or after `times` clicks (0 = no limit), ADR 0048.
+    fn spam(&self, _target: &str, _cps: f64, _jitter: f64, _times: u64) -> Result<(), String> {
+        Err("spam isn't available here".into())
+    }
+    /// Holds `target` down until the macro stops (ADR 0048).
+    fn hold(&self, _target: &str) -> Result<(), String> {
+        Err("hold isn't available here".into())
+    }
     fn running(&self) -> bool;
     /// Whether the macro's window filter matches the window in front.
     fn in_window(&self) -> bool;
@@ -683,6 +695,32 @@ fn register_api(lua: &Lua, g: &Table, host: Arc<dyn Host>, opts: Options) -> mlu
         lua.create_function(move |lua, f: Function| again(lua, &h, opts, &f, LOOP_FLOOR_MS))?,
     )?;
 
+    let h = host.clone();
+    g.set(
+        "spam",
+        lua.create_function(move |lua, (target, o): (String, Option<Table>)| {
+            let get = |name: &str| -> mlua::Result<f64> {
+                Ok(o.as_ref()
+                    .map(|t| t.get::<Option<f64>>(name))
+                    .transpose()?
+                    .flatten()
+                    .unwrap_or(0.0))
+            };
+            // `max` first: it turns a NaN into the floor (clamp keeps NaN).
+            let cps = get("cps")?.max(1.0).clamp(1.0, MAX_CPS);
+            let jitter = get("jitter")?.max(0.0).clamp(0.0, MAX_JITTER);
+            let times = get("times")?.max(0.0).min(f64::from(u32::MAX)) as u64;
+            let r = h.spam(&target, cps, jitter, times).map_err(host_err);
+            reset_budget(lua);
+            r
+        })?,
+    )?;
+    let h = host.clone();
+    g.set(
+        "hold",
+        lua.create_function(move |_, target: String| h.hold(&target).map_err(host_err))?,
+    )?;
+
     // Ends the macro like the Stop button (not an error).
     g.set(
         "stop",
@@ -777,8 +815,8 @@ fn plugin_api(lua: &Lua, g: &Table, host: Arc<dyn Host>) -> mlua::Result<()> {
     Ok(())
 }
 
-/// xorshift64: enough randomness for wait jitter, no extra crate.
-fn next_rand(state: &Cell<u64>) -> u64 {
+/// xorshift64: enough randomness for wait jitter, no extra crate. `state` must not be 0.
+pub fn next_rand(state: &Cell<u64>) -> u64 {
     let mut x = state.get();
     x ^= x << 13;
     x ^= x >> 7;

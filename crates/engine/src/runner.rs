@@ -32,6 +32,9 @@ pub trait InputBackend: Send + Sync + 'static {
     fn key(&self, vk: u16, press: Press) -> Result<()>;
     /// Real key presses, or Unicode text when `as_text` (see `Action::TypeText`).
     fn type_text(&self, text: &str, as_text: bool) -> Result<()>;
+    /// Windows wakes sleeping threads every ~15.6 ms unless the app asks for 1 ms, which
+    /// `spam` does while it runs (ADR 0048). Each `true` is matched by a `false`.
+    fn fine_timer(&self, _on: bool) {}
 }
 
 /// Tells which program is in front. Windows implementation: `input::ForegroundWindow`.

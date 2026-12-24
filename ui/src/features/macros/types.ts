@@ -82,7 +82,22 @@ export type Step =
   | { kind: "repeat"; go_to: number; times: number }
   | TimingStep
   | PixelsStep
+  | SpamStep
   | { kind: "unsupported" };
+
+/** An autoclicker (ADR 0048): `cps` clicks a second until the macro stops, or held down with
+ * `hold`. A macro with only this step opens on its own page instead of the editor. */
+export type SpamStep = {
+  kind: "spam";
+  /** "left", "right" (mouse buttons), or a key ("E", "Space"; "Left" is the arrow key). */
+  target: string;
+  cps: number;
+  /** Each gap up to this many percent shorter or longer, at random. */
+  jitter: number;
+  /** The macro ends after this many clicks; 0 = never. */
+  stop_after: number;
+  hold: boolean;
+};
 
 /** Waits frame by frame until a few pixels turn their colours, or change (ADR 0046). */
 export type PixelsStep = {

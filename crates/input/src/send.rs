@@ -2,6 +2,12 @@
 use engine::{Button, Error, InputBackend, Press, Result};
 use enigo::{Coordinate, Direction, Enigo, Key, Keyboard, Mouse, Settings};
 use std::sync::Mutex;
+use windows::Win32::Media::{TIMERR_NOERROR, timeBeginPeriod, timeEndPeriod};
+use windows::Win32::System::Threading::{
+    GetCurrentProcess, PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+    PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION, PROCESS_POWER_THROTTLING_STATE,
+    ProcessPowerThrottling, SetProcessInformation,
+};
 use windows::Win32::UI::Input::KeyboardAndMouse::{VK_RETURN, VK_TAB, VkKeyScanW};
 
 /// Stamped into `dwExtraInfo` of every event we send, so the keyboard hook can skip our
@@ -19,6 +25,7 @@ impl EnigoInput {
             ..Settings::default()
         };
         let enigo = Enigo::new(&settings).map_err(|e| Error::Input(e.to_string()))?;
+        keep_timer_in_background();
         Ok(Self {
             enigo: Mutex::new(enigo),
         })
@@ -30,6 +37,29 @@ impl EnigoInput {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         f(&mut enigo).map_err(|e| Error::Input(e.to_string()))
+    }
+}
+
+/// Windows 11 ignores a hidden or minimized app's 1 ms timer, and Macro tool sits in the
+/// tray while the game is in front. This keeps it.
+fn keep_timer_in_background() {
+    let state = PROCESS_POWER_THROTTLING_STATE {
+        Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+        ControlMask: PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION,
+        StateMask: 0,
+    };
+    // SAFETY: `state` lives through the call and its size is passed.
+    let r = unsafe {
+        SetProcessInformation(
+            GetCurrentProcess(),
+            ProcessPowerThrottling,
+            std::ptr::from_ref(&state).cast(),
+            std::mem::size_of_val(&state) as u32,
+        )
+    };
+    // Older Windows doesn't know it, and doesn't need it.
+    if let Err(e) = r {
+        tracing::debug!("timer power throttling not changed: {e}");
     }
 }
 
@@ -57,6 +87,20 @@ impl InputBackend for EnigoInput {
     fn key(&self, vk: u16, press: Press) -> Result<()> {
         // On Windows, Key::Other takes a virtual-key code.
         self.with(|e| e.key(Key::Other(u32::from(vk)), direction(press)))
+    }
+
+    fn fine_timer(&self, on: bool) {
+        // SAFETY: plain calls; begin and end are paired by the engine.
+        let r = unsafe {
+            if on {
+                timeBeginPeriod(1)
+            } else {
+                timeEndPeriod(1)
+            }
+        };
+        if r != TIMERR_NOERROR {
+            tracing::warn!("1 ms timer ({on}) failed: {r}");
+        }
     }
 
     fn type_text(&self, text: &str, as_text: bool) -> Result<()> {

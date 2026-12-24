@@ -384,6 +384,25 @@ pub enum Step {
         #[serde(default)]
         found_go_to: u32,
     },
+    /// An autoclicker (ADR 0048): clicks a mouse button or presses a key `cps` times a second
+    /// until the macro stops, or holds it down with `hold`. A macro with only this step opens
+    /// on its own page instead of the editor.
+    Spam {
+        /// "left", "right", or a key ("E", "Space").
+        #[serde(default = "left")]
+        target: String,
+        #[serde(default = "twenty")]
+        cps: u32,
+        /// Each gap is up to this many percent shorter or longer, at random.
+        #[serde(default)]
+        jitter: u8,
+        /// The macro ends after this many clicks; 0 = never.
+        #[serde(default)]
+        stop_after: u32,
+        /// Hold it down until the macro stops, no clicking.
+        #[serde(default)]
+        hold: bool,
+    },
     /// Step kinds from a newer version. Not runnable.
     #[serde(other)]
     Unsupported,
@@ -404,6 +423,14 @@ pub struct PixelSpot {
 
 fn sixteen() -> u8 {
     16
+}
+
+fn left() -> String {
+    "left".into()
+}
+
+fn twenty() -> u32 {
+    20
 }
 
 fn two() -> u32 {
@@ -620,6 +647,7 @@ impl Macro {
                         | Step::Do { .. }
                         | Step::Luau { .. }
                         | Step::TimingClick { .. }
+                        | Step::Spam { .. }
                 )
             })
         {

@@ -2,7 +2,7 @@
 // pictures as lens-blue chips, read text highlighted, places underlined, keys as keycaps.
 import { keyLabel } from "./keyboard";
 import { gridName } from "./areaGrid";
-import type { Action, Area, ClickStep, Macro, Step } from "./types";
+import type { Action, Area, ClickStep, Macro, SpamStep, Step } from "./types";
 import { useMacros } from "./store";
 
 export type Part = { kind: "text" | "key" | "image" | "read" | "place"; t: string };
@@ -34,6 +34,15 @@ function clickWords(s: ClickStep): string {
   }
   const verb = right ? "right-click" : s.at === "mouse" ? "left-click" : "click";
   return s.at === "picture" ? `${verb} it` : s.at === "spot" ? `${verb} a set spot` : verb;
+}
+
+/** "left-click 100 times a second", "press E 20 times a second, 50 times, then stop", "hold E down". */
+export function spamParts(s: SpamStep): Part[] {
+  const mouse = s.target === "left" || s.target === "right";
+  const what: Part[] = mouse ? [T(s.hold ? `hold the ${s.target} button` : `${s.target}-click`)] : [T(s.hold ? "hold " : "press "), K(s.target || "?")];
+  if (s.hold) return [...what, T(" down")];
+  const limit = s.stop_after > 0 ? `, ${s.stop_after} times, then stop` : "";
+  return [...what, T(` ${s.cps} times a second${limit}`)];
 }
 
 /** "discord mute", "discord mute on". */
@@ -75,6 +84,8 @@ function stepParts(s: Step, watch: Area | null, extra = 0): Part[] {
       return [T(`repeat from step ${s.go_to + 2}, ${s.times} times in all`)];
     case "timing_click":
       return [T(`${s.button === "right" ? "right-click" : "click"} when the marker is on the zone`)];
+    case "spam":
+      return spamParts(s);
     case "watch_pixels": {
       const which = s.spots.length === 1 ? "a pixel" : s.any ? "any of " + s.spots.length + " pixels" : s.spots.length + " pixels";
       return [T(`wait until ${which} ${s.change ? "change" + (s.spots.length === 1 ? "s" : "") : s.spots.length === 1 ? "turns its colour" : "turn their colours"}`)];
@@ -121,7 +132,10 @@ export function sentence(m: Macro): Part[] {
 
   const body = phrases.flatMap((p, i) => (i === 0 ? p : [T(", then "), ...p]));
   // Everything but a "once" hotkey starts its steps again when they end (ADR 0021).
-  const repeats = !(t.kind === "hotkey" && t.mode === "once");
+  // A hold never ends, and an autoclick with a limit stops the macro.
+  const last = m.steps.at(-1);
+  const stops = last?.kind === "spam" && (last.hold || last.stop_after > 0);
+  const repeats = !(t.kind === "hotkey" && t.mode === "once") && !stops;
   const tail = repeats ? ", and start again." : ".";
   return [...lead, ...body, T(tail)];
 }

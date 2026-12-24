@@ -5,6 +5,7 @@ import { addLine, type LogLine } from "./log";
 import { keyOnly, layerOf, type HotkeyMode, type Macro, type PluginKey } from "./types";
 import { useBoardPrefs, type PluginLight } from "./boardPrefs";
 import { fromBase64, type MacroClip } from "./clip";
+import { CLICKERS, CLICKERS_ADDED } from "./clicker";
 
 export interface MacroError {
   id: string;
@@ -19,6 +20,10 @@ interface MacrosState {
   macros: Macro[];
   running: string[];
   openId: string | null;
+  /** The open autoclicker shows in the full editor, not its own page. */
+  full: boolean;
+  /** Opens `id` in the full editor, even an autoclicker. */
+  openFull: (id: string) => void;
   lastError: MacroError | null;
   /** What the last Test run saw and did, per macro ("found x.png (94% similar)"). */
   traces: Record<string, LogLine[]>;
@@ -120,6 +125,7 @@ export const useMacros = create<MacrosState>()((set, get) => ({
   bank: 1,
   setBank: (bank) => set({ bank }),
   openId: null,
+  full: false,
   lastError: null,
   traces: {},
   changed: {},
@@ -134,6 +140,15 @@ export const useMacros = create<MacrosState>()((set, get) => ({
   load: async () => {
     const [macros, running] = await Promise.all([api.listMacros(), api.runningIds()]);
     set({ macros, running });
+    if (localStorage.getItem(CLICKERS_ADDED)) return;
+    // Set before saving: a second load() at the same time (React's dev double run) adds none.
+    localStorage.setItem(CLICKERS_ADDED, "1");
+    const missing = CLICKERS.filter((c) => !macros.some((m) => m.id === c.id));
+    const added = await Promise.all(missing.map((c) => api.saveMacro(c))).catch((e: unknown) => {
+      localStorage.removeItem(CLICKERS_ADDED);
+      throw e;
+    });
+    set((s) => ({ macros: [...s.macros, ...added.filter((a) => !s.macros.some((m) => m.id === a.id))] }));
   },
 
   listen: async () => {
@@ -191,7 +206,8 @@ export const useMacros = create<MacrosState>()((set, get) => ({
   unsaved: false,
   leaving: null,
   leave: (then) => (get().unsaved ? set({ leaving: then }) : then()),
-  open: (id) => get().leave(() => set({ openId: id, lastError: null, leaving: null })),
+  open: (id) => get().leave(() => set({ openId: id, full: false, lastError: null, leaving: null })),
+  openFull: (id) => set({ openId: id, full: true, lastError: null }),
   layer: null,
   setLayer: (layer) => set({ layer }),
 

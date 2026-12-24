@@ -1232,3 +1232,71 @@ fn a_hold_slot_runs_while_held_and_pause_clears_the_folder() {
     tap(&r.engine, TWO);
     assert!(!r.engine.is_running(&two));
 }
+
+fn spammer(step: &str) -> Macro {
+    let mut m = Macro::new("Spam");
+    m.steps = vec![serde_json::from_str(step).unwrap()];
+    m
+}
+
+#[test]
+fn spam_keeps_its_speed_on_a_coarse_timer() {
+    let r = rig("spam-speed");
+    let m = spammer(r#"{ "kind": "spam", "target": "left", "cps": 1000 }"#);
+    let id = m.id.clone();
+    r.engine.upsert(m).unwrap();
+    r.engine.start(&id, false).unwrap();
+    thread::sleep(Duration::from_millis(200));
+    r.engine.stop(&id);
+    wait_until("finish", || stopped(&r, &id));
+    let clicks = r.input.clicks.load(Ordering::SeqCst);
+    // The fake has no 1 ms timer, so Windows wakes it every ~15 ms: it still sends all
+    // that's due each time, so it stays near 1000 a second (200 in 200 ms), never above.
+    assert!((120..=210).contains(&clicks), "{clicks} clicks");
+}
+
+#[test]
+fn spam_stops_the_macro_after_its_clicks() {
+    let r = rig("spam-count");
+    let m = spammer(
+        r#"{ "kind": "spam", "target": "right", "cps": 1000, "jitter": 50, "stop_after": 25 }"#,
+    );
+    let id = m.id.clone();
+    r.engine.upsert(m).unwrap();
+    r.engine.start(&id, false).unwrap();
+    wait_until("finish", || stopped(&r, &id));
+    thread::sleep(Duration::from_millis(40));
+    assert_eq!(r.input.clicks.load(Ordering::SeqCst), 25);
+    assert!(lock(&r.input.log).iter().all(|l| l == "Right Tap"));
+}
+
+#[test]
+fn hold_lets_go_when_stopped_and_away_from_its_window() {
+    let r = rig("hold-key");
+    let mut m = spammer(r#"{ "kind": "spam", "target": "E", "hold": true }"#);
+    m.window = Some(WindowFilter {
+        by: WindowMatch::Process,
+        value: "game.exe".into(),
+    });
+    let id = m.id.clone();
+    *lock(&r.fg.0) = Some("game.exe".into());
+    r.engine.upsert(m).unwrap();
+    r.engine.start(&id, false).unwrap();
+    let log = || lock(&r.input.log).clone();
+    wait_until("E down", || log() == ["key 0x45 Down"]);
+    *lock(&r.fg.0) = Some("other.exe".into());
+    wait_until("E up away", || log().len() == 2);
+    *lock(&r.fg.0) = Some("game.exe".into());
+    wait_until("E down again", || log().len() == 3);
+    r.engine.stop(&id);
+    wait_until("finish", || stopped(&r, &id));
+    assert_eq!(
+        log(),
+        [
+            "key 0x45 Down",
+            "key 0x45 Up",
+            "key 0x45 Down",
+            "key 0x45 Up"
+        ]
+    );
+}

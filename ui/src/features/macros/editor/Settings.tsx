@@ -4,7 +4,7 @@ import { api } from "../api";
 import { placeName, pluginDo } from "../sentence";
 import { block, cellsOf, firstCell, gridName } from "../areaGrid";
 import { Seg } from "../parts";
-import type { Action, ActionName, Area, ClickAt, ClickStep, DoStep, HotkeyMode, Macro, PixelsStep, Step, StepKind, TimingStep } from "../types";
+import type { Action, ActionName, Area, ClickAt, ClickStep, DoStep, HotkeyMode, Macro, PixelsStep, SpamStep, Step, StepKind, TimingStep } from "../types";
 import { CaptureModal } from "./CaptureModal";
 import { PictureLibrary } from "./PictureLibrary";
 import { useBoardPrefs } from "../boardPrefs";
@@ -60,6 +60,13 @@ export const STEP_LOOK: Record<StepKind | "hotkey", { label: string; head: strin
   // It clicks, so it acts like Click.
   timing_click: {
     label: "TIMING",
+    head: "var(--color-step-do)",
+    ink: white,
+    line: "var(--color-step-do)",
+  },
+  // It clicks, so it acts like Click.
+  spam: {
+    label: "AUTOCLICK",
     head: "var(--color-step-do)",
     ink: white,
     line: "var(--color-step-do)",
@@ -159,6 +166,11 @@ export const NEW_STEPS: { kind: StepKind; label: string; make: () => Step }[] = 
       button: "left",
     }),
   },
+  {
+    kind: "spam",
+    label: "Autoclick",
+    make: () => ({ kind: "spam", target: "left", cps: 20, jitter: 0, stop_after: 0, hold: false }),
+  },
   { kind: "wait", label: "Wait", make: () => ({ kind: "wait", ms: 500 }) },
   {
     kind: "luau",
@@ -192,9 +204,8 @@ const num = (v: string, fallback = 0) => {
   return Number.isFinite(n) && n >= 0 ? n : fallback;
 };
 
-export function TriggerSettings({ draft, update }: { draft: Macro; update: (p: Partial<Macro>) => void }) {
-  const t = draft.trigger;
-  const runColor = useBoardPrefs((s) => s.runColor);
+/** "Only in window": the program's exe, typed or picked from the ones with a window open. */
+export function WindowField({ draft, update }: { draft: Macro; update: (p: Partial<Macro>) => void }) {
   const [programs, setPrograms] = useState<{ x: number; y: number; keyboard: boolean; items: MenuItem[] } | null>(null);
   const setWindow = (v: string) => update({ window: v.trim() ? { match: "process", value: v.trim() } : null });
   const pickProgram = async (at: HTMLElement, keyboard: boolean) => {
@@ -205,6 +216,25 @@ export function TriggerSettings({ draft, update }: { draft: Macro; update: (p: P
       : [{ label: "No windows open", onPick: () => {}, disabled: true }];
     setPrograms({ x: r.left, y: r.bottom + 4, keyboard, items });
   };
+  return (
+    <Field label="Only in window (program name, empty = any window)">
+      <TextInput label="Only in window" value={draft.window?.value ?? ""} placeholder="RobloxPlayerBeta.exe" onChange={setWindow} />
+      <button
+        type="button"
+        aria-haspopup="menu"
+        className={`${linkBtn} self-start`}
+        onClick={(e) => void pickProgram(e.currentTarget, e.detail === 0)}
+      >
+        Pick a running program
+      </button>
+      {programs && <Menu {...programs} label="Running programs" close={() => setPrograms(null)} />}
+    </Field>
+  );
+}
+
+export function TriggerSettings({ draft, update }: { draft: Macro; update: (p: Partial<Macro>) => void }) {
+  const t = draft.trigger;
+  const runColor = useBoardPrefs((s) => s.runColor);
   return (
     <>
       <Heading kind="hotkey" title="Step 1 · Hotkey" />
@@ -240,18 +270,7 @@ export function TriggerSettings({ draft, update }: { draft: Macro; update: (p: P
           />
           <Hint>Each wait between steps lasts up to this much longer, a different amount each time. 0 keeps waits exact.</Hint>
         </Field>
-        <Field label="Only in window (program name, empty = any window)">
-          <TextInput label="Only in window" value={draft.window?.value ?? ""} placeholder="RobloxPlayerBeta.exe" onChange={setWindow} />
-          <button
-            type="button"
-            aria-haspopup="menu"
-            className={`${linkBtn} self-start`}
-            onClick={(e) => void pickProgram(e.currentTarget, e.detail === 0)}
-          >
-            Pick a running program
-          </button>
-          {programs && <Menu {...programs} label="Running programs" close={() => setPrograms(null)} />}
-        </Field>
+        <WindowField draft={draft} update={update} />
         <Field label="Key colour while it runs">
           <div className="flex items-center gap-3">
             <input
@@ -384,6 +403,7 @@ export function StepSettings(props: StepProps) {
       {step.kind === "repeat" && <RepeatSettings {...props} step={step} />}
       {step.kind === "timing_click" && <TimingSettings {...props} step={step} />}
       {step.kind === "watch_pixels" && <PixelsSettings {...props} step={step} />}
+      {step.kind === "spam" && <SpamSettings step={step} onChange={props.onChange} />}
       {step.kind === "unsupported" && <p className="m-0 text-sm text-muted">This step needs a newer version of Macro tool.</p>}
     </>
   );
@@ -589,6 +609,78 @@ function ClickSettings(props: StepProps & { step: ClickStep }) {
         <Field label="Pause between (ms)">
           <TextInput label="Pause between" value={String(step.gap_ms)} onChange={(v) => set({ gap_ms: num(v) })} />
         </Field>
+      )}
+    </Grid>
+  );
+}
+
+// Speed slider: 0–300 maps to 1–1000 a second on a log scale, so 5, 20 and 100 are all easy to hit.
+const toSlider = (cps: number) => Math.round(Math.log10(Math.max(1, cps)) * 100);
+const fromSlider = (v: number) => Math.round(10 ** (v / 100));
+const isMouse = (target: string) => target === "left" || target === "right";
+
+/** An autoclick step: also the whole page of an autoclicker macro (ADR 0048). */
+export function SpamSettings({ step, onChange }: { step: SpamStep; onChange: (s: SpamStep) => void }) {
+  const set = (p: Partial<SpamStep>) => onChange({ ...step, ...p });
+  const mouse = isMouse(step.target);
+  const per = mouse ? "Clicks" : "Presses";
+  return (
+    <Grid>
+      <Field label="What">
+        <Seg<"left" | "right" | "key">
+          value={mouse ? (step.target as "left" | "right") : "key"}
+          options={[
+            { value: "left", label: "Left button" },
+            { value: "right", label: "Right button" },
+            { value: "key", label: "A key" },
+          ]}
+          onPick={(v) => set({ target: v !== "key" ? v : mouse ? "E" : step.target })}
+        />
+        {!mouse && <HotkeyRecorder keys={step.target} onChange={(target) => set({ target })} />}
+      </Field>
+      <Field label="How">
+        <Seg<"spam" | "hold">
+          value={step.hold ? "hold" : "spam"}
+          options={[
+            { value: "spam", label: mouse ? "Click fast" : "Press fast" },
+            { value: "hold", label: "Hold it down" },
+          ]}
+          onPick={(how) => set({ hold: how === "hold" })}
+        />
+        <Hint>{step.hold ? "Held until it stops. It lets go while the game isn't in front." : "Over and over until it stops."}</Hint>
+      </Field>
+      {!step.hold && (
+        <>
+          <Field label={`${per} a second (1–1000)`}>
+            <div className="flex items-center gap-3">
+              <input
+                type="range"
+                min={0}
+                max={300}
+                aria-label={`${per} a second`}
+                value={toSlider(step.cps)}
+                onChange={(e) => set({ cps: fromSlider(Number(e.target.value)) })}
+                className="min-w-0 flex-1 accent-ink"
+              />
+              <input
+                type="text"
+                inputMode="numeric"
+                aria-label={`${per} a second, exact`}
+                value={String(step.cps)}
+                onChange={(e) => set({ cps: Math.min(1000, Math.max(1, num(e.target.value, 1))) })}
+                className="box-border min-h-11 w-20 rounded-[6px] border-2 border-off bg-surface px-3 font-mono text-sm text-ink tabular-nums"
+              />
+            </div>
+            <Hint>Many games only count 20–60 a second; past that, clicks get dropped.</Hint>
+          </Field>
+          <Field label="Speed varies by up to (%)">
+            <TextInput label="Speed varies by up to" value={String(step.jitter)} onChange={(v) => set({ jitter: Math.min(90, num(v)) })} />
+            <Hint>Each gap is up to this much shorter or longer, so it doesn't tick like a machine. 0 keeps it even.</Hint>
+          </Field>
+          <Field label={`Stop after (${per.toLowerCase()}, 0 = never)`}>
+            <TextInput label="Stop after" value={String(step.stop_after)} onChange={(v) => set({ stop_after: num(v) })} />
+          </Field>
+        </>
       )}
     </Grid>
   );
@@ -1058,11 +1150,11 @@ export function Heading({ kind, title, children }: { kind: StepKind | "hotkey"; 
   );
 }
 
-function Grid({ children }: { children: React.ReactNode }) {
+export function Grid({ children }: { children: React.ReactNode }) {
   return <div className="grid grid-cols-[repeat(auto-fit,minmax(min(280px,100%),1fr))] gap-x-7 gap-y-[18px]">{children}</div>;
 }
 
-function Field({ label, children }: { label: string; children: React.ReactNode }) {
+export function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div role="group" aria-label={label} className="group/f flex flex-col gap-2">
       <span className="text-[13px] font-semibold text-muted">{label}</span>

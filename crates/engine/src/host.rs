@@ -75,6 +75,50 @@ const FRAME_WAIT: Duration = Duration::from_millis(50);
 /// How often a look tries again while the window can't be seen.
 const CAPTURE_RETRY: Duration = Duration::from_millis(250);
 
+/// `spam`/`hold`: how often they check the macro's window is still in front.
+const LOOK_EVERY: Duration = Duration::from_millis(100);
+/// `spam`: further behind than this, it starts counting again from now.
+const CATCH_UP: Duration = Duration::from_millis(50);
+
+/// `spam`/`hold`'s target: lowercase "left"/"right" are mouse buttons, anything else a key
+/// or combo ("Left" is the arrow key).
+fn press(input: &dyn crate::InputBackend, target: &str, p: Press) -> Result<(), String> {
+    let b = match target {
+        "left" => Button::Left,
+        "right" => Button::Right,
+        key => return crate::hotkey::press_keys(input, key, p),
+    };
+    input.button(b, p).map_err(|e| e.to_string())
+}
+
+/// Asks for the 1 ms timer while it lives.
+struct FineTimer<'a>(&'a dyn crate::InputBackend);
+
+impl<'a> FineTimer<'a> {
+    fn new(input: &'a dyn crate::InputBackend) -> Self {
+        input.fine_timer(true);
+        Self(input)
+    }
+}
+
+impl Drop for FineTimer<'_> {
+    fn drop(&mut self) {
+        self.0.fine_timer(false);
+    }
+}
+
+fn seed() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(1, |d| d.as_nanos() as u64)
+        | 1
+}
+
+/// 0..=1 at random.
+fn rand_unit(seed: &std::cell::Cell<u64>) -> f64 {
+    (script::next_rand(seed) % 10_001) as f64 / 10_000.0
+}
+
 impl MacroHost {
     pub(crate) fn new(
         inner: Arc<Inner>,
@@ -360,6 +404,81 @@ impl script::Host for MacroHost {
     fn wait(&self, ms: u64) -> bool {
         self.show_step(true);
         self.flag.wait(Duration::from_millis(ms))
+    }
+
+    // Like Blur AutoClicker: 1 ms timer, gaps counted from a running deadline so sleeping
+    // late doesn't slow it down, and every click that's due sent on each wake (ADR 0048).
+    fn spam(&self, target: &str, cps: f64, jitter: f64, times: u64) -> Result<(), String> {
+        self.show_step(true);
+        let input = self.inner.backends.input.as_ref();
+        self.trace(format!("spam {target}, {cps} a second"));
+        let _timer = FineTimer::new(input);
+        let gap = Duration::from_secs_f64(1.0 / cps);
+        let seed = std::cell::Cell::new(seed());
+        let (mut sent, mut next, mut looked) = (0u64, Instant::now(), None::<Instant>);
+        let stopped = loop {
+            if looked.is_none_or(|t| t.elapsed() >= LOOK_EVERY) {
+                looked = Some(Instant::now());
+                if !self.in_window() {
+                    if self.flag.wait(LOOK_EVERY) {
+                        break true;
+                    }
+                    (looked, next) = (None, Instant::now());
+                    continue;
+                }
+            }
+            let now = Instant::now();
+            // After a hitch (game froze, PC busy) carry on from now, not with a burst.
+            if now.saturating_duration_since(next) > CATCH_UP {
+                next = now;
+            }
+            while next <= now && (times == 0 || sent < times) {
+                press(input, target, Press::Tap)?;
+                sent += 1;
+                let off = jitter / 100.0 * (rand_unit(&seed) * 2.0 - 1.0);
+                next += gap.mul_f64(1.0 + off);
+            }
+            if times > 0 && sent >= times {
+                break false;
+            }
+            if self
+                .flag
+                .wait(next.saturating_duration_since(Instant::now()))
+            {
+                break true;
+            }
+        };
+        self.trace(format!("{target}: {sent} clicks"));
+        if stopped {
+            Err(script::STOPPED.into())
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Down while the macro's window is in front, up while it isn't, up at the end.
+    fn hold(&self, target: &str) -> Result<(), String> {
+        self.show_step(true);
+        let input = self.inner.backends.input.as_ref();
+        self.trace(format!("hold {target} down"));
+        let mut down = false;
+        let r = loop {
+            let here = self.in_window();
+            if here != down {
+                if let Err(e) = press(input, target, if here { Press::Down } else { Press::Up }) {
+                    break Err(e);
+                }
+                down = here;
+            }
+            if self.flag.wait(LOOK_EVERY) {
+                break Err(script::STOPPED.into());
+            }
+        };
+        if down {
+            let _ = press(input, target, Press::Up);
+        }
+        self.trace(format!("let go of {target}"));
+        r
     }
 
     // shortcut: kept in memory until the app closes; save it with the macro if friends
