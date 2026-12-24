@@ -58,6 +58,15 @@ pub(crate) struct MacroHost {
     away: std::sync::atomic::AtomicBool,
     /// Where the last mouse move went on screen, for the Test run log's click lines.
     cursor: Mutex<Option<(i32, i32)>>,
+    /// Buttons and keys the script put down and hasn't let go of yet (`let_go`).
+    down: Mutex<Vec<Held>>,
+}
+
+/// Something `mouse.down` / `key.down` holds.
+#[derive(Clone, PartialEq)]
+enum Held {
+    Button(Button),
+    Key(String),
 }
 
 #[derive(Default)]
@@ -139,6 +148,32 @@ impl MacroHost {
             at: Mutex::default(),
             away: Default::default(),
             cursor: Mutex::default(),
+            down: Mutex::default(),
+        }
+    }
+
+    /// Lets go of whatever the script still holds, so a stop (or Pause) leaves no key down.
+    pub(crate) fn let_go(&self) {
+        let input = self.inner.backends.input.as_ref();
+        for held in std::mem::take(&mut *lock(&self.down)) {
+            let _ = match held {
+                Held::Button(b) => input.button(b, Press::Up).map_err(|e| e.to_string()),
+                Held::Key(k) => crate::hotkey::press_keys(input, &k, Press::Up),
+            };
+        }
+    }
+
+    /// Remembers a down, forgets it at its up.
+    fn track(&self, held: Held, press: Press) {
+        let mut down = lock(&self.down);
+        let same = |h: &Held| match (h, &held) {
+            (Held::Key(a), Held::Key(b)) => a.eq_ignore_ascii_case(b),
+            (a, b) => a == b,
+        };
+        match press {
+            Press::Down if !down.iter().any(same) => down.push(held),
+            Press::Up => down.retain(|h| !same(h)),
+            _ => {}
         }
     }
 
@@ -375,6 +410,7 @@ impl script::Host for MacroHost {
             let at = lock(&self.cursor).map_or_else(String::new, |(x, y)| format!(" at {x}, {y}"));
             self.trace(format!("{side} {what}{at}"));
         }
+        self.track(Held::Button(button), press);
         self.inner
             .backends
             .input
@@ -389,6 +425,7 @@ impl script::Host for MacroHost {
             Press::Down => format!("hold {name} down"),
             Press::Up => format!("let go of {name}"),
         });
+        self.track(Held::Key(name.to_owned()), press);
         crate::hotkey::press_keys(self.inner.backends.input.as_ref(), name, press)
     }
 
@@ -555,6 +592,7 @@ impl script::Host for MacroHost {
             script::Options { one_pass: true },
         );
         host.clear_lights();
+        host.let_go();
         result.map_err(|e| format!("in {name:?}: {e}"))
     }
 

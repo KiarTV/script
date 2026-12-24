@@ -79,9 +79,9 @@ A macro is data. Steps are the editable form, and Luau is what actually runs.
   "version": 3,
   "enabled": true,
   "trigger": { "kind": "hotkey", "keys": "F8", "mode": "toggle" },
-     // kinds: hotkey {keys, mode: toggle|hold|once} | screen_watch | always
+     // kind: hotkey {keys, mode: toggle|hold|once}; old screen_watch/always load as no key (ADR 0051)
   "window": { "match": "process", "value": "RobloxPlayerBeta.exe" }, // or null = any window
-     // toggle/hold/always start the steps again when they end; once runs them once (ADR 0021)
+     // toggle/hold start the steps again when they end; once runs them once (ADR 0021)
   "steps": [
     { "kind": "watch_area", "area": "middle" },
     { "kind": "find_image", "template": "bobber.png", "similarity": 0.85, "keep_looking": true },
@@ -197,8 +197,8 @@ Settings), what's running, and Stop all · Pause pinned at the bottom on every p
     "Capture from screen" / "Upload picture").
   - **Code:** a Luau editor (CodeMirror 6) with line numbers and the manual-edit banner
     plus "Reset to steps".
-- **Account, Send/Admin, Settings:** settings-style pages, one hairline section per topic.
-- Later: Inbox (shared macros, consent flow).
+- **Account, Admin, Settings:** settings-style pages, one hairline section per topic.
+- Later: Inbox (shared macros, consent flow); Send comes back with it (ADR 0051).
 
 **Design tokens (2026-12 redesign, ADR 0014; DESIGN.md has the details):**
 - Colors: ground `#F1F1F4`, surface `#FFFFFF`, ink `#0B0B0F`, muted `#55555F`,

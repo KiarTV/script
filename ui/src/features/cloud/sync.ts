@@ -157,7 +157,10 @@ async function run(userId: string) {
       }
     }
     localStorage.setItem(baseKey, JSON.stringify(Object.fromEntries(base)));
-    if (changedHere) await useMacros.getState().load();
+    if (changedHere) {
+      reloading = true;
+      await useMacros.getState().load().finally(() => (reloading = false));
+    }
   } catch (e) {
     errors.push(errText(e));
   }
@@ -165,6 +168,8 @@ async function run(userId: string) {
 }
 
 let running: Promise<void> | null = null;
+/** The list is reloading after a pull: that isn't an edit to sync. */
+let reloading = false;
 let again = false;
 
 /** Syncs now if signed in and approved; a request during a sync runs once more after it. */
@@ -194,7 +199,7 @@ export function startSync(): () => void {
     if (approved(s.role) && !approved(p.role)) void syncNow();
   });
   const offMacros = useMacros.subscribe((s, p) => {
-    if (s.macros === p.macros || useSync.getState().syncing) return; // a pull reloading isn't an edit
+    if (s.macros === p.macros || reloading) return;
     clearTimeout(timer);
     timer = setTimeout(() => void syncNow(), 2000);
   });

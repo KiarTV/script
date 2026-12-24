@@ -105,16 +105,13 @@ export function placeLabel(m: Macro): string {
 
 export function sentence(m: Macro): Part[] {
   const t = m.trigger;
-  const lead: Part[] =
-    t.kind !== "hotkey"
-      ? [T("Always, ")]
-      : !t.keys.trim()
-        ? [T("Once it's on a key, ")]
-        : t.mode === "toggle"
-          ? [T("While "), K(placeLabel(m)), T(" is on, ")]
-          : t.mode === "hold"
-            ? [T("While you hold "), K(placeLabel(m)), T(", ")]
-            : [T("When you press "), K(placeLabel(m)), T(", ")];
+  const lead: Part[] = !t.keys.trim()
+    ? [T("Once it's on a key, ")]
+    : t.mode === "toggle"
+      ? [T("While "), K(placeLabel(m)), T(" is on, ")]
+      : t.mode === "hold"
+        ? [T("While you hold "), K(placeLabel(m)), T(", ")]
+        : [T("When you press "), K(placeLabel(m)), T(", ")];
 
   if (m.code_manual) return [...lead, T("run code edited by hand.")];
 
@@ -135,14 +132,13 @@ export function sentence(m: Macro): Part[] {
   // A hold never ends, and an autoclick with a limit stops the macro.
   const last = m.steps.at(-1);
   const stops = last?.kind === "spam" && (last.hold || last.stop_after > 0);
-  const repeats = !(t.kind === "hotkey" && t.mode === "once") && !stops;
+  const repeats = t.mode !== "once" && !stops;
   const tail = repeats ? ", and start again." : ".";
   return [...lead, ...body, T(tail)];
 }
 
 export function triggerLabel(m: Macro): string {
   const t = m.trigger;
-  if (t.kind !== "hotkey") return "Always on";
   if (!t.keys.trim()) return "Not on a key";
   const key = placeLabel(m);
   if (t.mode === "toggle") return `${key} starts and stops it`;

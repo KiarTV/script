@@ -9,6 +9,3 @@ export function clickerName(s: SpamStep): string {
   const what = s.target === "left" || s.target === "right" ? s.target : s.target || "key";
   return `${s.hold ? "Hold" : "Autoclick"} ${what}`;
 }
-
-/** The four macros 0.1.9 added to the list; they're removed (ADR 0050). */
-export const OLD_DEFAULTS = ["default-left-click", "default-right-click", "default-key-spam", "default-hold"];

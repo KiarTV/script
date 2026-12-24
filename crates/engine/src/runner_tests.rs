@@ -1300,3 +1300,28 @@ fn hold_lets_go_when_stopped_and_away_from_its_window() {
         ]
     );
 }
+
+#[test]
+fn stopping_lets_go_of_what_the_script_holds() {
+    let r = rig("let-go");
+    let code = r#"key.down("W") key.down("Q") key.up("q") mouse.down("left") wait(60000)"#;
+    let m = spammer(&serde_json::json!({ "kind": "luau", "code": code }).to_string());
+    let id = m.id.clone();
+    r.engine.upsert(m).unwrap();
+    r.engine.start(&id, false).unwrap();
+    let log = || lock(&r.input.log).clone();
+    wait_until("all down", || log().len() == 4);
+    r.engine.stop_all();
+    wait_until("finish", || stopped(&r, &id));
+    assert_eq!(
+        log(),
+        [
+            "key 0x57 Down",
+            "key 0x51 Down",
+            "key 0x51 Up",
+            "Left Down",
+            "key 0x57 Up",
+            "Left Up"
+        ]
+    );
+}

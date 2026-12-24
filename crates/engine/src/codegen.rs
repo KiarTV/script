@@ -6,9 +6,9 @@ use crate::model::{
 use std::fmt::Write;
 
 pub fn generate(m: &Macro) -> String {
-    let mut out = format!("-- {}\n", m.name);
+    let mut out = format!("-- {}\n", one_line(&m.name));
     if let Some(w) = &m.window {
-        let _ = writeln!(out, "-- only while {} is in front", w.value);
+        let _ = writeln!(out, "-- only while {} is in front", one_line(&w.value));
     }
     let needs = |f: fn(&Step) -> bool| m.steps.iter().any(f);
     // A Code card made with "Turn into code" (ADR 0029) still uses what its step used.
@@ -636,6 +636,12 @@ fn indent(text: &str) -> String {
         .collect()
 }
 
+/// Text for a `--` comment: a line break in a shared or pasted name would end the comment
+/// and run the rest as code.
+fn one_line(s: &str) -> String {
+    s.replace(['\n', '\r'], " ")
+}
+
 /// A Luau string literal. Escapes everything that could end the string or the line.
 fn lua_str(s: &str) -> String {
     let mut out = String::from("\"");
@@ -660,6 +666,18 @@ pub(crate) mod tests {
     use super::*;
     use crate::model::Step;
     use vision::area::Preset;
+
+    #[test]
+    fn a_name_or_window_cant_break_out_of_its_comment() {
+        let mut m = Macro::new("Fish\nkey.down(\"W\")");
+        m.window = Some(crate::model::WindowFilter {
+            by: crate::model::WindowMatch::Process,
+            value: "game.exe\r\nmouse.down()".into(),
+        });
+        let code = generate(&m);
+        let mut code_lines = code.lines().filter(|l| !l.starts_with("--"));
+        assert!(code_lines.all(|l| !l.contains(".down")), "{code}");
+    }
 
     #[test]
     fn waits_get_the_macros_random_extra() {

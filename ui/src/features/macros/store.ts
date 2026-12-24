@@ -5,7 +5,7 @@ import { addLine, type LogLine } from "./log";
 import { keyOnly, layerOf, type HotkeyMode, type Macro, type PluginKey, type SpamStep } from "./types";
 import { useBoardPrefs, type PluginLight } from "./boardPrefs";
 import { fromBase64, type MacroClip } from "./clip";
-import { OLD_DEFAULTS, clickerName } from "./clicker";
+import { clickerName } from "./clicker";
 
 export interface MacroError {
   id: string;
@@ -136,10 +136,7 @@ export const useMacros = create<MacrosState>()((set, get) => ({
 
   load: async () => {
     const [macros, running] = await Promise.all([api.listMacros(), api.runningIds()]);
-    const old = macros.filter((m) => OLD_DEFAULTS.includes(m.id));
-    set({ macros: macros.filter((m) => !old.includes(m)), running });
-    // Autoclickers are on keys now (ADR 0050); sync deletes them on other PCs too.
-    await Promise.all(old.map((m) => api.deleteMacro(m.id)));
+    set({ macros, running });
   },
 
   listen: async () => {

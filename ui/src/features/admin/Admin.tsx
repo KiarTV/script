@@ -1,107 +1,28 @@
 import { useEffect, useState } from "react";
-import { ErrorNote, InfoNote, Page, Section, card, field, outlineBtn, primaryBtn, sectionTitle } from "../macros/parts";
-import { useMacros } from "../macros/store";
+import { ErrorNote, InfoNote, Page, Section, card, outlineBtn, primaryBtn, sectionTitle } from "../macros/parts";
 import { useAccount } from "../account/store";
-import { useAdmin, type SharingMode } from "./store";
-import { errText } from "../cloud/client";
+import { useAdmin } from "./store";
 import { adds, newerVersion, pluginApi, publish, usePlugins, type Manifest } from "../plugins/store";
 
-/** Admins: send macros, approve people, choose who can send. Others who may send: only the first. */
+/** Admins: approve people, publish plugins. Sending macros waits for an Inbox to land in (ADR 0051). */
 export function Admin() {
-  const { userId, role } = useAccount();
+  const userId = useAccount((s) => s.userId);
   const { load, error } = useAdmin();
-  const admin = role === "admin";
 
   useEffect(() => {
-    if (userId) void load(userId, admin);
-  }, [userId, admin, load]);
+    if (userId) void load();
+  }, [userId, load]);
 
   return (
-    <Page title={admin ? "Admin" : "Send"}>
+    <Page title="Admin">
       {error && (
         <div className="pt-6">
           <ErrorNote>{error}</ErrorNote>
         </div>
       )}
-      <Send />
-      {admin && <People me={userId} />}
-      {admin && <WhoCanSend />}
-      {admin && <PublishPlugin />}
+      <People me={userId} />
+      <PublishPlugin />
     </Page>
-  );
-}
-
-function Send() {
-  const macros = useMacros((s) => s.macros);
-  const { recipients, send } = useAdmin();
-  const [macroId, setMacroId] = useState("");
-  const [to, setTo] = useState<string[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
-  const picked = macros.find((m) => m.id === macroId);
-
-  const go = async () => {
-    if (!picked) return;
-    setBusy(true);
-    try {
-      const v = await send(picked.id, to);
-      const n = to.length === 1 ? "1 person" : `${to.length} people`;
-      setResult({ ok: true, text: `Sent ${picked.name} (version ${v}) to ${n}. It waits in their Inbox until they install it.` });
-      setTo([]);
-    } catch (e) {
-      setResult({ ok: false, text: errText(e) });
-    }
-    setBusy(false);
-  };
-
-  return (
-    <Section title="Send a macro" hint="Nothing runs until they install it.">
-      <label className="flex w-full max-w-[400px] flex-col gap-1.5 text-sm font-semibold">
-        Macro
-        <select
-          value={macroId}
-          onChange={(e) => {
-            setMacroId(e.target.value);
-            setResult(null);
-          }}
-          className={field}
-        >
-          <option value="">Pick one of your macros</option>
-          {macros.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.name}
-            </option>
-          ))}
-        </select>
-      </label>
-      <fieldset className="m-0 flex flex-col gap-1 border-none p-0">
-        <legend className="mb-1.5 p-0 text-sm font-semibold">To</legend>
-        {recipients.length === 0 ? (
-          <p className="m-0 text-[15px] text-muted">No one to send to yet.</p>
-        ) : (
-          recipients.map((p) => (
-            <label key={p.id} className="flex min-h-11 cursor-pointer items-center gap-3 text-[15px]">
-              <input
-                type="checkbox"
-                checked={to.includes(p.id)}
-                onChange={(e) => setTo(e.target.checked ? [...to, p.id] : to.filter((x) => x !== p.id))}
-                className="size-5 accent-ink"
-              />
-              {p.label}
-            </label>
-          ))
-        )}
-      </fieldset>
-      <button
-        type="button"
-        disabled={busy || !picked || to.length === 0}
-        onClick={() => void go()}
-        className={primaryBtn}
-      >
-        {busy ? "Sending…" : "Send to their Inbox"}
-      </button>
-      {result && (result.ok ? <InfoNote>{result.text}</InfoNote> : <ErrorNote>{result.text}</ErrorNote>)}
-    </Section>
   );
 }
 
@@ -132,34 +53,6 @@ function People({ me }: { me: string | null }) {
           </li>
         ))}
       </ul>
-    </Section>
-  );
-}
-
-const MODES: [SharingMode, string, string][] = [
-  ["admin_only", "Only admins", "Only you can send macros to others."],
-  ["everyone", "Everyone approved", "Approved people can send their own macros to each other too."],
-];
-
-function WhoCanSend() {
-  const { mode, setMode } = useAdmin();
-  return (
-    <Section title="Who can send macros">
-      {MODES.map(([value, label, hint]) => (
-        <label key={value} className="flex min-h-11 cursor-pointer items-start gap-3 text-[15px]">
-          <input
-            type="radio"
-            name="sharing-mode"
-            checked={mode === value}
-            onChange={() => void setMode(value)}
-            className="mt-0.5 size-5 accent-ink"
-          />
-          <span>
-            <b className="font-semibold">{label}</b>
-            <span className="block text-sm text-muted">{hint}</span>
-          </span>
-        </label>
-      ))}
     </Section>
   );
 }

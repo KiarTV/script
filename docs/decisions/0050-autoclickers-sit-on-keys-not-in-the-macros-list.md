@@ -15,7 +15,7 @@ across the whole app ("feels like AI slop").
   key, with "Put it on F7" / "Save" / "Take it off F7". It's a macro with `clicker: true` and one
   Autoclick step, so it's key-only (`keyOnly`): not in the list, no editor, its name on the
   board ("Autoclick left", "Hold E"). Clicking it on the board opens its page.
-- **The four defaults are deleted** on load (`OLD_DEFAULTS`); sync deletes them elsewhere.
+- **The four defaults are deleted** (0.1.10 deleted them on load and sync spread it; that cleanup went again in 0.1.11).
   Nothing is seeded any more.
 - **Page:** one wide grid, three to a row: what / how / how the key starts it, then speed /
   random variation / stop after, then Only in window. No hints.

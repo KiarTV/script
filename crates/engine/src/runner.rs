@@ -800,6 +800,7 @@ fn work(inner: &Arc<Inner>, m: &Macro, flag: &Arc<StopFlag>, one_pass: bool, tra
         });
     }
     host.clear_lights();
+    host.let_go();
     {
         // Only remove our own entry: a newer run of the same macro may already be there.
         let mut running = lock(&inner.running);

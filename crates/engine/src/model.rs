@@ -114,8 +114,15 @@ impl From<MacroFile> for Macro {
     fn from(f: MacroFile) -> Self {
         let mut steps = f.steps;
         go_back_is_go_to(&mut steps);
+        let trigger = match f.trigger {
+            t @ Trigger::Hotkey { .. } => t,
+            Trigger::ScreenWatch | Trigger::Always => Trigger::Hotkey {
+                keys: String::new(),
+                mode: HotkeyMode::Toggle,
+            },
+        };
         let once = matches!(
-            f.trigger,
+            trigger,
             Trigger::Hotkey {
                 mode: HotkeyMode::Once,
                 ..
@@ -130,14 +137,14 @@ impl From<MacroFile> for Macro {
         let clicker = f.clicker
             && !f.code_manual
             && f.code.is_none()
-            && matches!(f.trigger, Trigger::Hotkey { .. })
+            && matches!(trigger, Trigger::Hotkey { .. })
             && matches!(steps.as_slice(), [Step::Spam { .. }]);
         Self {
             id: f.id,
             name: f.name,
             version: f.version,
             enabled: f.enabled,
-            trigger: f.trigger,
+            trigger,
             window: f.window,
             steps,
             code: f.code,
@@ -179,7 +186,11 @@ pub struct AssetInfo {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Trigger {
-    Hotkey { keys: String, mode: HotkeyMode },
+    Hotkey {
+        keys: String,
+        mode: HotkeyMode,
+    },
+    /// Only in old files: nothing ever started these, so they load as not on a key.
     ScreenWatch,
     Always,
 }
@@ -909,6 +920,14 @@ mod tests {
         )
         .unwrap();
         assert_eq!(m.light.map(|l| l.color).as_deref(), Some("#FF0000"));
+        // Nothing started "always" macros: it loads as not on a key, shown as off.
+        assert_eq!(
+            m.trigger,
+            Trigger::Hotkey {
+                keys: String::new(),
+                mode: HotkeyMode::Toggle
+            }
+        );
     }
 
     #[test]

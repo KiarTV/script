@@ -52,10 +52,16 @@ const [a, b, c, n] = parts(conf.version);
 const version = !beta ? arg : n === Infinity ? `${a}.${b}.${c + 1}-beta.1` : `${a}.${b}.${c}-beta.${n + 1}`;
 if (!newer(parts(version), parts(conf.version)))
   die(`${version} isn't newer than ${conf.version}: installed apps would never take it.`);
+const before = fs.readFileSync(CONF, "utf8");
 conf.version = version;
 fs.writeFileSync(CONF, JSON.stringify(conf, null, 2) + "\n");
 
-run("pnpm tauri build", { TAURI_SIGNING_PRIVATE_KEY: KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD: "" });
+try {
+  run("pnpm tauri build", { TAURI_SIGNING_PRIVATE_KEY: KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD: "" });
+} catch {
+  fs.writeFileSync(CONF, before); // back to a clean tree, so the next try can start
+  die(`The build failed; the version is back to ${JSON.parse(before).version}.`);
+}
 
 const dir = path.join(ROOT, "target", "release", "bundle", "nsis");
 const built = fs.readdirSync(dir).find((f) => f.includes(`_${version}_`) && f.endsWith("-setup.exe"));

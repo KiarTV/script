@@ -13,7 +13,7 @@ import { RebindPage } from "./RebindPage";
 import { ClickerPage } from "./ClickerPage";
 import { onLayerKey, useMacros } from "./store";
 import { placeLabel, sentence } from "./sentence";
-import { Dialog, ErrorNote, InfoNote, Pills, Switch, field, outlineBtn, headerRow, pageHeader, pageTitle, primaryBtn } from "./parts";
+import { Dialog, ErrorNote, InfoNote, Pills, field, outlineBtn, headerRow, pageHeader, pageTitle, primaryBtn } from "./parts";
 import { WindowControls } from "../shell/WindowControls";
 import { KeyboardMap } from "./KeyboardMap";
 import { hotkeyFor, keyLabel, parseHotkey } from "./keyboard";
@@ -589,9 +589,9 @@ function MacroRow({
   /** Right-click, or the menu key / Shift+F10 on the row: at the pointer or under the row. */
   onMenu: (x: number, y: number, keyboard: boolean) => void;
 }) {
-  const { setEnabled, seen } = useMacros.getState();
+  const { seen } = useMacros.getState();
   const change = useMacros((s) => s.changed[m.id]);
-  const keys = m.trigger.kind === "hotkey" ? m.trigger.keys : null;
+  const keys = m.trigger.keys;
   const summary = sentence(m)
     .map((p) => p.t)
     .join("");
@@ -646,25 +646,13 @@ function MacroRow({
       </button>
       <span className="flex items-center gap-2">
         {isRunning && <span aria-hidden="true" className="live-dot size-2 flex-none bg-hot" />}
-        {keys === null ? (
-          // Not a hotkey macro: it has no key to sit on, so it keeps its switch.
-          <>
-            <span className={`text-[13px] ${isRunning ? "text-off" : "text-muted"}`}>
-              {m.trigger.kind === "always" ? "Always" : "Watches screen"}
-            </span>
-            <Switch small quiet on={m.enabled} label={m.name} onToggle={() => void setEnabled(m.id, !m.enabled)} />
-          </>
-        ) : (
-          // The key is the state: no key means off (ADR 0008).
-          keys.trim() && (
-            <span
-              className={`font-pixel text-[16px] leading-none ${
-                isRunning ? "text-hot-ink" : m.enabled ? "text-ink" : "text-muted"
-              }`}
-            >
-              {placeLabel(m)}
-            </span>
-          )
+        {/* The key is the state: no key means off (ADR 0008). */}
+        {keys.trim() && (
+          <span
+            className={`font-pixel text-[16px] leading-none ${isRunning ? "text-hot-ink" : m.enabled ? "text-ink" : "text-muted"}`}
+          >
+            {placeLabel(m)}
+          </span>
         )}
       </span>
     </li>

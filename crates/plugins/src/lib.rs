@@ -42,6 +42,8 @@ pub enum Error {
 pub type OnEvent = dyn Fn(&str, &str, Value) + Send + Sync;
 /// Callers waiting for an answer, by request id.
 type Pending = HashMap<u64, mpsc::Sender<Result<Value, String>>>;
+/// A sent request's id and where its answer comes.
+type Waiting = (u64, mpsc::Receiver<Result<Value, String>>);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind", content = "why", rename_all = "snake_case")]
@@ -254,14 +256,20 @@ impl Plugins {
 
     /// Sends `call` and waits up to `timeout` for the answer.
     pub fn call(&self, id: &str, call: Call, timeout: Duration) -> Result<Value, Error> {
-        let rx = self
+        let (req_id, rx) = self
             .send(id, call, true)?
             .ok_or_else(|| Error::Plugin(format!("the {id} plugin isn't running")))?;
         match rx.recv_timeout(timeout) {
             Ok(r) => r.map_err(Error::Plugin),
-            Err(mpsc::RecvTimeoutError::Timeout) => Err(Error::Plugin(format!(
-                "the {id} plugin didn't answer in time"
-            ))),
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                // No one waits for it any more: a late answer is dropped, not kept forever.
+                if let Some(p) = lock(&self.0.entries).get(id).and_then(|e| e.proc.as_ref()) {
+                    lock(&p.pending).remove(&req_id);
+                }
+                Err(Error::Plugin(format!(
+                    "the {id} plugin didn't answer in time"
+                )))
+            }
             Err(mpsc::RecvTimeoutError::Disconnected) => {
                 Err(Error::Plugin(format!("the {id} plugin stopped")))
             }
@@ -305,12 +313,7 @@ impl Plugins {
         }
     }
 
-    fn send(
-        &self,
-        id: &str,
-        call: Call,
-        answer: bool,
-    ) -> Result<Option<mpsc::Receiver<Result<Value, String>>>, Error> {
+    fn send(&self, id: &str, call: Call, answer: bool) -> Result<Option<Waiting>, Error> {
         let req_id = self.0.next_id.fetch_add(1, Ordering::Relaxed);
         let line = serde_json::to_string(&Request { id: req_id, call })
             .map_err(|e| Error::Plugin(e.to_string()))?;
@@ -322,7 +325,7 @@ impl Plugins {
         let rx = answer.then(|| {
             let (tx, rx) = mpsc::channel();
             lock(&proc.pending).insert(req_id, tx);
-            rx
+            (req_id, rx)
         });
         writeln!(proc.stdin, "{line}").and_then(|()| proc.stdin.flush())?;
         Ok(rx)

@@ -11,8 +11,6 @@ interface AccountState {
   email: string | null;
   /** null until the profile has loaded. */
   role: Role | null;
-  /** May send macros to others (admins, or everyone approved when the admin allows it). */
-  canShare: boolean;
   devices: Device[];
   /** This PC's id in `devices`. */
   deviceId: string | null;
@@ -26,7 +24,7 @@ interface AccountState {
   signOut: () => Promise<void>;
 }
 
-const signedOut = { userId: null, email: null, role: null, canShare: false, devices: [], deviceId: null };
+const signedOut = { userId: null, email: null, role: null, devices: [], deviceId: null };
 
 export const useAccount = create<AccountState>((set, get) => ({
   ...signedOut,
@@ -62,9 +60,7 @@ export const useAccount = create<AccountState>((set, get) => ({
     const profile = await supabase.from("profiles").select("role").eq("id", userId).single();
     if (profile.error) return set({ error: profile.error.message });
     set({ role: profile.data.role, error: null });
-    if (profile.data.role === "pending") return set({ canShare: false });
-    const share = await supabase.rpc("can_share");
-    set({ canShare: share.data === true });
+    if (profile.data.role === "pending") return;
 
     // One id per account on this PC, so a second account here doesn't clash with the first.
     const key = `device:${userId}`;

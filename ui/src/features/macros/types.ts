@@ -2,10 +2,8 @@
 
 export type HotkeyMode = "toggle" | "hold" | "once";
 
-export type Trigger =
-  | { kind: "hotkey"; keys: string; mode: HotkeyMode }
-  | { kind: "screen_watch" }
-  | { kind: "always" };
+/** Old files' "always" / "screen_watch" load as a hotkey with no key (model.rs). */
+export type Trigger = { kind: "hotkey"; keys: string; mode: HotkeyMode };
 
 export type Preset = "middle" | "top_left" | "top_right" | "bottom_right" | "whole_screen";
 /** Fractions 0..1 of the window's client area. */

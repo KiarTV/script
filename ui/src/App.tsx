@@ -17,11 +17,9 @@ export function App() {
   const open = useMacros((s) => s.macros.find((m) => m.id === s.openId));
   const page = useNav((s) => s.page);
   const role = useAccount((s) => s.role);
-  const canShare = useAccount((s) => s.canShare);
-  // Admins get the Admin page; others only when the admin lets everyone send.
   const pages: { id: PageId; label: string }[] = [
     { id: "macros", label: "Macros" },
-    ...(canShare ? [{ id: "send" as const, label: role === "admin" ? "Admin" : "Send" }] : []),
+    ...(role === "admin" ? [{ id: "send" as const, label: "Admin" }] : []),
     { id: "account", label: "Account" },
     { id: "settings", label: "Settings" },
   ];

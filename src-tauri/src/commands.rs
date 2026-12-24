@@ -219,13 +219,20 @@ pub async fn capture_window(
     delay_ms: u64,
 ) -> CmdResult<Frozen> {
     let m = macro_of(&state, &id)?;
-    std::thread::sleep(std::time::Duration::from_millis(delay_ms.min(10_000)));
-    let shot = state.engine.capture_for(&m).map_err(msg)?;
-    let frozen = Frozen {
-        data_url: png_data_url(&shot.image)?,
-        width: shot.image.width(),
-        height: shot.image.height(),
-    };
+    let engine = state.engine.clone();
+    // Waiting and capturing block: off the async threads, which answer every other command.
+    let (shot, frozen) = tauri::async_runtime::spawn_blocking(move || {
+        std::thread::sleep(std::time::Duration::from_millis(delay_ms.min(10_000)));
+        let shot = engine.capture_for(&m).map_err(msg)?;
+        let frozen = Frozen {
+            data_url: png_data_url(&shot.image)?,
+            width: shot.image.width(),
+            height: shot.image.height(),
+        };
+        CmdResult::Ok((shot, frozen))
+    })
+    .await
+    .map_err(msg)??;
     *state
         .frozen
         .lock()
@@ -278,14 +285,19 @@ pub async fn test_look(
     index: usize,
     delay_ms: u64,
 ) -> CmdResult<Tested> {
-    std::thread::sleep(std::time::Duration::from_millis(delay_ms.min(10_000)));
-    let look = state.engine.look(&m, index).map_err(msg)?;
-    let frame = Frozen {
-        data_url: png_data_url(&look.frame)?,
-        width: look.frame.width(),
-        height: look.frame.height(),
-    };
-    Ok(Tested { frame, look })
+    let engine = state.engine.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        std::thread::sleep(std::time::Duration::from_millis(delay_ms.min(10_000)));
+        let look = engine.look(&m, index).map_err(msg)?;
+        let frame = Frozen {
+            data_url: png_data_url(&look.frame)?,
+            width: look.frame.width(),
+            height: look.frame.height(),
+        };
+        Ok(Tested { frame, look })
+    })
+    .await
+    .map_err(msg)?
 }
 
 /// Cuts `rect` (frozen-frame pixels) out of the last capture as a template. `round` keeps
@@ -386,10 +398,15 @@ pub fn delete_picture(state: State<AppState>, id: String, name: String) -> CmdRe
 
 #[tauri::command]
 pub fn template_url(state: State<AppState>, id: String, name: String) -> CmdResult<String> {
+    use base64::Engine as _;
     let path = engine::storage::template_path(&state.storage.assets_dir(), &id, &png_name(&name))
         .map_err(msg)?;
-    let img = image::open(path).map_err(msg)?.to_rgba8();
-    png_data_url(&img)
+    // Saved pictures are PNGs already (put_macro and save_template make sure): sent as they are.
+    let bytes = std::fs::read(path).map_err(msg)?;
+    Ok(format!(
+        "data:image/png;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    ))
 }
 
 /// The keyboard's backlight as the lighting plugin read it from G HUB, so the Macros page can

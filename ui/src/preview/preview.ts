@@ -125,7 +125,7 @@ const macros: Macro[] = [
     id: "daily",
     name: "Claim daily reward",
     enabled: false,
-    trigger: { kind: "screen_watch" },
+    trigger: { kind: "hotkey", keys: "", mode: "toggle" },
     steps: [
       { kind: "find_image", template: "claim.png", similarity: 0.9, area: "whole_screen", keep_looking: false, if_missing: "stop" },
       { kind: "click", at: "picture", x: 0.5, y: 0.5, button: "left", hold_ms: 0, times: 1, gap_ms: 0 },
@@ -336,7 +336,6 @@ if (role) {
     userId: "00000000-0000-4000-8000-000000000001",
     email: "kiar@example.com",
     role: role as "admin",
-    canShare: role === "admin",
     deviceId: "pc1",
     devices: [
       { id: "pc1", name: "KIAR-DESKTOP", last_seen: new Date().toISOString() },

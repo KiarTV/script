@@ -486,9 +486,7 @@ export function MacroEditor({ saved }: { saved: Macro }) {
                   num={1}
                   kind="hotkey"
                   title="Hotkey"
-                  detail={
-                    draft.trigger.kind === "hotkey" ? `${modeWord(draft.trigger.mode)} · ${keyLabel(draft.trigger.keys)}` : "Always on"
-                  }
+                  detail={`${modeWord(draft.trigger.mode)} · ${keyLabel(draft.trigger.keys)}`}
                   selected={sel === "trigger"}
                   onPick={() => setSel("trigger")}
                 />
