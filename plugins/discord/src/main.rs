@@ -8,7 +8,7 @@
 mod rpc;
 
 use base64::Engine as _;
-use plugin_sdk::{Choice, Plugin, SettingResult, serve};
+use plugin_sdk::{Choice, Plugin, SettingResult, emit, serve};
 use rpc::{Pipe, Rpc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -403,6 +403,51 @@ fn ready(slot: &mut Option<Link>, ask: bool) -> Result<&mut Link, String> {
     Ok(link)
 }
 
+/// The switches whose light follows Discord itself, not only our presses.
+const FOLLOWED: [&str; 3] = ["mute", "deafen", "share_game"];
+
+/// What each `FOLLOWED` switch is now, after reading what Discord sent. None = not known yet.
+fn states<S: Pipe>(rpc: &mut Rpc<S>) -> Result<[Option<bool>; 3], String> {
+    let sharing = rpc.sharing()?;
+    let voice = rpc.heard();
+    Ok([
+        voice["mute"].as_bool(),
+        voice["deaf"].as_bool(),
+        Some(sharing),
+    ])
+}
+
+/// Tells Macro tool when a switch changes in Discord (a share that ended with the call), so
+/// its key's light doesn't wait for the next press. Without a connection all are off.
+fn follow(link: &Mutex<Option<Link>>) {
+    let mut last = [false; 3];
+    loop {
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        // Busy with a press or Connect: next time.
+        let Ok(mut slot) = link.try_lock() else {
+            continue;
+        };
+        let now = match slot.as_mut().map(|l| states(&mut l.rpc)) {
+            None => [Some(false); 3],
+            Some(Ok(now)) => now,
+            Some(Err(e)) => {
+                eprintln!("discord: {e}");
+                if e.starts_with(rpc::LOST) {
+                    *slot = None; // the next press connects again
+                }
+                continue;
+            }
+        };
+        drop(slot);
+        for ((action, last), now) in FOLLOWED.iter().zip(&mut last).zip(now) {
+            if let Some(on) = now.filter(|on| on != last) {
+                *last = on;
+                emit("switch", json!({ "action": action, "on": on }));
+            }
+        }
+    }
+}
+
 impl Discord {
     fn slot(&self) -> MutexGuard<'_, Option<Link>> {
         self.link.lock().unwrap_or_else(PoisonError::into_inner)
@@ -480,6 +525,8 @@ fn main() {
         if let Err(e) = ready(&mut slot, false) {
             eprintln!("discord: not logged in at start: {e}");
         }
+        drop(slot);
+        follow(&early);
     });
     serve(discord);
 }
@@ -655,6 +702,27 @@ mod tests {
         );
         let sent = rpc.into_inner().inbox;
         assert!(sent.iter().all(|m| m["cmd"] != "TOGGLE_SCREENSHARE"));
+    }
+
+    #[test]
+    fn states_follow_discord_without_a_press() {
+        let fake = FakeDiscord::new(|msg| match msg["cmd"].as_str() {
+            None => json!({ "evt": "READY" }),
+            _ => json!({ "data": { "mute": true, "deaf": false } }),
+        });
+        let mut rpc = Rpc::open(fake, "1").unwrap();
+        let share =
+            |active| json!({ "evt": "SCREENSHARE_STATE_UPDATE", "data": { "active": active } });
+        rpc.stream_mut().push(share(true));
+        assert_eq!(states(&mut rpc), Ok([None, None, Some(true)])); // voice never asked
+        rpc.voice().unwrap();
+        rpc.stream_mut().push(share(false)); // left the call
+        rpc.stream_mut()
+            .push(json!({ "evt": "VOICE_SETTINGS_UPDATE", "data": { "mute": false } }));
+        assert_eq!(
+            states(&mut rpc),
+            Ok([Some(false), Some(false), Some(false)])
+        );
     }
 
     #[test]

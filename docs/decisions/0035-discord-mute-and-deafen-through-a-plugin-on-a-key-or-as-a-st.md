@@ -77,8 +77,8 @@ real Discord connection, not a pressed shortcut. Plugins came first
 
 ## Consequences
 
-- Muting in Discord itself reaches the plugin as an update, but only at the next press: the
-  red light can be stale until then (the press itself still flips the right way).
+- Muting in Discord itself reaches the plugin as an update (read only at the next press until
+  1.2.3, see the last update below).
 - The app's `CLIENT_ID` is Kiar's Discord Application ID, compiled into the signed plugin.
 - While the plugin runs it holds Discord's voice-settings lock: another app (a Stream Deck
   plugin) can't change them at the same time. When Macro tool closes, Discord puts back what
@@ -113,3 +113,11 @@ This replaces the "looks like a running macro" update above.
   them, not only Discord. A different default per plugin would come from its manifest.
 - Not done: the drawn key on the key page doesn't animate the pulse, and the board on screen
   still doesn't show plugin keys that are on.
+
+## Update 2026-12-25: the light follows Discord without a press
+
+Leaving a call ends the share, but the plugin read that only at the next press, and that press
+failed ("join a voice channel first"), so the key stayed red. Discord 1.2.3 reads the connection
+every 250 ms and sends a `switch` event (`{action, on}`) when mute, deafen or the share changes;
+the engine lights every key on that action to match (`set_plugin_switch`). Discord closed = all off.
+Needs both the new app and the new plugin. The other switches still update only on a press.

@@ -236,6 +236,12 @@ fn on_plugin_event(app: &AppHandle, id: &str, event: &str, value: serde_json::Va
                     let _ = app.emit("gkey-bank", b);
                 }
             }
+            "switch" => {
+                if let (Some(action), Some(on)) = (value["action"].as_str(), value["on"].as_bool())
+                {
+                    state.engine.set_plugin_switch(id, action, on);
+                }
+            }
             "backlight" => *lock(&state.backlight) = Some(value.clone()),
             _ => {}
         }

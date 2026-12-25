@@ -1031,6 +1031,14 @@ fn a_plugin_key_calls_its_plugin_without_a_run_and_is_red_while_on() {
     wait_until("pulsing", || {
         lights().last().map(String::as_str) == Some("pulse G5 0,255,0")
     });
+
+    // Unmuted in Discord itself: the light goes without a press. Another switch changes nothing.
+    r.engine.set_plugin_switch("discord", "deafen", false);
+    assert_eq!(lights().last().unwrap(), "pulse G5 0,255,0");
+    r.engine.set_plugin_switch("discord", "mute", false);
+    assert_eq!(lights().last().unwrap(), "clear G5");
+    r.engine.set_plugin_switch("discord", "mute", true);
+    assert!(lights().iter().filter(|l| *l == "pulse G5 0,255,0").count() == 2);
 }
 
 #[test]

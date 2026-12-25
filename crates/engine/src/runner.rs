@@ -586,6 +586,31 @@ impl Engine {
         refresh_lights(&self.inner);
     }
 
+    /// `plugin` says its switch `action` is on or off now, without a press (a Discord share
+    /// that ended with the call): every key on it lights to match.
+    pub fn set_plugin_switch(&self, plugin: &str, action: &str, on: bool) {
+        let ids: Vec<String> = lock(&self.inner.macros)
+            .values()
+            .filter(|a| {
+                let key = a.m.plugin_key.as_ref();
+                key.is_some_and(|k| k.plugin == plugin && k.action == action)
+                    && (a.m.enabled || !on)
+            })
+            .map(|a| a.m.id.clone())
+            .collect();
+        {
+            let mut set = lock(&self.inner.plugin_on);
+            for id in ids {
+                if on {
+                    set.insert(id);
+                } else {
+                    set.remove(&id);
+                }
+            }
+        }
+        refresh_lights(&self.inner);
+    }
+
     /// Presses a key or combo once, e.g. so another app's hotkey field records a rebind's key.
     pub fn send_keys(&self, keys: &str) -> Result<()> {
         Hotkey::parse(keys)?;

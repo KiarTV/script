@@ -117,6 +117,11 @@ impl<S: Pipe> Rpc<S> {
         Ok(self.voice.clone())
     }
 
+    /// The voice settings as last heard, without asking (Null: never asked).
+    pub fn heard(&self) -> &Value {
+        &self.voice
+    }
+
     /// Whether Go Live is on now, after reading anything Discord sent since.
     pub fn sharing(&mut self) -> Result<bool, String> {
         self.drain()?;
